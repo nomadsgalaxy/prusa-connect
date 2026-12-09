@@ -756,6 +756,10 @@ func serveOver(
 
 	logger.InfoContext(ctx, "event hub ready", "site", core.Site, "epoch", hub.Epoch())
 
+	// What ranked this machine's addresses, one line per interface and no
+	// address, so a tester's log says why an address came first.
+	discovery.LogHostInterfaces(ctx, logger)
+
 	// One line an operator greps for when the origin root answers 404. "off"
 	// is core.frontend.enabled; "absent" is a build that carries no app at all,
 	// which no key in the file can change.

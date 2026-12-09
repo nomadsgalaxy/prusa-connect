@@ -133,10 +133,18 @@ const (
 	ipv6Bits = 128
 )
 
-// prefixOf is one interface address as a prefix. The standard library writes
-// an IPv4 address in its 16-byte form with a 4-byte mask on some systems and a
-// 16-byte mask on others, and both have to read as the same IPv4 prefix.
+// prefixOf is the network an interface address lies in.
 func prefixOf(network *net.IPNet) (netip.Prefix, bool) {
+	prefix, valid := interfacePrefix(network)
+
+	return prefix.Masked(), valid
+}
+
+// interfacePrefix is one interface address with its host bits kept. The
+// standard library writes an IPv4 address in its 16-byte form with a 4-byte
+// mask on some systems and a 16-byte mask on others, and both have to read as
+// the same IPv4 prefix.
+func interfacePrefix(network *net.IPNet) (netip.Prefix, bool) {
 	ip, ok := netip.AddrFromSlice(network.IP)
 	if !ok {
 		return netip.Prefix{}, false
@@ -156,9 +164,6 @@ func prefixOf(network *net.IPNet) (netip.Prefix, bool) {
 	}
 
 	prefix := netip.PrefixFrom(ip, bits)
-	if !prefix.IsValid() {
-		return netip.Prefix{}, false
-	}
 
-	return prefix.Masked(), true
+	return prefix, prefix.IsValid()
 }

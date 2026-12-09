@@ -10,13 +10,14 @@ import (
 	"strings"
 )
 
-// The two ways a process learns it is inside a container. Docker writes the
-// file into every container it starts, and Kubernetes sets the name in every
-// pod. Neither is configuration: the core takes that from its own file. They
-// say where the process is, and the second startup line is written only
-// inside a container.
+// The ways a process learns it is inside a container. Docker writes the first
+// file into every container it starts, Podman writes the second, and
+// Kubernetes sets the name in every pod. None is configuration: the core takes
+// that from its own file. They say where the process is, and the second
+// startup line is written only inside a container.
 const (
 	dockerEnvironmentFile = "/.dockerenv"
+	podmanEnvironmentFile = "/run/.containerenv"
 	kubernetesHostName    = "KUBERNETES_SERVICE_HOST"
 )
 
@@ -85,8 +86,10 @@ func bridgeWarning(containerised bool, interfaces []announcedInterface) string {
 
 // inContainer reports whether this process runs in a container.
 func inContainer() bool {
-	if _, err := os.Stat(dockerEnvironmentFile); err == nil {
-		return true
+	for _, file := range []string{dockerEnvironmentFile, podmanEnvironmentFile} {
+		if _, err := os.Stat(file); err == nil {
+			return true
+		}
 	}
 
 	_, set := os.LookupEnv(kubernetesHostName)
@@ -113,19 +116,14 @@ func announcedInterfaces() []announcedInterface {
 		}
 
 		for _, address := range addresses {
-			prefix, parseErr := netip.ParsePrefix(address.String())
-			if parseErr != nil {
+			network, isNetwork := address.(*net.IPNet)
+			if !isNetwork {
 				continue
 			}
 
-			bits := prefix.Bits()
-			if prefix.Addr().Is4In6() {
-				bits -= ipv6Bits - ipv4Bits
-			}
-
-			if addr := prefix.Addr().Unmap(); hostAddress(addr, bits) {
-				announced.addresses = append(announced.addresses, addr)
-				announced.prefixes = append(announced.prefixes, netip.PrefixFrom(addr, bits).Masked())
+			if prefix, valid := interfacePrefix(network); valid && hostAddress(prefix.Addr(), prefix.Bits()) {
+				announced.addresses = append(announced.addresses, prefix.Addr())
+				announced.prefixes = append(announced.prefixes, prefix.Masked())
 			}
 		}
 

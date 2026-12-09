@@ -418,8 +418,15 @@ func announceOrSpend(
 	_, carried := httpapi.AppMount(httpapi.AppOptions{})
 
 	return func() {
-		announcePending(ctx, logger, opts.stderr(), shown, first.Pending(), browserAddresses(core.API),
-			carried && core.Frontend.On())
+		announcePending(
+			ctx,
+			logger,
+			opts.stderr(),
+			shown,
+			first.Pending(),
+			browserAddresses(core.API, suggestedNames()),
+			carried && core.Frontend.On(),
+		)
 	}, nil
 }
 

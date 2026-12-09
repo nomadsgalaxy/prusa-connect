@@ -22,6 +22,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/internal/app/builtin"
 	"github.com/prusa3d/prusa-connect/internal/app/config"
+	"github.com/prusa3d/prusa-connect/internal/discovery"
 	"github.com/prusa3d/prusa-connect/internal/kernel/atomicfile"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
@@ -325,16 +326,25 @@ func pemOf(kind string, der []byte) []byte {
 
 // suggestedNames are the names a certificate is likely to need on this
 // machine: its host name, the .local name mDNS announces, and its addresses
-// on the local network.
+// on the local network, the one a printer most likely reaches first.
 func suggestedNames() []string {
+	host, _ := os.Hostname()
+	addresses, _ := discovery.RankedHostAddresses()
+
+	return suggestedFor(host, addressStrings(addresses))
+}
+
+// suggestedFor is suggestedNames for a given host name and addresses, in the
+// order the addresses came.
+func suggestedFor(host string, addresses []string) []string {
 	var names []string
 
-	if host, err := os.Hostname(); err == nil && host != "" {
+	if host != "" {
 		short, _, _ := strings.Cut(strings.ToLower(host), ".")
 		names = append(names, short, short+".local")
 	}
 
-	for _, ip := range localAddresses() {
+	for _, ip := range addresses {
 		if !slices.Contains(names, ip) {
 			names = append(names, ip)
 		}
@@ -343,42 +353,13 @@ func suggestedNames() []string {
 	return names
 }
 
-// localAddresses are this machine's IPv4 addresses on the networks it is up
-// on, without loopback, link-local addresses, and the network address a
-// tunnel or a bridge can report, which nothing reaches this machine at.
-func localAddresses() []string {
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return nil
-	}
-
-	var out []string
-
-	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-
-		addresses, addrErr := iface.Addrs()
-		if addrErr != nil {
-			continue
-		}
-
-		for _, address := range addresses {
-			if network, ok := address.(*net.IPNet); ok && reachable(network) {
-				out = append(out, network.IP.String())
-			}
-		}
+func addressStrings(addresses []discovery.RankedAddress) []string {
+	out := make([]string, 0, len(addresses))
+	for _, one := range addresses {
+		out = append(out, one.Addr.String())
 	}
 
 	return out
-}
-
-// reachable says whether an interface address is one a browser or a printer
-// can dial.
-func reachable(network *net.IPNet) bool {
-	return network.IP.To4() != nil && !network.IP.IsLinkLocalUnicast() &&
-		!network.IP.Equal(network.IP.Mask(network.Mask))
 }
 
 // errNotECDSA reports a printer certificate the firmware would refuse.

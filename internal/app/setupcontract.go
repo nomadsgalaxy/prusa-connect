@@ -315,7 +315,7 @@ const maxAnnouncedAddresses = 3
 // browserAddresses are the addresses a person opens the first run at: this
 // machine for a browser on it, and its addresses on the local network for one
 // on another computer. A listener bound to one host is reached at that host.
-func browserAddresses(api config.Listener) []string {
+func browserAddresses(api config.Listener, names []string) []string {
 	scheme := "http"
 	if api.TLS.Enabled() {
 		scheme = "https"
@@ -332,7 +332,7 @@ func browserAddresses(api config.Listener) []string {
 
 	out := []string{scheme + "://" + net.JoinHostPort("localhost", port)}
 
-	for _, name := range suggestedNames() {
+	for _, name := range names {
 		if net.ParseIP(name) == nil || len(out) > maxAnnouncedAddresses {
 			continue
 		}
