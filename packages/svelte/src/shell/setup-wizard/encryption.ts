@@ -2,7 +2,11 @@
 // rule 36). A printer speaks TLS 1.2 with one ECDSA suite and the web app
 // speaks TLS 1.3, so a printer never dials an encrypted web app: once the web
 // app is encrypted, printers get a listener of their own.
-import { isOwnAddress, settledAddress } from '../../domain/printer-address';
+import {
+  hostTooLong,
+  isOwnAddress,
+  settledAddress,
+} from '../../domain/printer-address';
 import { t } from '../../i18n';
 import type { Encryption } from './setup-draft.svelte';
 
@@ -19,17 +23,13 @@ export interface EncryptionErrors {
   host: string;
 }
 
-// A printer stores this much of the hostname. Only names ending in
-// prusa3d.com are shortened by the firmware and may be longer.
-const MAX_HOST = 20;
-
 /**
  * Whether a host is a bare name or address the URL parser reads back as
  * itself, so no scheme, port or path rides along, and short enough for the
  * printer to keep. The printer keeps its port apart from it.
  */
 const isHostName = (host: string): boolean => {
-  if (host.length > MAX_HOST && !host.endsWith('prusa3d.com')) return false;
+  if (hostTooLong(host)) return false;
   try {
     return new URL(`http://${host}`).hostname === host.toLowerCase();
   } catch {

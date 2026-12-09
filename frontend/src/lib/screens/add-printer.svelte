@@ -23,6 +23,7 @@
     printerHref,
   } from '@prusa/connect-ui/shell';
   import {
+    addressAtHost,
     printerTarget,
     settledAddress,
     staleAddress,
@@ -94,9 +95,7 @@
   // address that is the one the server finds on its own is stored as empty,
   // so it keeps following the server.
   const replaceAddress = (host: string): void => {
-    // The host is an IPv4 address, so it needs no brackets.
-    const port = address.port === '' ? '' : `:${address.port}`;
-    const next = `${address.protocol}//${host}${port}`;
+    const next = addressAtHost(address.origin, host);
     const automatic = printerTarget({ ...input, saved: undefined }).origin;
     void stored.set(settledAddress(next, automatic.origin));
   };

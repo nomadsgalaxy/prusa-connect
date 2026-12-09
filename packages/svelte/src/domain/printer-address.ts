@@ -93,16 +93,73 @@ export const staleAddress = (
   return undefined;
 };
 
+/** Whether two addresses name the same origin, whatever their spelling. */
+export const sameAddress = (a: string, b: string): boolean => {
+  const first = parse(a);
+  const second = parse(b);
+
+  return first && second ? first.origin === second.origin : a === b;
+};
+
+/**
+ * The origin of an address with its host replaced: the scheme and port stay,
+ * so an address the server holds is stored with the way printers reach it.
+ * The host is an IPv4 address, so it needs no brackets.
+ */
+export const addressAtHost = (origin: string, host: string): string => {
+  const url = parse(origin);
+  if (!url) return origin;
+
+  url.hostname = host;
+
+  return url.origin;
+};
+
 /**
  * The value to store for a candidate address: empty when it is the automatic
  * one, so the address keeps following the server.
  */
-export const settledAddress = (
-  candidate: string,
-  automatic: string,
-): string => {
-  const a = parse(candidate);
-  const b = parse(automatic);
-  const same = a && b ? a.origin === b.origin : candidate === automatic;
-  return same ? '' : candidate;
+export const settledAddress = (candidate: string, automatic: string): string =>
+  sameAddress(candidate, automatic) ? '' : candidate;
+
+export type AddressProblem = 'origin' | 'own' | 'long';
+
+/** A printer keeps this many bytes of a hostname. */
+export const MAX_HOST_BYTES = 20;
+
+/**
+ * Whether a printer would cut a host name short. Only names ending in
+ * prusa3d.com are shortened by the firmware and may be longer.
+ */
+export const hostTooLong = (host: string): boolean =>
+  host.length > MAX_HOST_BYTES && !host.endsWith('prusa3d.com');
+
+/**
+ * What the server would refuse in an address stored for printers, so a person
+ * is told before the request: not a bare http or https origin, a host that is
+ * the machine itself, or a host a printer would cut short. Empty is fine, it
+ * makes the address follow the server.
+ */
+export const printerAddressProblem = (
+  address: string,
+): AddressProblem | undefined => {
+  if (address === '') return undefined;
+
+  const url = parse(address);
+  if (
+    url === undefined ||
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.pathname !== '/' ||
+    address.includes('?') ||
+    address.includes('#')
+  ) {
+    return 'origin';
+  }
+
+  if (isOwnAddress(url.hostname)) return 'own';
+  if (hostTooLong(url.hostname)) return 'long';
+
+  return undefined;
 };

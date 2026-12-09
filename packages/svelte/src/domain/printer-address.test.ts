@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  addressAtHost,
   isLocalName,
+  printerAddressProblem,
   printerTarget,
+  sameAddress,
   settledAddress,
   staleAddress,
 } from './printer-address';
@@ -186,6 +189,27 @@ describe('settledAddress', () => {
   });
 });
 
+describe('sameAddress', () => {
+  it('compares origins, not spellings', () => {
+    expect(sameAddress(`http://${LAN}:8080/`, `http://${LAN}:8080`)).toBe(true);
+    expect(sameAddress(`http://${LAN}`, `http://${LAN}:80`)).toBe(true);
+    expect(sameAddress(`http://${LAN}:8080`, `https://${LAN}:8080`)).toBe(
+      false,
+    );
+  });
+});
+
+describe('addressAtHost', () => {
+  it('keeps the scheme and port and changes the host', () => {
+    expect(addressAtHost('https://192.168.1.9:8443', '10.0.0.4')).toBe(
+      'https://10.0.0.4:8443',
+    );
+    expect(addressAtHost('http://192.168.1.9:8080', '10.0.0.4')).toBe(
+      'http://10.0.0.4:8080',
+    );
+  });
+});
+
 describe('isLocalName', () => {
   it('matches names that end in .local only', () => {
     expect(isLocalName('t36.local')).toBe(true);
@@ -193,5 +217,55 @@ describe('isLocalName', () => {
     expect(isLocalName('t36.localhost')).toBe(false);
     expect(isLocalName('local')).toBe(false);
     expect(isLocalName(LAN)).toBe(false);
+  });
+});
+
+// The rows the server's own check refuses, in the same words, so a person is
+// told in the browser what the server would answer.
+describe('printerAddressProblem', () => {
+  it('accepts an empty address, which makes the address follow the server', () => {
+    expect(printerAddressProblem('')).toBeUndefined();
+  });
+
+  it('accepts a bare http or https origin', () => {
+    expect(printerAddressProblem('http://192.168.1.50:8080')).toBeUndefined();
+    expect(printerAddressProblem('https://print.example.net')).toBeUndefined();
+    expect(printerAddressProblem('https://print.example.net/')).toBeUndefined();
+  });
+
+  it.each([
+    ['a host with no scheme', '192.168.1.50:8080'],
+    ['another scheme', 'ftp://192.168.1.50'],
+    ['a path', 'http://192.168.1.50/printers'],
+    ['a query', 'http://192.168.1.50?a=1'],
+    ['a fragment', 'http://192.168.1.50#top'],
+    ['credentials', 'http://user:secret@192.168.1.50'],
+    ['text that is no address', 'not an address'],
+  ])('refuses %s as not an origin', (_row, address) => {
+    expect(printerAddressProblem(address)).toBe('origin');
+  });
+
+  it.each([
+    ['localhost', 'http://localhost:8080'],
+    ['a loopback address', 'http://127.0.0.1:8080'],
+    ['the unspecified address', 'http://0.0.0.0:8080'],
+    ['an IPv6 loopback', 'http://[::1]:8080'],
+  ])(
+    'refuses %s, which on a printer is the printer itself',
+    (_row, address) => {
+      expect(printerAddressProblem(address)).toBe('own');
+    },
+  );
+
+  it('refuses a host a printer would cut short, except under prusa3d.com', () => {
+    expect(printerAddressProblem('http://a-very-long-host-name.example')).toBe(
+      'long',
+    );
+    expect(
+      printerAddressProblem('http://a-very-long-host-name.prusa3d.com'),
+    ).toBeUndefined();
+    // The printer keeps twenty bytes.
+    expect(printerAddressProblem(`http://${'a'.repeat(20)}`)).toBeUndefined();
+    expect(printerAddressProblem(`http://${'a'.repeat(21)}`)).toBe('long');
   });
 });

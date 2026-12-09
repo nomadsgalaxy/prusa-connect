@@ -22,6 +22,7 @@
     Switch,
   } from '../../primitives';
   import AllowedOriginsSection from './allowed-origins-section.svelte';
+  import PrinterAddressSection from './printer-address-section.svelte';
   import type { SettingsNetworkScreenProps } from './types';
   import { networkVerdict } from './verdict';
 
@@ -29,6 +30,8 @@
     source,
     timeServer,
     origins,
+    printerAddress,
+    pageAt,
     extensionHref,
     docsHref,
   }: SettingsNetworkScreenProps = $props();
@@ -277,6 +280,15 @@
 
         <FaultAlert fault={timeFault} />
       </div>
+    </SettingsPane>
+  {/if}
+
+  {#if printerAddress !== undefined && pageAt !== undefined}
+    <SettingsPane
+      class="w-full"
+      title={t('settingsNetwork.printerAddress.heading')}
+    >
+      <PrinterAddressSection source={printerAddress} page={pageAt} />
     </SettingsPane>
   {/if}
 

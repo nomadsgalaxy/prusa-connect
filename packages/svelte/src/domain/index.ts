@@ -191,10 +191,14 @@ export {
 } from './printer-access';
 export {
   type AddressInput,
+  type AddressProblem,
   type AddressReason,
+  addressAtHost,
   isLocalName,
   isOwnAddress,
+  printerAddressProblem,
   printerTarget,
+  sameAddress,
   settledAddress,
   staleAddress,
 } from './printer-address';

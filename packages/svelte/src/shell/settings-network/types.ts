@@ -1,4 +1,9 @@
-import type { AllowedOrigin, DataFault, Visibility } from '../../data';
+import type {
+  AllowedOrigin,
+  DataFault,
+  PrinterAddressState,
+  Visibility,
+} from '../../data';
 
 /** The time server switch, as the network room reads and changes it. */
 export interface TimeServerSource {
@@ -56,6 +61,29 @@ export interface AllowedOriginsSource {
   remove(origin: string): Promise<boolean>;
 }
 
+/** The address printers dial, as the network room reads and changes it. */
+export interface PrinterAddressSource {
+  /** The stored address, its source and this server's addresses. */
+  readonly state: PrinterAddressState | undefined;
+  /** True once the server has answered. */
+  readonly loaded: boolean;
+  /** True while a change is on its way. It holds the form. */
+  readonly saving: boolean;
+  /** What the last read or change was refused with. */
+  readonly error: DataFault | undefined;
+  /** Stores an address, or an empty one to follow the server. */
+  set(address: string): Promise<boolean>;
+}
+
+export interface PrinterAddressSectionProps {
+  source: PrinterAddressSource;
+  /**
+   * The address this page is opened at, which is the address printers get
+   * when none is stored and a printer can reach it.
+   */
+  page: URL;
+}
+
 export interface AllowedOriginsSectionProps {
   source: AllowedOriginsSource;
   /** The page of an extension, by its namespace. Absent, its name is text. */
@@ -68,6 +96,10 @@ export interface SettingsNetworkScreenProps {
   timeServer?: TimeServerSource;
   /** The allowed browser origins. Absent, the room draws no such section. */
   origins?: AllowedOriginsSource;
+  /** The address printers dial. Absent, the room draws no such section. */
+  printerAddress?: PrinterAddressSource;
+  /** The address this page is opened at, which the printer address section reads. */
+  pageAt?: URL;
   /** The page of an extension an origin comes from, by its namespace. */
   extensionHref?: ((namespace: string) => string) | undefined;
   /** The documentation root, which a failure links into. */
