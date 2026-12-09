@@ -94,6 +94,11 @@ type overlayFile struct {
 	// is absent until somebody uses the switch, and while it is absent
 	// core.time_server.enabled decides.
 	TimeServer *overlayTimeServer `json:"time_server,omitempty"`
+	// PrinterAddress is the origin printers dial, as a person set it in the
+	// web app. It is absent until somebody sets it, and while it is absent
+	// core.frontend.printer_address decides. A recorded empty address says
+	// the address follows the server.
+	PrinterAddress *overlayPrinterAddress `json:"printer_address,omitempty"`
 	// Marketplace is the marketplace switch a person chose in the web app. It
 	// is absent until somebody uses the switch, and while it is absent a
 	// configured core.marketplace.url is read.
@@ -122,6 +127,12 @@ type overlayAdmission struct {
 // overlayTimeServer is the recorded time server switch.
 type overlayTimeServer struct {
 	Enabled bool `json:"enabled"`
+}
+
+// overlayPrinterAddress is the recorded printer address.
+type overlayPrinterAddress struct {
+	// Address is the origin, or empty for the address the server detects.
+	Address string `json:"address"`
 }
 
 // overlayDiscovery is the recorded hidden setting.

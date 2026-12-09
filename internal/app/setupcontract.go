@@ -167,8 +167,11 @@ func setupContract(configPath string) (httpapi.SetupConfiguration, error) {
 		return httpapi.SetupConfiguration{}, err
 	}
 
+	hosts, contained := suggestedNames()
+
 	return httpapi.SetupConfiguration{
-		Hosts:       suggestedNames(),
+		Hosts:       hosts,
+		Contained:   contained,
 		Printers:    !declaresConnectors(written),
 		PrintersTLS: declaresPrinterTLS(written),
 		ConfigFile:  setupFileOf(configPath),

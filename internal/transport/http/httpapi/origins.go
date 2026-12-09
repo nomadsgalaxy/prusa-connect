@@ -145,6 +145,9 @@ func registerAllowedOrigins(api huma.API, cfg Config) {
 // AllowedOriginsReference names the settings list in a fault.
 var AllowedOriginsReference = httpfault.Reference("system", "allowed-origins")
 
+// PrinterAddressReference names the printer address in a fault.
+var PrinterAddressReference = httpfault.Reference("discovery", "printer-address")
+
 // allowedOriginsOf is the answer to a read or a write of the list.
 func allowedOriginsOf(list AllowedOriginList) (*allowedOriginsOutput, error) {
 	out := &allowedOriginsOutput{}

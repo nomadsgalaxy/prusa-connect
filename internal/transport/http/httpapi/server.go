@@ -228,6 +228,10 @@ type Config struct {
 	// TimeServer is the SNTP server on the local network. Nil reports off and
 	// answers not found to a change.
 	TimeServer TimeServer
+	// PrinterAddress is the origin printers dial, which the printer-address
+	// operations read and write and get-ui-settings answers from. Nil reports
+	// no stored address and answers not found to a change.
+	PrinterAddress PrinterAddressSettings
 	// Endpoints is the addresses this server dials, which the endpoint
 	// operations read and write. It shares the machine-owned overlay with
 	// Resources, so one implementation satisfies both and a write to either

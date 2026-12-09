@@ -43,6 +43,7 @@ func exampleDataServer(t *testing.T) *Server {
 		described: hiddenWorkshopServer(),
 	}
 	cfg.TimeServer = &fakeTimeServer{enabled: true}
+	cfg.PrinterAddress = &fakePrinterAddress{address: "http://192.168.1.10:8080"}
 	cfg.Origins = &fakeOrigins{
 		stored: []string{"https://dashboard.workshop.example"},
 		fixed:  workshopOrigins()[1:],

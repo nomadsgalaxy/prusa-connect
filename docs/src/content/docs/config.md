@@ -53,7 +53,12 @@ The server also writes. Beside your file it creates a directory named
 
 - `setup.yaml`, the setup wizard's answers
 - `resources.json`, what the resource API writes when somebody adds a printer
-  or a camera through the interface, and the first run's choices
+  or a camera through the interface, and the first run's choices. It also holds
+  the settings a person changes in the web app, such as the time server switch
+  and the address printers dial. A build older than the one that wrote a
+  setting refuses to start and names the member it does not read, such as
+  `printer_address`. Remove that member from `resources.json` to start the
+  older build
 - `authz.db`, the whole database, when `persistence.type` is `sqlite`
 - `certs/`, the certificates the setup wizard made, when it made any
 - `history.db`, each printer's history, when the setup wizard keeps it

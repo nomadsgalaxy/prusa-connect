@@ -57,6 +57,9 @@ type SetupConfiguration struct {
 	// PrintersTLS is whether the operator's file gives the printers' listener
 	// a certificate, which is what the wizard shows when Printers is false.
 	PrintersTLS bool `json:"printers_tls" doc:"Whether the operator's file gives the printers' listener a certificate. The wizard shows it in place of its own choice when printers is false."`
+	// Contained is whether this server runs in a container whose addresses
+	// are its own, so no entry of Hosts is one a printer reaches.
+	Contained bool `json:"contained,omitempty" doc:"Whether this server runs in a container whose addresses are its own, such as a bridge network's. No entry of hosts is then an address a printer can reach. Absent means false."`
 }
 
 // SetupFailure is the start that failed after the last wizard was confirmed.

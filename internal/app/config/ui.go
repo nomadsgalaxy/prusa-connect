@@ -134,7 +134,7 @@ func (f Frontend) validate() error {
 			ErrInvalid, f.Theme, themes)
 	}
 
-	if err := validPrinterAddress(f.PrinterAddress); err != nil {
+	if err := ValidPrinterAddress(f.PrinterAddress); err != nil {
 		return err
 	}
 
@@ -158,12 +158,12 @@ func validSupportURL(address string) error {
 	return nil
 }
 
-// validPrinterAddress refuses an address the printer could not dial: one that
+// ValidPrinterAddress refuses an address the printer could not dial: one that
 // is not a bare http or https origin, a loopback or unspecified address that on
 // the printer names the printer itself, and one whose hostname the firmware
 // would cut short. Only names ending in prusa3d.com are shortened by the
 // firmware and may be longer, so those are left to it.
-func validPrinterAddress(address string) error {
+func ValidPrinterAddress(address string) error {
 	if address == "" {
 		return nil
 	}

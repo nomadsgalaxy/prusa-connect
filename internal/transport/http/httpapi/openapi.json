@@ -8880,6 +8880,83 @@
         ],
         "type": "object"
       },
+      "PrinterAddressHost": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "An IPv4 address of this machine.",
+            "examples": [
+              "192.168.1.10"
+            ],
+            "type": "string"
+          },
+          "interface": {
+            "description": "The name the operating system gives the network interface that holds the address.",
+            "examples": [
+              "eth0"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the interface is: network for a LAN or Wi-Fi adapter a printer may be on, virtual for a host-only network of a container or a virtual machine, tunnel for a VPN or an overlay.",
+            "enum": [
+              "network",
+              "virtual",
+              "tunnel"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "description": "The origin a printer dials at this address: the scheme and port of the listener printers use, which is their own when they have one and the API's otherwise. Absent when that listener does not answer at this address: it is bound to another address or to loopback, or its port is not fixed.",
+            "examples": [
+              "http://192.168.1.10:8080"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "interface",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "PrinterAddressState": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The origin printers dial, such as http://192.168.1.50:8080. Absent when none is stored, and the page then uses the address it was opened at or the first of hosts.",
+            "type": "string"
+          },
+          "contained": {
+            "description": "True when this server runs in a container whose addresses are its own, so none of its addresses is one a printer can reach and hosts is empty.",
+            "type": "boolean"
+          },
+          "hosts": {
+            "description": "The IPv4 addresses of this machine on the networks it is up on, best first, each with the interface that holds it. Read at every request. Empty when the server runs in a container.",
+            "items": {
+              "$ref": "#/components/schemas/PrinterAddressHost"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "Where address comes from: operator_file for core.frontend.printer_address in the configuration file, settings for the value stored through this API, setup for the file the setup wizard wrote, and automatic when none is stored. Only settings and automatic can be changed through this API.",
+            "enum": [
+              "operator_file",
+              "settings",
+              "setup",
+              "automatic"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "hosts",
+          "contained"
+        ],
+        "type": "object"
+      },
       "PrinterCommand": {
         "additionalProperties": false,
         "properties": {
@@ -11474,6 +11551,23 @@
         ],
         "type": "object"
       },
+      "SetPrinterAddressInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The origin printers dial: an http or https scheme, a host and an optional port, with no path. Empty stores that the address follows the server, and replaces a value from the setup wizard's file.",
+            "examples": [
+              "http://192.168.1.50:8080"
+            ],
+            "maxLength": 253,
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
       "SetTagsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -11701,6 +11795,10 @@
           "config_file": {
             "$ref": "#/components/schemas/SetupFile",
             "description": "The operator's file. A key it sets wins over the wizard."
+          },
+          "contained": {
+            "description": "Whether this server runs in a container whose addresses are its own, such as a bridge network's. No entry of hosts is then an address a printer can reach. Absent means false.",
+            "type": "boolean"
           },
           "hosts": {
             "description": "The names and addresses this machine answers on, which a certificate the wizard makes is likely to need.",
@@ -28147,6 +28245,177 @@
         ]
       }
     },
+    "/api/v1/printer-address": {
+      "get": {
+        "description": "Reports the origin the add-printer page writes into a printer's settings file, where it comes from, and this machine's own addresses, best first. The addresses are read at every request, so a change of the machine's address shows with no restart. Unlike get-ui-settings it takes a credential, because the addresses are not for a caller who can only reach the port. It takes view_resource on the link resource kind, which every org viewer holds.",
+        "operationId": "get-printer-address",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "http://192.168.1.10:8080",
+                  "contained": false,
+                  "hosts": [
+                    {
+                      "address": "192.168.1.10",
+                      "interface": "eth0",
+                      "kind": "network",
+                      "origin": "http://192.168.1.10:8080"
+                    }
+                  ],
+                  "source": "settings"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterAddressState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The address printers dial and the addresses of this server",
+        "tags": [
+          "discovery"
+        ]
+      },
+      "put": {
+        "description": "Stores the origin in the machine-owned file and applies it at once, with no restart: get-ui-settings and the add-printer page answer it from the next request. An empty address stores that the address follows the server, and replaces a value from the setup wizard's file. The server refuses the write with RESOURCE_NOT_WRITABLE while the configuration file sets core.frontend.printer_address, because that file wins. It takes configure_resource on the link resource kind, which every org administrator holds. A build older than this one refuses to start while the machine-owned file holds printer_address; remove the member to start it.",
+        "operationId": "set-printer-address",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "address": "http://192.168.1.10:8080"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SetPrinterAddressInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "http://192.168.1.10:8080",
+                  "contained": false,
+                  "hosts": [
+                    {
+                      "address": "192.168.1.10",
+                      "interface": "eth0",
+                      "kind": "network",
+                      "origin": "http://192.168.1.10:8080"
+                    }
+                  ],
+                  "source": "settings"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterAddressState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Store the address printers dial",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
     "/api/v1/printer-authority": {
       "get": {
         "description": "The DER file a printer loads from its USB drive as connect.der, so it trusts the certificate this server shows. It answers 404 when printers are not set up to trust this server's own authority, or when the wizard has not made one. It takes admit_device on the driver resource kind.",
@@ -33859,6 +34128,7 @@
                   "enabled": true,
                   "max_upload_bytes": 209715200,
                   "modules": true,
+                  "printer_address": "http://192.168.1.10:8080",
                   "printer_admission": "approval",
                   "printer_custom_ca": false,
                   "theme": "system",

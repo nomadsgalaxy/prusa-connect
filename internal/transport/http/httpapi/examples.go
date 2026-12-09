@@ -231,6 +231,7 @@ func operationExamples() map[string]operationExample {
 			Title:            "Prusa Connect",
 			DefaultLanguage:  "en",
 			Theme:            "system",
+			PrinterAddress:   "http://192.168.1.10:8080",
 			PrinterAdmission: "approval",
 			APIReference:     referenceExample(),
 			Dashboards:       dashboardsCarried,

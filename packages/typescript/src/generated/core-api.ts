@@ -2237,6 +2237,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/printer-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The address printers dial and the addresses of this server
+         * @description Reports the origin the add-printer page writes into a printer's settings file, where it comes from, and this machine's own addresses, best first. The addresses are read at every request, so a change of the machine's address shows with no restart. Unlike get-ui-settings it takes a credential, because the addresses are not for a caller who can only reach the port. It takes view_resource on the link resource kind, which every org viewer holds.
+         */
+        get: operations["get-printer-address"];
+        /**
+         * Store the address printers dial
+         * @description Stores the origin in the machine-owned file and applies it at once, with no restart: get-ui-settings and the add-printer page answer it from the next request. An empty address stores that the address follows the server, and replaces a value from the setup wizard's file. The server refuses the write with RESOURCE_NOT_WRITABLE while the configuration file sets core.frontend.printer_address, because that file wins. It takes configure_resource on the link resource kind, which every org administrator holds. A build older than this one refuses to start while the machine-owned file holds printer_address; remove the member to start it.
+         */
+        put: operations["set-printer-address"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/printer-authority": {
         parameters: {
             query?: never;
@@ -6979,6 +7003,41 @@ export interface components {
              */
             y: number;
         };
+        PrinterAddressHost: {
+            /**
+             * @description An IPv4 address of this machine.
+             * @example 192.168.1.10
+             */
+            address: string;
+            /**
+             * @description The name the operating system gives the network interface that holds the address.
+             * @example eth0
+             */
+            interface: string;
+            /**
+             * @description What the interface is: network for a LAN or Wi-Fi adapter a printer may be on, virtual for a host-only network of a container or a virtual machine, tunnel for a VPN or an overlay.
+             * @enum {string}
+             */
+            kind: "network" | "virtual" | "tunnel";
+            /**
+             * @description The origin a printer dials at this address: the scheme and port of the listener printers use, which is their own when they have one and the API's otherwise. Absent when that listener does not answer at this address: it is bound to another address or to loopback, or its port is not fixed.
+             * @example http://192.168.1.10:8080
+             */
+            origin?: string;
+        };
+        PrinterAddressState: {
+            /** @description The origin printers dial, such as http://192.168.1.50:8080. Absent when none is stored, and the page then uses the address it was opened at or the first of hosts. */
+            address?: string;
+            /** @description True when this server runs in a container whose addresses are its own, so none of its addresses is one a printer can reach and hosts is empty. */
+            contained: boolean;
+            /** @description The IPv4 addresses of this machine on the networks it is up on, best first, each with the interface that holds it. Read at every request. Empty when the server runs in a container. */
+            hosts: components["schemas"]["PrinterAddressHost"][];
+            /**
+             * @description Where address comes from: operator_file for core.frontend.printer_address in the configuration file, settings for the value stored through this API, setup for the file the setup wizard wrote, and automatic when none is stored. Only settings and automatic can be changed through this API.
+             * @enum {string}
+             */
+            source: "operator_file" | "settings" | "setup" | "automatic";
+        };
         PrinterCommand: {
             /** @description Argument values as text, checked against the capability descriptor before sending. */
             args?: {
@@ -8055,6 +8114,13 @@ export interface components {
             /** @description What the device is called now. It is the name that was sent, or the name this server composes from the reported model and serial when the request cleared it. */
             name: string;
         };
+        SetPrinterAddressInputBody: {
+            /**
+             * @description The origin printers dial: an http or https scheme, a host and an optional port, with no path. Empty stores that the address follows the server, and replaces a value from the setup wizard's file.
+             * @example http://192.168.1.50:8080
+             */
+            address: string;
+        };
         SetTagsInputBody: {
             /** @description The whole tag list this device is to carry, in the order to show it. A tag left out is removed, so this replaces rather than merges. Each tag is trimmed, keeps its case, and carries no comma. A new tag is at most 64 characters, and a tag the device already carries is kept at any length when its text is exactly the same. Two tags that differ only in case, joiners or emoji selectors are the same tag. */
             tags: string[] | null;
@@ -8133,6 +8199,8 @@ export interface components {
         SetupConfiguration: {
             /** @description The operator's file. A key it sets wins over the wizard. */
             config_file: components["schemas"]["SetupFile"];
+            /** @description Whether this server runs in a container whose addresses are its own, such as a bridge network's. No entry of hosts is then an address a printer can reach. Absent means false. */
+            contained?: boolean;
             /** @description The names and addresses this machine answers on, which a certificate the wizard makes is likely to need. */
             hosts: string[] | null;
             /** @description Every key the wizard may ask, in the order the reference page lists them. */
@@ -20571,6 +20639,166 @@ export interface operations {
             };
         };
     };
+    "get-printer-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "address": "http://192.168.1.10:8080",
+                     *       "contained": false,
+                     *       "hosts": [
+                     *         {
+                     *           "address": "192.168.1.10",
+                     *           "interface": "eth0",
+                     *           "kind": "network",
+                     *           "origin": "http://192.168.1.10:8080"
+                     *         }
+                     *       ],
+                     *       "source": "settings"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PrinterAddressState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-printer-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "address": "http://192.168.1.10:8080"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SetPrinterAddressInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "address": "http://192.168.1.10:8080",
+                     *       "contained": false,
+                     *       "hosts": [
+                     *         {
+                     *           "address": "192.168.1.10",
+                     *           "interface": "eth0",
+                     *           "kind": "network",
+                     *           "origin": "http://192.168.1.10:8080"
+                     *         }
+                     *       ],
+                     *       "source": "settings"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PrinterAddressState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-printer-authority": {
         parameters: {
             query?: never;
@@ -25214,6 +25442,7 @@ export interface operations {
                      *       "enabled": true,
                      *       "max_upload_bytes": 209715200,
                      *       "modules": true,
+                     *       "printer_address": "http://192.168.1.10:8080",
                      *       "printer_admission": "approval",
                      *       "printer_custom_ca": false,
                      *       "theme": "system",

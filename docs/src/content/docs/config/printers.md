@@ -21,6 +21,13 @@ writes into `prusa_printer_settings.ini`. Set it when printers reach the server
 by another name than browsers do. See
 [Printer configuration](../printer-configuration.md).
 
+An administrator can also store the address through the API,
+`PUT /api/v1/printer-address`, and an empty address stores that it follows the
+server. The stored address wins over the one the setup wizard wrote and loses
+to the one in your file. While your file sets the key, the API refuses the
+change and names the key. `GET /api/v1/printer-address` answers the address in
+force, where it comes from and the addresses of this machine, best first.
+
 The `core.device_*` keys bound what the server keeps for the printers, in
 memory and on disk. That is the state each one reports, and the folder
 listings and the pictures of their files. The state budget is for one printer. The caches

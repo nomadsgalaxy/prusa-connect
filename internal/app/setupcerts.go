@@ -326,15 +326,16 @@ func pemOf(kind string, der []byte) []byte {
 
 // suggestedNames are the names a certificate is likely to need on this
 // machine: its host name, the .local name mDNS announces, and its addresses
-// on the local network, the one a printer most likely reaches first.
-func suggestedNames() []string {
+// on the local network, the one a printer most likely reaches first. contained
+// says whether those addresses are a container's own.
+func suggestedNames() (names []string, contained bool) {
 	host, _ := os.Hostname()
-	addresses, _ := discovery.RankedHostAddresses()
+	addresses, contained := discovery.RankedHostAddresses()
 
-	return suggestedFor(host, addressStrings(addresses))
+	return suggestedFor(host, addressStrings(addresses)), contained
 }
 
-// suggestedFor is suggestedNames for a given host name and addresses, in the
+// suggestedFor is the names for a given host name and addresses, in the
 // order the addresses came.
 func suggestedFor(host string, addresses []string) []string {
 	var names []string

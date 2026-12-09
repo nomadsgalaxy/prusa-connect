@@ -201,6 +201,39 @@ func (s *Store) RecordTimeServerEnabled(enabled bool) error {
 	})
 }
 
+// PrinterAddress returns the printer address the overlay records. recorded is
+// false while nobody has set one, and the caller then takes
+// core.frontend.printer_address. A recorded empty address means the address
+// follows the server, over whatever the setup file holds.
+func (s *Store) PrinterAddress() (address string, recorded bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	overlay, err := s.readOverlay()
+	if err != nil {
+		return "", false, err
+	}
+
+	if overlay.PrinterAddress == nil {
+		return "", false, nil
+	}
+
+	return overlay.PrinterAddress.Address, true, nil
+}
+
+// RecordPrinterAddress writes the printer address into the overlay and
+// changes no other member of the file. An empty address is recorded too.
+func (s *Store) RecordPrinterAddress(address string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.updateOverlay(func(overlay *overlayFile) error {
+		overlay.PrinterAddress = &overlayPrinterAddress{Address: address}
+
+		return nil
+	})
+}
+
 // readOverlay parses the machine-owned file from disk. An absent file is an
 // empty overlay, as on a first run.
 func (s *Store) readOverlay() (overlayFile, error) {

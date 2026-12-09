@@ -62,6 +62,7 @@ type appSettingsOutput struct {
 // without one answers the same shape with enabled false.
 func registerAppSettings(
 	api huma.API, settings AppSettings, dashboards, modules, upgrades bool, maxUpload int64, diagnostics func() bool,
+	printerAddress func(configured string) string,
 ) {
 	register(api, huma.Operation{
 		OperationID: "get-ui-settings",
@@ -83,6 +84,7 @@ func registerAppSettings(
 		settings.Upgrades = upgrades
 		settings.MaxUploadBytes = maxUpload
 		settings.Diagnostics = diagnostics()
+		settings.PrinterAddress = printerAddress(settings.PrinterAddress)
 
 		return &appSettingsOutput{Body: settings}, nil
 	})
