@@ -18,8 +18,9 @@ connection. See [Encryption](encryption.md).
 
 `core.frontend.printer_address` is the address the page that adds a printer
 writes into `prusa_printer_settings.ini`. Set it when printers reach the server
-by another name than browsers do. See
-[Printer configuration](../printer-configuration.md).
+by another name than browsers do. The page picks the address by one rule, which
+[Printer configuration](../printer-configuration.md#the-hostname-the-add-printer-page-writes)
+lists.
 
 An administrator can also store the address through the API,
 `PUT /api/v1/printer-address`, and an empty address stores that it follows the
