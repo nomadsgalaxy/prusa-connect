@@ -10,6 +10,7 @@ const connection = {
   tls: true,
   wsUrl: 'wss://printserver.local:8443/p/ws',
   registerUrl: 'https://printserver.local:8443/p/register',
+  reason: 'page' as const,
 };
 
 describe('the printer settings file', () => {

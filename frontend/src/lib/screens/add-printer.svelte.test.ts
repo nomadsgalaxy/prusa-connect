@@ -4,7 +4,7 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import { appContext } from '../../test/app-context';
-import { json, type Routes, stubFetch } from '../../test/stub';
+import { json, problem, type Routes, stubFetch } from '../../test/stub';
 import DeclaredAddPrinter from '../../../test/declared-add-printer.svelte';
 import AddPrinter from './add-printer.svelte';
 
@@ -45,6 +45,38 @@ const open = async (
   });
   await ctx.settings.read();
   await render(screen, { props: { ctx } });
+
+  return ctx;
+};
+
+const ADDRESS = 'GET /api/v1/printer-address';
+
+// The server's answer for the address: one network address and nothing stored,
+// unless `over` says otherwise.
+const held = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  source: 'automatic',
+  hosts: [{ address: '192.168.1.9', interface: 'eth0', kind: 'network' }],
+  contained: false,
+  ...over,
+});
+const STORE_ADDRESS = 'PUT /api/v1/printer-address';
+
+// The page is opened at `at`, which the screen takes in place of the browser's
+// own address so a test can stand at an address of its own.
+const openAt = async (
+  at: string,
+  answer: Record<string, unknown> | Response,
+  routes: Routes = {},
+  ui: Record<string, unknown> = {},
+) => {
+  const ctx = appContext({
+    'GET /api/v1/ui': json(200, { printer_admission: 'approval', ...ui }),
+    'GET /api/v1/registrations': json(200, { items: [] }),
+    [ADDRESS]: answer instanceof Response ? answer : json(200, answer),
+    ...routes,
+  });
+  await ctx.settings.read();
+  await render(AddPrinter, { props: { ctx, at: new URL(at) } });
 
   return ctx;
 };
@@ -348,6 +380,167 @@ describe('the add-printer page', () => {
         .element(page.getByText(/hostname = shop\.example\.net/))
         .toBeInTheDocument();
       expect(fetcher.count(AUTHORITY)).toBe(0);
+    });
+  });
+
+  describe('the address in the file', () => {
+    const LAN = 'http://192.168.1.9:8080/printers/add';
+
+    it('writes the address the server holds, and says it is saved', async () => {
+      await openAt(
+        LAN,
+        held({ address: 'https://shop.example.net:8443', source: 'settings' }),
+      );
+
+      await expect
+        .element(page.getByText(/hostname = shop\.example\.net/))
+        .toBeInTheDocument();
+      await expect.element(page.getByText(/port = 8443/)).toBeInTheDocument();
+      await expect
+        .element(page.getByText(/\(saved in settings\)/))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole('link', { name: 'Change this address' }))
+        .toHaveAttribute('href', '/settings/server/network');
+    });
+
+    it('offers the server its own address in place of a loopback page', async () => {
+      await openAt(
+        'http://localhost:8080/printers/add',
+        held({
+          hosts: [
+            { address: '192.168.1.9', interface: 'eth0', kind: 'network' },
+            { address: '10.0.0.4', interface: 'eth1', kind: 'network' },
+          ],
+        }),
+      );
+
+      await expect
+        .element(page.getByText(/hostname = 192\.168\.1\.9/))
+        .toBeInTheDocument();
+      await expect.element(page.getByText(/port = 8080/)).toBeInTheDocument();
+      await expect
+        .element(page.getByText(/found by the server, check it/))
+        .toBeVisible();
+    });
+
+    it('warns about a saved .local name', async () => {
+      await openAt(
+        LAN,
+        held({ address: 'http://shop.local:8080', source: 'settings' }),
+      );
+
+      await expect
+        .element(page.getByText('A printer may not find shop.local'))
+        .toBeVisible();
+    });
+
+    it('says the configuration file sets the address', async () => {
+      await openAt(
+        LAN,
+        held({ address: 'http://192.168.1.9:8080', source: 'operator_file' }),
+      );
+
+      await expect.element(page.getByText(/set in config\.yaml/)).toBeVisible();
+    });
+  });
+
+  describe('a stale saved address', () => {
+    const GONE = 'http://192.168.1.50:8080';
+
+    it('offers the address the page is open at, and stores it when pressed', async () => {
+      let body: string | undefined;
+      await openAt(
+        'http://192.168.1.9:8080/printers/add',
+        held({ address: GONE, source: 'settings' }),
+        {
+          [STORE_ADDRESS]: (call) => {
+            body = call.body;
+
+            return json(200, held());
+          },
+        },
+      );
+
+      await expect
+        .element(page.getByText(/Saved address 192\.168\.1\.50 is out of date/))
+        .toBeVisible();
+      await expect
+        .element(page.getByText(/hostname = 192\.168\.1\.50/))
+        .toBeInTheDocument();
+
+      await page.getByRole('button', { name: 'Use 192.168.1.9' }).click();
+
+      // The new address is the one the server finds on its own, so nothing is
+      // stored and it keeps following the server.
+      await expect
+        .element(page.getByText(/hostname = 192\.168\.1\.9/))
+        .toBeInTheDocument();
+      expect(JSON.parse(body ?? '{}')).toEqual({ address: '' });
+      await expect
+        .element(page.getByText(/is out of date/))
+        .not.toBeInTheDocument();
+    });
+
+    it('keeps the scheme and port when it stores the replacement, and warns about the certificate', async () => {
+      let body: string | undefined;
+      await openAt(
+        'https://192.168.1.9:8080/printers/add',
+        held({ address: 'https://192.168.1.50:8443', source: 'setup' }),
+        {
+          [STORE_ADDRESS]: (call) => {
+            body = call.body;
+
+            return json(
+              200,
+              held({ address: 'https://192.168.1.9:8443', source: 'settings' }),
+            );
+          },
+        },
+      );
+
+      await expect
+        .element(page.getByText(/certificate must name 192\.168\.1\.9/))
+        .toBeVisible();
+      await page.getByRole('button', { name: 'Use 192.168.1.9' }).click();
+
+      await expect
+        .element(page.getByText(/hostname = 192\.168\.1\.9/))
+        .toBeInTheDocument();
+      expect(JSON.parse(body ?? '{}')).toEqual({
+        address: 'https://192.168.1.9:8443',
+      });
+    });
+
+    it('shows the refusal and keeps the note when the server refuses the change', async () => {
+      await openAt(
+        'http://192.168.1.9:8080/printers/add',
+        held({ address: GONE, source: 'settings' }),
+        { [STORE_ADDRESS]: problem(403, 'core.authz/ACCESS_DENIED') },
+      );
+
+      await page.getByRole('button', { name: 'Use 192.168.1.9' }).click();
+
+      await expect
+        .element(page.getByText('core.authz/ACCESS_DENIED'))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole('button', { name: 'Use 192.168.1.9' }))
+        .toBeVisible();
+    });
+
+    it('writes the address the server names in its settings, and shows no note, when the read fails', async () => {
+      await openAt(
+        'http://192.168.1.9:8080/printers/add',
+        problem(500, 'core.api/INTERNAL'),
+        {},
+        { printer_address: GONE },
+      );
+
+      await expect
+        .element(page.getByText(/hostname = 192\.168\.1\.50/))
+        .toBeInTheDocument();
+      expect(page.getByText(/is out of date/).query()).toBe(null);
     });
   });
 });

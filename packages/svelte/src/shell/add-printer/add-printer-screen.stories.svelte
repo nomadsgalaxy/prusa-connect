@@ -10,11 +10,22 @@
   });
 
   const connection = {
-    host: 'printers.local',
+    host: 'printers.example',
     port: 8080,
     tls: false,
-    wsUrl: 'ws://printers.local:8080/p/ws',
-    registerUrl: 'http://printers.local:8080/p/register',
+    wsUrl: 'ws://printers.example:8080/p/ws',
+    registerUrl: 'http://printers.example:8080/p/register',
+    reason: 'page' as const,
+  };
+
+  // A saved address that this server no longer holds, which the page is
+  // opened beside at an address it does hold.
+  const old = {
+    ...connection,
+    host: '192.168.1.50',
+    wsUrl: 'ws://192.168.1.50:8080/p/ws',
+    registerUrl: 'http://192.168.1.50:8080/p/register',
+    reason: 'saved' as const,
   };
 
   const pending: PendingPrinter[] = [
@@ -60,6 +71,7 @@
     joined: [],
     refused: undefined,
     onBegin: () => undefined,
+    onReplaceAddress: () => undefined,
     onApprove: () => undefined,
     onReject: () => undefined,
   };
@@ -89,6 +101,107 @@
     connection: { ...connection, tls: true, customCert: true },
     authority: null,
     docsHref: 'https://docs.example/',
+  }}
+/>
+
+<!-- Where the address in the file comes from. -->
+<Story
+  name="Address Saved In The Settings"
+  args={{
+    ...ports,
+    connection: { ...connection, reason: 'saved' },
+    addressHref: '/settings/server/network',
+  }}
+/>
+
+<Story
+  name="Address Set In The Configuration File"
+  args={{
+    ...ports,
+    connection: { ...connection, reason: 'saved', fixed: true },
+    addressHref: '/settings/server/network',
+  }}
+/>
+
+<Story
+  name="Address Found By The Server"
+  args={{
+    ...ports,
+    connection: { ...connection, host: '192.168.1.9', reason: 'detected' },
+    addressHref: '/settings/server/network',
+  }}
+/>
+
+<Story
+  name="Address Is A Local Name"
+  args={{
+    ...ports,
+    connection: { ...connection, host: 'printers.local', reason: 'saved' },
+    addressHref: '/settings/server/network',
+  }}
+/>
+
+<!-- A saved address the server no longer holds. -->
+<Story
+  name="Stale Address, Replace It"
+  args={{
+    ...ports,
+    connection: { ...old, stale: { replace: '192.168.1.9' } },
+    addressHref: '/settings/server/network',
+  }}
+/>
+
+<Story
+  name="Stale Address, Replacing"
+  args={{
+    ...ports,
+    connection: { ...old, stale: { replace: '192.168.1.9' } },
+    addressSaving: true,
+  }}
+/>
+
+<Story
+  name="Stale Address, Replacement Refused"
+  args={{
+    ...ports,
+    connection: { ...old, stale: { replace: '192.168.1.9' } },
+    addressError: { code: 'core.auth/ACCESS_DENIED', status: 403 },
+  }}
+/>
+
+<Story
+  name="Stale Address, Check It"
+  args={{
+    ...ports,
+    connection: { ...old, stale: { check: '192.168.1.9' } },
+    addressHref: '/settings/server/network',
+  }}
+/>
+
+<Story
+  name="Stale Address Over HTTPS"
+  args={{
+    ...ports,
+    connection: {
+      ...old,
+      tls: true,
+      wsUrl: 'wss://192.168.1.50:8080/p/ws',
+      registerUrl: 'https://192.168.1.50:8080/p/register',
+      stale: { replace: '192.168.1.9' },
+    },
+  }}
+/>
+
+<Story
+  name="Stale Address In The Configuration File"
+  args={{
+    ...ports,
+    connection: {
+      ...old,
+      fixed: true,
+      stale: { replace: '192.168.1.9' },
+    },
+    addressHref: '/settings/server/network',
   }}
 />
 

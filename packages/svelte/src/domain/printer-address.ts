@@ -16,7 +16,7 @@ export type AddressReason = 'saved' | 'page' | 'detected' | 'unreachable';
 
 export interface AddressInput {
   /** The address stored for printers, when one is. */
-  saved?: string;
+  saved?: string | undefined;
   /** The URL the page is opened at. */
   page: URL;
   /** The server's own addresses, best first. */

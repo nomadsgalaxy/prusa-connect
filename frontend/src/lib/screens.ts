@@ -21,6 +21,7 @@ import type {
   Modules,
   NearbyPrinters,
   Preferences,
+  PrinterAddressStore,
   PrinterStorages,
   RunningTransfers,
   ServerHealth,
@@ -117,6 +118,8 @@ export interface AppContext {
   /** Whether this server answers the time on its network. */
   timeServer: TimeServerSwitch;
   allowedOrigins: AllowedOrigins;
+  /** The address printers dial, with this server's addresses. */
+  printerAddress: PrinterAddressStore;
   /** Whether this server is ready, and how the printers behind each connector stand. */
   health: ServerHealth;
   /** Signed core releases, the current update transaction and protected backups. */

@@ -189,3 +189,12 @@ export {
   type OrgRole,
   orgRoleOf,
 } from './printer-access';
+export {
+  type AddressInput,
+  type AddressReason,
+  isLocalName,
+  isOwnAddress,
+  printerTarget,
+  settledAddress,
+  staleAddress,
+} from './printer-address';

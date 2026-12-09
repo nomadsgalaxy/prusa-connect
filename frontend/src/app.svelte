@@ -395,6 +395,9 @@
     get allowedOrigins() {
       return person.allowedOrigins;
     },
+    get printerAddress() {
+      return person.printerAddress;
+    },
     get health() {
       return person.health;
     },

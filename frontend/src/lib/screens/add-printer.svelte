@@ -3,8 +3,13 @@
   address, how this server admits printers, and the registrations the event
   stream keeps current.
 
-  The file is built from `core.frontend.printer_address`, or from the address
-  this page was served on when the server names none. Whether a person
+  The file is built from the address the server holds for printers, or from
+  the one `printerTarget` picks when it holds none: the address this page was
+  served on, or the server's own address in place of a loopback or `.local`
+  page. When the server holds an address it no longer has, the page says so
+  and offers to store the one this page is open at. The server is read once
+  on the page's open; if it does not answer, the page writes what the
+  server's settings name and draws no note. Whether a person
   approves each printer is read from the server and never guessed. A printer
   counts as the one just added when its approval, its arrival or its refusal
   came after the guide began to wait.
@@ -17,14 +22,24 @@
     type PendingPrinter,
     printerHref,
   } from '@prusa/connect-ui/shell';
+  import {
+    printerTarget,
+    settledAddress,
+    staleAddress,
+  } from '@prusa/connect-ui/domain';
   import { deviceIdOf } from '@prusa/connect-ui/data';
   import { onMount } from 'svelte';
 
   import { client } from '../client';
+  import { PATHS } from '../routes';
   import type { AppContext } from '../screens';
   import { PrinterAuthority } from '../stores/printer-authority.svelte';
 
-  let { ctx }: { ctx: AppContext } = $props();
+  let {
+    ctx,
+    // The address this page is opened at. A test hands in one of its own.
+    at = new URL(window.location.href),
+  }: { ctx: AppContext; at?: URL } = $props();
 
   const registrations = $derived(ctx.registrations);
   const authority = new PrinterAuthority(client);
@@ -39,10 +54,25 @@
 
   const ARRIVED = 'com.prusa.connect.device.arrived';
 
-  // The server validated printer_address as a bare http or https origin.
-  const address = $derived(
-    new URL(ctx.settings.printerAddress ?? window.location.origin),
-  );
+  const stored = $derived(ctx.printerAddress);
+  const held = $derived(stored.state);
+  // The page waits for the one read, so the file is never drawn from the
+  // fallback and then changed under a person's hand.
+  const ready = $derived(stored.loaded || stored.error !== undefined);
+
+  // When the read fails, the server's own settings still name the address
+  // they always did, and there are no hosts to compare it with.
+  const input = $derived({
+    saved: held === undefined ? ctx.settings.printerAddress : held.address,
+    page: at,
+    hosts: held?.hosts.map((host) => host.address) ?? [],
+  });
+  const target = $derived(printerTarget(input));
+  // The server validated the address as a bare http or https origin.
+  const address = $derived(target.origin);
+  const fixed = $derived(held?.source === 'operator_file');
+  // With no hosts to compare, nothing is stale.
+  const stale = $derived(staleAddress(input));
   const tls = $derived(address.protocol === 'https:');
 
   const connection = $derived({
@@ -55,7 +85,21 @@
     customCert: ctx.settings.printerCustomCa,
     wsUrl: `${tls ? 'wss' : 'ws'}://${address.host}${WEBSOCKET_PATH}`,
     registerUrl: `${address.origin}${REGISTER_PATH}`,
+    reason: target.reason,
+    fixed,
+    stale,
   });
+
+  // The replacement keeps the saved scheme and port and changes the host. An
+  // address that is the one the server finds on its own is stored as empty,
+  // so it keeps following the server.
+  const replaceAddress = (host: string): void => {
+    // The host is an IPv4 address, so it needs no brackets.
+    const port = address.port === '' ? '' : `:${address.port}`;
+    const next = `${address.protocol}//${host}${port}`;
+    const automatic = printerTarget({ ...input, saved: undefined }).origin;
+    void stored.set(settledAddress(next, automatic.origin));
+  };
 
   // When the person began to add a printer. Approvals and refusals before it
   // belong to an earlier printer.
@@ -158,6 +202,7 @@
   });
 
   onMount(() => {
+    void stored.load();
     void registrations.load();
     void ctx.deviceModels.read();
     if (connection.customCert && connection.tls) void authority.load();
@@ -174,12 +219,16 @@
 
 <AddPrinterScreen
   {connection}
-  admission={ctx.settings.printerAdmission}
+  admission={ready ? ctx.settings.printerAdmission : undefined}
   {pending}
   {joining}
   {joined}
   {refused}
   printersHref="/printers"
+  addressHref={PATHS.settingsServerNetwork}
+  addressSaving={stored.saving}
+  addressError={stored.error}
+  onReplaceAddress={replaceAddress}
   error={registrations.error}
   authority={authority.file}
   docsHref={ctx.settings.documentation}

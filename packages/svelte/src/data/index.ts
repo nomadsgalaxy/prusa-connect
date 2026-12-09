@@ -50,6 +50,7 @@ export {
 } from './device-detail.svelte';
 export { DiscoveryVisibility } from './discovery-visibility.svelte';
 export { TimeServerSwitch } from './time-server.svelte';
+export { PrinterAddressStore } from './printer-address.svelte';
 export { AllowedOrigins } from './allowed-origins.svelte';
 export { DeviceFacts, FACTS_PAGE_LIMIT } from './device-facts.svelte';
 export {
@@ -257,6 +258,10 @@ export {
   type AllowedOrigin,
   type AllowedOriginsClient,
 } from './services/origins';
+export {
+  type PrinterAddressClient,
+  type PrinterAddressState,
+} from './services/printer-address';
 export {
   type DiscoveryClient,
   type NearbyPrinter,

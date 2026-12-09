@@ -53,9 +53,13 @@
     error,
     authority,
     docsHref,
+    addressHref,
+    addressSaving,
+    addressError,
     helpAfterMs = 150_000,
     initialStep = 'prepare',
     onBegin,
+    onReplaceAddress,
     onApprove,
     onReject,
   }: AddPrinterScreenProps = $props();
@@ -262,7 +266,15 @@
               </header>
 
               {#if shown === 'prepare'}
-                <StepPrepare {connection} {authority} {docsHref} />
+                <StepPrepare
+                  {connection}
+                  {authority}
+                  {docsHref}
+                  {addressHref}
+                  {addressSaving}
+                  {addressError}
+                  {onReplaceAddress}
+                />
               {:else if shown === 'printer'}
                 <StepPrinter {admission} />
               {:else if shown === 'waiting'}

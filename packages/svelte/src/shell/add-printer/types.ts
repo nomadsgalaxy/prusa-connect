@@ -1,3 +1,5 @@
+import type { AddressReason } from '../../domain/printer-address';
+
 /** The four steps of adding a printer, in order. */
 export type AddPrinterStep = 'prepare' | 'printer' | 'waiting' | 'connected';
 
@@ -92,6 +94,21 @@ export interface AutoConnect {
   customCert?: boolean;
   wsUrl: string;
   registerUrl: string;
+  /** Why the file names this host. */
+  reason: AddressReason;
+  /**
+   * True when the server's configuration file names the address, so this
+   * page cannot change it.
+   */
+  fixed?: boolean | undefined;
+  /**
+   * The stored address is one this server no longer holds. `replace` is the
+   * host the browser reached the server at, which the server does hold, and
+   * `check` is an address of the server's to look at when none is known
+   * better.
+   */
+  stale?:
+    { replace?: string | undefined; check?: string | undefined } | undefined;
 }
 
 /**
@@ -127,6 +144,12 @@ export interface AddPrinterScreenProps {
   docsHref?: string | undefined;
   /** Where the trail leads back to. */
   printersHref: string;
+  /** The page that changes the address printers dial. Absent, no link. */
+  addressHref?: string | undefined;
+  /** True while a replacement address is on its way to the server. */
+  addressSaving?: boolean | undefined;
+  /** The last refusal of a replacement address, as it was thrown. */
+  addressError?: unknown;
   /** The last refusal of a request, as it was thrown. */
   error?: unknown;
   /**
@@ -144,6 +167,8 @@ export interface AddPrinterScreenProps {
    * a server that approves at once does, still counts.
    */
   onBegin: () => void;
+  /** The person chose to store this host as the address printers dial. */
+  onReplaceAddress: (host: string) => void;
   onApprove: (code: string) => void;
   onReject: (code: string) => void;
 }

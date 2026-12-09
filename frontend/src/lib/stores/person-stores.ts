@@ -19,6 +19,7 @@ import {
   NearbyPrinters,
   Notices,
   type NoticesOptions,
+  PrinterAddressStore,
   PrinterStorages,
   RunningTransfers,
   ServerHealth,
@@ -99,6 +100,8 @@ export interface PersonStores {
   readonly timeServer: TimeServerSwitch;
   /** The browser origins that may call this server. */
   readonly allowedOrigins: AllowedOrigins;
+  /** The address printers dial, with this server's addresses. */
+  readonly printerAddress: PrinterAddressStore;
   /** Whether this server is ready, as far as this person may see. */
   readonly health: ServerHealth;
   /** What the bell lists while the app is open. */
@@ -170,6 +173,7 @@ export const personStores = (
     discovery: new DiscoveryVisibility(client),
     timeServer: new TimeServerSwitch(client),
     allowedOrigins: new AllowedOrigins(client),
+    printerAddress: new PrinterAddressStore(client),
     health: new ServerHealth(client),
     notices: new Notices({ onNotice: announceNotice, ...notices }),
   };
