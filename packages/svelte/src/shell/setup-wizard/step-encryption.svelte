@@ -10,7 +10,11 @@
   import { onMount } from 'svelte';
 
   import type { SetupConfiguration, SetupFlow } from '../../data';
-  import { isOwnAddress } from '../../domain/printer-address';
+  import {
+    isLocalName,
+    isOwnAddress,
+    printerTarget,
+  } from '../../domain/printer-address';
   import { t } from '../../i18n';
   import {
     Alert,
@@ -41,10 +45,18 @@
     contract: SetupConfiguration;
     docsHref: string | undefined;
     showErrors: boolean;
+    /** The address this page is opened at. */
+    page?: URL | undefined;
   }
 
-  let { draft, flow, contract, docsHref, showErrors }: StepEncryptionProps =
-    $props();
+  let {
+    draft,
+    flow,
+    contract,
+    docsHref,
+    showErrors,
+    page = new URL(location.href),
+  }: StepEncryptionProps = $props();
 
   const encryption = $derived(draft.encryption);
   // A file that declares the connectors locks the switch, and it shows what
@@ -66,24 +78,32 @@
   // The names a certificate needs start from the address this page was opened
   // on and the ones the server knows it answers on.
   onMount(() => {
-    // A printer never reaches this machine at a loopback name, so a page
-    // opened on one offers the first address the machine has on the network.
-    const network = (contract.hosts ?? []).find((name) =>
-      /^\d+\.\d+\.\d+\.\d+$/.test(name),
-    );
+    // A printer reaches this machine at neither a loopback name nor a name it
+    // may not resolve, so the field starts from printerTarget: the page's own
+    // host, or the first address the machine has on the network. A container
+    // knows no such address, so the field stays empty there.
+    const target = printerTarget({
+      page,
+      hosts: contract.contained ? [] : (contract.hosts ?? []),
+    });
     const here =
-      isOwnAddress(location.hostname) && network !== undefined
-        ? network
-        : location.hostname;
+      target.reason === 'unreachable' && isOwnAddress(page.hostname)
+        ? ''
+        : target.origin.hostname;
     if (encryption.names.trim() === '') {
-      const names = [here, ...(contract.hosts ?? []), location.hostname].filter(
+      const names = [here, ...(contract.hosts ?? []), page.hostname].filter(
         (name, index, all) => name !== '' && all.indexOf(name) === index,
       );
       draft.encrypt({ names: names.join('\n') });
     }
-    if (encryption.printerHost.trim() === '')
+    if (encryption.printerHost.trim() === '' && here !== '')
       draft.encrypt({ printerHost: here });
   });
+
+  const localName = $derived(
+    isLocalName(page.hostname) ||
+      isLocalName(printerHostPort(encryption.printerHost).host),
+  );
 
   const make = async (): Promise<void> => {
     const names = encryption.names
@@ -231,6 +251,15 @@
             },
           }}
         />
+        {#if localName}
+          <Alert variant="warning" data-part="local-name">
+            <AlertDescription
+              >{t(
+                'setupWizard.encryption.listener.localName',
+              )}</AlertDescription
+            >
+          </Alert>
+        {/if}
       </CardContent>
     </Card>
   {/if}

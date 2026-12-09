@@ -89,6 +89,26 @@
     return t('setupWizard.history.days7');
   };
 
+  // The address is named when it is written, and says it follows the server
+  // when the wizard writes none and nothing else sets it.
+  const printerAddressRows = $derived.by(() => {
+    const label = t('setupWizard.summary.printerAddress');
+    if (printerAddress !== undefined)
+      return [{ label, value: printerAddress, step: 'encryption' as const }];
+    if (
+      contract.printers &&
+      draft.answers['core.frontend.printer_address'] === undefined
+    )
+      return [
+        {
+          label,
+          value: t('setupWizard.summary.printerAddressAutomatic'),
+          step: 'encryption' as const,
+        },
+      ];
+
+    return [];
+  });
   const rows = $derived([
     {
       label: t('setupWizard.summary.access'),
@@ -159,15 +179,7 @@
           .join(', ') || t('setupWizard.summary.encryptNone'),
       step: 'encryption' as const,
     },
-    ...(printerAddress === undefined
-      ? []
-      : [
-          {
-            label: t('setupWizard.summary.printerAddress'),
-            value: printerAddress,
-            step: 'encryption' as const,
-          },
-        ]),
+    ...printerAddressRows,
     ...(draft.mqttOn
       ? [
           {

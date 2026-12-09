@@ -29,6 +29,7 @@
     StepList,
   } from '../../primitives';
   import { oidcAnswers, stepIsComplete } from './checks';
+  import { printerTarget } from '../../domain/printer-address';
   import { encryptionDecision } from './encryption';
   import { sectionLead, sectionShort, sectionTitle } from './labels';
   import {
@@ -124,8 +125,25 @@
       ? location.port || (location.protocol === 'https:' ? '443' : '80')
       : undefined,
   );
+  // The origin the add-printer page chooses with nothing stored. An address
+  // equal to it is left out of the file, so it follows the server.
+  // A container's addresses are its own, so none of them is a candidate.
+  const automatic = $derived(
+    current === undefined
+      ? ''
+      : printerTarget({
+          page: current,
+          hosts: contract?.contained ? [] : (contract?.hosts ?? []),
+        }).origin.href,
+  );
   const encrypted = $derived(
-    encryptionDecision(draft.encryption, printersApi, webPort),
+    encryptionDecision(
+      draft.encryption,
+      printersApi,
+      webPort,
+      automatic,
+      contract?.contained ?? false,
+    ),
   );
   // The address the add-printer page gives printers, from the encryption
   // step, unless the person wrote one of their own on the advanced path.
@@ -552,6 +570,7 @@
             {contract}
             {docsHref}
             showErrors={attempted}
+            page={current}
           />
         {:else if section !== undefined && contract !== undefined}
           <StepSection

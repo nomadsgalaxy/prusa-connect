@@ -1,11 +1,15 @@
 // What the encryption step adds to the confirm: the address printers dial,
-// which is the web app's own port until encryption gives printers a port of
-// their own or the person names one, and the certificate an encrypted printer
+// which stays unwritten while it is the one the server would choose itself,
+// and is written once encryption gives printers a port of their own or the
+// person names a port or a host, and the certificate an encrypted printer
 // listener carries.
 import { describe, expect, it } from 'vitest';
 
 import { encryptionDecision, encryptionErrors } from './encryption';
 import { NO_ENCRYPTION } from './setup-draft.svelte';
+
+// What the add-printer page would choose with nothing stored.
+const AUTOMATIC = 'http://192.168.1.50:8080/';
 
 const made = {
   web: ['/c/web.crt', '/c/web.key'] as [string, string],
@@ -13,17 +17,52 @@ const made = {
 };
 
 describe('the encryption step', () => {
-  it("names the web app's port for printers while both switches are off", () => {
+  it('writes no address while printers share the web listener and the host is the automatic one', () => {
     expect(
       encryptionDecision(
         { ...NO_ENCRYPTION, printerHost: '192.168.1.50' },
         ':8080',
-        undefined,
+        '8080',
+        AUTOMATIC,
+      ),
+    ).toEqual({ answers: {} });
+  });
+
+  it('writes the automatic address in a container, where it follows nothing', () => {
+    expect(
+      encryptionDecision(
+        { ...NO_ENCRYPTION, printerHost: '192.168.1.50' },
+        ':8080',
+        '8080',
+        AUTOMATIC,
+        true,
+      ),
+    ).toEqual({ answers: {}, printerAddress: 'http://192.168.1.50:8080' });
+  });
+
+  it('writes the address when a typed host differs from the automatic one', () => {
+    expect(
+      encryptionDecision(
+        { ...NO_ENCRYPTION, printerHost: 'printserver.example.com' },
+        ':8080',
+        '8080',
+        AUTOMATIC,
       ),
     ).toEqual({
       answers: {},
-      printerAddress: 'http://192.168.1.50:8080',
+      printerAddress: 'http://printserver.example.com:8080',
     });
+  });
+
+  it('writes the address when the field names a port, even on the automatic host', () => {
+    expect(
+      encryptionDecision(
+        { ...NO_ENCRYPTION, printerHost: '192.168.1.50:8080' },
+        ':8080',
+        '8080',
+        AUTOMATIC,
+      ).printerAddress,
+    ).toBe('http://192.168.1.50:8080');
   });
 
   it('uses the web port the browser reaches when printers share its listener', () => {
@@ -33,7 +72,8 @@ describe('the encryption step', () => {
     };
     expect(encryptionErrors(unencrypted, true).host).toBe('');
     expect(
-      encryptionDecision(unencrypted, ':8080', '8481').printerAddress,
+      encryptionDecision(unencrypted, ':8080', '8481', AUTOMATIC)
+        .printerAddress,
     ).toBe('http://192.168.1.24:8481');
   });
 
@@ -45,7 +85,9 @@ describe('the encryption step', () => {
       printerHost: '192.168.1.24:9443',
     };
     expect(encryptionErrors(encrypted, true).host).toBe('');
-    expect(encryptionDecision(encrypted, ':8080', '8481')).toMatchObject({
+    expect(
+      encryptionDecision(encrypted, ':8080', '8481', AUTOMATIC),
+    ).toMatchObject({
       printers: { addr: ':8443' },
       printerAddress: 'https://192.168.1.24:9443',
     });
@@ -57,6 +99,7 @@ describe('the encryption step', () => {
         { ...NO_ENCRYPTION, web: true, made, printerHost: 'printserver.local' },
         undefined,
         undefined,
+        AUTOMATIC,
       ).printerAddress,
     ).toBeUndefined();
   });
@@ -116,6 +159,7 @@ describe('the encryption step', () => {
       },
       ':8080',
       '8481',
+      AUTOMATIC,
     );
 
     expect(decision.answers).toEqual({
@@ -136,6 +180,7 @@ describe('the encryption step', () => {
       },
       ':8080',
       undefined,
+      AUTOMATIC,
     );
 
     expect(decision.printers).toEqual({

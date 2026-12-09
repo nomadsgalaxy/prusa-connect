@@ -2,7 +2,7 @@
 // rule 36). A printer speaks TLS 1.2 with one ECDSA suite and the web app
 // speaks TLS 1.3, so a printer never dials an encrypted web app: once the web
 // app is encrypted, printers get a listener of their own.
-import { isOwnAddress } from '../../domain/printer-address';
+import { isOwnAddress, settledAddress } from '../../domain/printer-address';
 import { t } from '../../i18n';
 import type { Encryption } from './setup-draft.svelte';
 
@@ -132,12 +132,18 @@ export interface EncryptionDecision {
  * app listens on. `webPort` is the port through which this page reaches it,
  * which may be a container's published port instead. They are undefined when
  * the operator's file declares how printers connect, and the step then names
- * no address for them.
+ * no address for them. `automatic` is the origin the add-printer page chooses
+ * with nothing stored. While printers share the web listener and the field
+ * names no port, an address equal to it is left unwritten so it keeps
+ * following the server, except in a container (`contained`), where the
+ * automatic address follows nothing because the server cannot see the host's.
  */
 export const encryptionDecision = (
   encryption: Encryption,
   api: string | undefined,
   webPort: string | undefined,
+  automatic: string,
+  contained = false,
 ): EncryptionDecision => {
   const answers: Record<string, string> = {};
 
@@ -158,12 +164,15 @@ export const encryptionDecision = (
     given.port ?? fallback ?? addr.slice(addr.lastIndexOf(':') + 1);
 
   if (!needsListener(encryption)) {
-    return api === undefined
-      ? { answers }
-      : {
-          answers,
-          printerAddress: `http://${host}:${portOf(api.trim(), webPort)}`,
-        };
+    if (api === undefined) return { answers };
+
+    const candidate = `http://${host}:${portOf(api.trim(), webPort)}`;
+    const stored =
+      given.port === undefined && !contained
+        ? settledAddress(candidate, automatic)
+        : candidate;
+
+    return stored === '' ? { answers } : { answers, printerAddress: stored };
   }
 
   const addr = encryption.printerPort.trim();

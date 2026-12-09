@@ -102,4 +102,12 @@ describe('StepSummary', () => {
       .element(page.getByText('Settings from your configuration file'))
       .not.toBeInTheDocument();
   });
+
+  it('says the printer address follows the server when none is written', async () => {
+    await render(StepSummary, { props: props([], []) });
+
+    await expect
+      .element(page.getByText('Follows the server', { exact: true }))
+      .toBeVisible();
+  });
 });
