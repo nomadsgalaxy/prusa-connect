@@ -129,8 +129,8 @@ var Keys = map[string]Key{
 		DependsOn: "core.frontend.enabled",
 	},
 	"core.frontend.printer_address": {
-		Doc: "The origin printers dial, such as http://192.168.1.50:8080, written into the add-printer " +
-			"page's settings file. Not a loopback name. Empty uses the page's own address.",
+		Doc: "The origin printers dial, such as http://192.168.1.50:8080. It wins over an address stored in Settings. " +
+			"Not a loopback name. Empty lets the address follow the server.",
 		DependsOn: "core.frontend.enabled",
 		See:       "printer-configuration/",
 	},

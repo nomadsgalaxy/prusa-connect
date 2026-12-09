@@ -44,7 +44,7 @@ Every key has a working default, so a file with no `core:` block starts a server
 
 | key | type | default | required | what it does |
 |---|---|---|---|---|
-| <a id="key-core-frontend-printer-address"></a>`core.frontend.printer_address` | text | - | no | The origin printers dial, such as http://192.168.1.50:8080, written into the add-printer page's settings file. Not a loopback name. Empty uses the page's own address. |
+| <a id="key-core-frontend-printer-address"></a>`core.frontend.printer_address` | text | - | no | The origin printers dial, such as http://192.168.1.50:8080. It wins over an address stored in Settings. Not a loopback name. Empty lets the address follow the server. |
 | <a id="key-core-connectors-name-type"></a>`core.connectors.<name>.type` | text | - | when the instance is written | The printer driver this instance runs, for example xbuddy. |
 | <a id="key-core-connectors-name-enabled"></a>`core.connectors.<name>.enabled` | true or false | `true` | no | Start this instance. An instance with no enabled key is started. |
 | <a id="key-core-connectors-name-config"></a>`core.connectors.<name>.config` | mapping | - | no | The settings of the driver. The core passes the block to the driver and does not read it. |
