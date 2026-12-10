@@ -133,7 +133,26 @@
       afterWrite: () => fleet.readDevice(deviceId),
     }),
   );
-  const cameras = $derived(new Cameras(client, deviceId));
+  // One store for a printer, kept for as long as the page lives. Svelte reads a
+  // derived again while it tears down what the old tab drew, when something it
+  // depends on was written in the same update, and a live view reads its camera
+  // as it goes. A store made anew by that read has no cameras, and the view
+  // throws. The same read comes from the printer just left on a move to
+  // another one, so the stores are kept by printer and not as one.
+  // The map is a plain one: the derived below writes to it, which a reactive
+  // map refuses (state_unsafe_mutation), and nothing reads the map reactively.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const camerasOfPrinter = new Map<string, Cameras>();
+  const camerasOf = (id: string): Cameras => {
+    const kept = camerasOfPrinter.get(id);
+    if (kept !== undefined) return kept;
+
+    const made = new Cameras(client, id);
+    camerasOfPrinter.set(id, made);
+
+    return made;
+  };
+  const cameras = $derived(camerasOf(deviceId));
   // The declared cameras, read by the Cameras tab for each camera's type and
   // controls. After a write the listing is read until it carries every camera
   // this printer declares, and the save does not wait for it: the tab draws a
