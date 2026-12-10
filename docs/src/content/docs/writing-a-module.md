@@ -433,6 +433,31 @@ process listing.
 
 `examples/spools` is a worked module with one setting.
 
+### Giving a setting a label and its value in use
+
+The Settings tab writes a key's name as its label. A module can give a key a
+better label, and can show the value it uses while the field is empty. Call `host.describeSetting` in the setup
+function, for a key that `options:` declares.
+
+```ts
+export default defineModule((host) => {
+  host.describeSetting?.('shelf_size', {
+    title: host.t('settings.shelfSize'),
+    placeholder: async () => (await readShelfSize())?.toString(),
+  });
+});
+```
+
+`readShelfSize` is the module's own read of the number it uses. `placeholder`
+returns a promise of a string, or of `undefined` when there is nothing to show.
+The tab calls it when the module's page opens. A
+`title` goes through `host.t`, like every other text. Both fields are
+optional.
+
+Write `host.describeSetting?.(...)` with the question mark. A core that does
+not have the function leaves the labels as they are, and the module still
+loads.
+
 ### What a module may do as itself
 
 A module calls the host's fleet and event stream in two ways. A call it makes
@@ -463,6 +488,54 @@ stream is decided by the graph alone. Manager is the only role that carries
 `view_audit`, and the server refuses manager for a module, so a module cannot be
 granted `view_audit`. Without it the `com.prusa.connect.device.command.authorized`
 frames do not reach the module.
+
+### Letting a person allow the module to operate a printer
+
+A module that acts on a printer with nobody behind the call, such as a queue
+that starts the next file at night, needs `operate` on that printer. The
+install does not give it. A person with `administer` on the printer gives it
+from the module's own page, with a switch. The grant is one record: the
+relation `operator` on that device, to the module's own instance. `host.self`
+names that instance, for example `sink:simple-queue`.
+
+The manifest must also list `operate` under `permissions:`, as the ceiling on
+what the module may do as itself (see [what a module may do as
+itself](#what-a-module-may-do-as-itself)). The ceiling gives nothing by itself.
+The grant gives `operate` on one printer at a time.
+
+```ts
+await host.client.writeGrant({
+  path: { object_type: 'device', object_id: deviceId },
+  body: { relation: 'operator', subject: host.self },
+});
+
+await host.client.withdrawGrant({
+  path: { object_type: 'device', object_id: deviceId },
+  query: { relation: 'operator', subject: host.self },
+});
+```
+
+Draw the switch only when the person may use it. The device's `actions` list
+says so:
+
+```ts
+const device = await host.client.getDevice({ path: { device_id: deviceId } });
+const mayGrant = device.actions?.includes('administer') ?? false;
+```
+
+- a person writes and withdraws the grant, through `host.client`, so the core
+  checks that person. The core refuses anyone without `administer`. The list
+  above only decides what to draw, so show the refusal when a write fails
+- the module never writes a grant, for itself or for anybody. Its process only
+  asks whether it holds it
+- the module asks the core whether it may operate the printer before each
+  action it takes by itself, and does not act without it. See [asking whether
+  somebody may still do something](#asking-whether-somebody-may-still-do-something).
+  A person who presses a button acts with their own rights, with the grant or
+  without
+- withdrawing the grant stops what the module does by itself from the next
+  check. It does not stop a print that is already running
+- keep no second setting that says the same. The grant is the answer
 
 ### Saying what the module needs
 
@@ -2596,6 +2669,108 @@ opens, and when the module's page under Settings, Extensions opens. So a page or
 a settings tab opened straight from its address sees the printers too. Check
 `fleet.loaded` and `fleet.error` before you say that no printer has something.
 
+### Keeping a page live
+
+A page that reads its data once shows old numbers after something changes. Do
+not poll with a timer. The server sends an event when something changes, and
+`host.client.events()` gives the page those events as a loop. [Using the API
+from a page](./using-the-api-from-a-page.md#subscribe-to-the-event-stream)
+explains the stream itself.
+
+This example follows an event of the module's own. Its type is the module's
+namespace, then the name the operator wrote under `service.events` (see [where
+the two halves come from](#where-the-two-halves-come-from)). The client knows
+the core's event types only, so the module's own type needs a cast.
+
+```ts
+import { ApiError } from '@prusa/connect';
+import type { ModuleHost } from '@prusa/connect-ui/slots';
+
+interface SpoolChange {
+  spool_id: number;
+  remaining_weight_g: number;
+}
+
+export const follow = (
+  host: ModuleHost,
+  on: (change: SpoolChange | undefined) => void,
+): void => {
+  const own = `${host.namespace}.spool.changed`;
+  const types = [own] as never[];
+
+  void (async () => {
+    try {
+      for await (const event of host.client.events({
+        types,
+        signal: host.signal,
+      })) {
+        on(event.type === own ? (event.payload as SpoolChange) : undefined);
+      }
+    } catch (err) {
+      // The server ended the stream. The page keeps what it has. Anything
+      // else, such as an error thrown by `on`, is a bug and surfaces.
+      if (!(err instanceof ApiError)) throw err;
+    }
+  })();
+};
+```
+
+- pass `signal: host.signal`. The loop then ends when the person signs out, and
+  no stream stays open for the next person
+- handle `com.prusa.connect.stream.continuity.lost`. The server sends it
+  whatever `types` says, when it could not keep every event. The example
+  passes `undefined` to `on` for any event that is not the module's own, and
+  the page then reads its data from the API once
+- catch only the `ApiError` the loop throws. It ends when the server stops the
+  stream, for example when the credential is no longer accepted. Rethrow
+  anything else, or an error in your callback stops the page from updating
+  without a trace
+
+A module's frame is small (see [what a reader
+receives](#what-a-reader-receives)), so put an id in it and read the rest from
+the module's own route.
+
+### Asking before a step that cannot be undone
+
+A button that deletes, revokes or stops something asks first. Use
+`ConfirmDialog` from `@prusa/connect-ui/primitives`, so the question looks like
+every other one in the app. Four props are required: `title`, `description`,
+`confirmLabel` and `onConfirm`.
+
+```svelte
+<script lang="ts">
+  import { Button, ConfirmDialog } from '@prusa/connect-ui/primitives';
+
+  import { heldHost } from './host';
+
+  let { onRemove }: { onRemove: () => void } = $props();
+
+  const t = heldHost().t;
+</script>
+
+{#snippet removeTrigger({ props }: { props: Record<string, unknown> })}
+  <Button {...props} variant="destructive">{t('spools.remove.action')}</Button>
+{/snippet}
+
+<ConfirmDialog
+  trigger={removeTrigger}
+  title={t('spools.remove.title')}
+  description={t('spools.remove.note')}
+  confirmLabel={t('spools.remove.confirm')}
+  onConfirm={onRemove}
+/>
+```
+
+The `trigger` snippet is the button that opens the dialog. A screen that opens
+the dialog from somewhere else, such as a menu item, passes `open` and
+`onOpenChange` instead and leaves `trigger` out.
+
+- `confirmLabel` is the verb, such as "Remove". Never "OK"
+- `description` says what will happen and that it cannot be undone
+- the dialog is red by default. Pass `variant="confirm"` for an act that loses
+  nothing, such as an install
+- pass `confirmDisabled` while what the dialog acts on is still being read
+
 ### Hiding a page while a feature is off
 
 A module with a process can take its own page out of the sidebar while it
@@ -3006,6 +3181,69 @@ The call carries a read handle for the one file. Through it the module reads tha
 The core keeps its own reader. When the module is not serving, fails, answers over a bound of `sdk/fileapi` or takes too long, the core reads the file itself and a person sees no error. A listing waits two seconds for the picture, and a file's page waits twenty. A late answer is kept for the next time the file is shown. Answers are kept per file version and per release of the module, so an update of the module asks again.
 
 The stat route of the file carries `analysis`, with the module that answered, the title, the facts and the objects. A `file_view` reads it from there.
+
+## Adding to a job
+
+A module often knows something about a print that the core does not, such as
+the grams each print took from each spool. Two slots show it, one in the Jobs
+listing and one on a print's page:
+
+```yaml
+require:
+  core: ">=0.1.0-beta.3"
+ui:
+  entry: ui/index.js
+  library: ">=0.1.0 <1.0.0"
+  contributes:
+    job_column:
+      - id: grams
+        title: Filament
+    job_section:
+      - id: grams
+        title: Filament used
+```
+
+`require.core` names the first release that has these slots. A core before it refuses
+the manifest, because it does not know the keys `job_column` and `job_section`.
+
+| key | what it does |
+| --- | --- |
+| `contributes.job_column` | a column of the module's own in the Jobs listing, after the core's. The `title` is its heading |
+| `contributes.job_section` | a card on a print's page, under the core's details. The `title` is its heading |
+
+Both hand the component the print's id as `jobId`. It is the id that the
+`/api/v1/jobs` routes and the `com.prusa.connect.device.job.started` and
+`com.prusa.connect.device.job.settled` events carry, so the module can file its
+own data under it. The bundle registers one component for each entry:
+
+```ts
+host.register.jobColumn('grams', GramsCell);
+host.register.jobSection('grams', GramsSection);
+```
+
+```svelte
+<script lang="ts">
+  import { heldHost } from './host';
+
+  let { jobId }: { jobId: string } = $props();
+
+  const t = heldHost().t;
+</script>
+
+<span class="tabular-nums" data-job={jobId}>{t('grams.cell')}</span>
+```
+
+Replace the text with the value the module keeps for that print.
+
+- draw nothing for a print the module knows nothing about. A section whose
+  component draws nothing is hidden with its title, so no empty card shows
+- keep a cell to one short value. The host draws no frame around it, and the
+  column folds away in a narrow table
+- read the values for many prints in one request. The listing draws one cell
+  for each print on the page, so a request in each cell is a request for each
+  row
+- the heading comes from the manifest and not from the bundle. The listing
+  shows the column before the bundle loads
 
 ## Sharing a component with other modules
 
