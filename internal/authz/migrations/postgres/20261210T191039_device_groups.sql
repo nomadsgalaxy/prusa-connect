@@ -12,3 +12,12 @@ CREATE TABLE authz_device_group (
 );
 
 CREATE INDEX authz_device_group_by_sort_key ON authz_device_group (sort_key, group_id);
+
+-- The group a printer joins when it is registered for the first time, and the
+-- one a printer falls back to when a delete leaves it in no group. One per
+-- org, and the reference keeps the group from being deleted while it is the
+-- default: another group has to be chosen first.
+CREATE TABLE authz_device_group_default (
+    org_id   TEXT NOT NULL PRIMARY KEY,
+    group_id TEXT NOT NULL REFERENCES authz_device_group (group_id)
+);

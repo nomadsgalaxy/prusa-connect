@@ -88,6 +88,13 @@ type GrantStore interface {
 	// DeleteDeviceGroup removes a group with every grant on it and every
 	// printer's place in it.
 	DeleteDeviceGroup(ctx context.Context, who authz.Subject, id string) error
+
+	// SetDefaultDeviceGroup makes a group the one new printers join, and with
+	// adopt puts every printer in no group into it now.
+	SetDefaultDeviceGroup(ctx context.Context, who authz.Subject, id string, adopt bool) error
+
+	// ClearDefaultDeviceGroup stops a group being the default.
+	ClearDefaultDeviceGroup(ctx context.Context, who authz.Subject, id string) error
 }
 
 // Grant is one edge of the graph on the wire: object#relation@subject, in the

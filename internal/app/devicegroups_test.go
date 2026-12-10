@@ -75,3 +75,33 @@ func deviceIDs(page httpapi.DevicePage) []string {
 
 	return out
 }
+
+// TestAPrinterArrivingForTheFirstTimeJoinsTheDefaultGroup is the catch-all on
+// the path a real printer takes: admitted by a driver, it is listed in the
+// org's default group without anybody placing it.
+func TestAPrinterArrivingForTheFirstTimeJoinsTheDefaultGroup(t *testing.T) {
+	t.Parallel()
+
+	const admin = "user:root"
+
+	graph := newGraph(t)
+	plane := planeOn(t, graph)
+	before := arrive(t, plane, "SIM-DEFAULT-BEFORE")
+
+	require.NoError(t, graph.Write(t.Context(), tuple(t, authz.TypeOrg, bootstrapOrg, authz.RelAdmin, admin)))
+
+	root, err := authz.ParseSubject(admin)
+	require.NoError(t, err)
+
+	pool, err := graph.CreateDeviceGroup(t.Context(), root, "Pool")
+	require.NoError(t, err)
+	require.NoError(t, graph.SetDefaultDeviceGroup(t.Context(), root, pool.ID, false))
+
+	after := arrive(t, plane, "SIM-DEFAULT-AFTER")
+
+	page, err := plane.List(t.Context(), admin, httpapi.DeviceQuery{Groups: []string{pool.ID}})
+	require.NoError(t, err)
+	require.Equal(t, []string{after}, deviceIDs(page),
+		"the printer admitted before the default was chosen moved, or the new one did not join")
+	require.NotEqual(t, before, after)
+}
