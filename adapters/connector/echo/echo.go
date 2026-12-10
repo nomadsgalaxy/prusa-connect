@@ -2,14 +2,25 @@
 // connection, says what it is, and is driven over the routes it dialled.
 //
 // It is a reference implementation of sdk/connectorapi, meant to be copied.
-// The dialect is JSON over HTTP. Replace the five handlers with a vendor's own
+// The dialect is JSON over HTTP. Replace the handlers with a vendor's own
 // framing. Paths are relative to where the host mounts the driver.
 //
-//	POST /connect            identity and probe in, a device token out
-//	GET  /commands?device=   long poll: one command, or 204 when none arrived
-//	POST /results?device=    the outcome of one command, by its id
-//	POST /state?device=      one patch to the addressable state tree
-//	POST /disconnect?device= the device is going away
+//	POST /connect                 identity and probe in, a device token out
+//	GET  /commands?device=        long poll: one command, or 204 when none arrived
+//	POST /results?device=         the outcome of one command, by its id
+//	POST /state?device=           one patch to the addressable state tree
+//	POST /files?device=           the device's whole file tree, after every change
+//	GET  /content?device=&upload= the bytes of one upload, once, from its first byte
+//	POST /disconnect?device=      the device is going away
+//
+// To send a file, the session puts an upload command on the long poll that
+// names the path, the size and the upload. The device refuses it, or makes
+// room and fetches the bytes from /content with GET. It then reports its file
+// tree and answers the command. A storage holds files and no folders.
+//
+// The device's answer decides whether a file landed. A Send whose context ends
+// after the device has the last byte returns that context's error, and the
+// device still keeps the whole file and lists it.
 //
 // It authenticates nothing. The token only names a connection. A real dialect
 // checks the device's credentials before it calls Admit.
@@ -48,6 +59,10 @@ const (
 	// FeatureStateStream reports that the device pushes state without being
 	// asked.
 	FeatureStateStream = connectorapi.Capability("core.feature.state_stream")
+	// VerbDeleteFile removes one file from the device's storage.
+	VerbDeleteFile = connectorapi.VerbDeleteFile
+	// ArgDeleteFilePath names that file.
+	ArgDeleteFilePath = connectorapi.Capability("core.command.delete_file#path")
 )
 
 const (
@@ -59,6 +74,11 @@ const (
 
 	defaultQueueDepth = 16
 	defaultPollWindow = 25 * time.Second
+
+	// streamIdleWindow bounds the wait for the next chunk of a file and its
+	// write to the device, and the wait for the device's answer after the last
+	// byte. A device that stops reading or answering is cut off after it.
+	streamIdleWindow = 60 * time.Second
 )
 
 var (
@@ -78,10 +98,12 @@ func doc() extension.Doc {
 	return extension.Doc{
 		Summary: "Reference inbound dialect: JSON over HTTP, a long poll for commands, a post for each result.",
 		Description: "The plainest dialect that is still real. A device opens the connection, says what it " +
-			"is, and is driven over the five routes it dialled. It authenticates nothing: the token it mints " +
-			"proves only that a device completed a handshake, and a dialect carrying credentials checks them " +
-			"before it calls Admit. Copy it and replace the five handlers with a vendor's own framing.",
-		Version:   "1.0.0",
+			"is, and is driven over the routes it dialled. It reports its files, and it fetches each file it " +
+			"is sent once, from the first byte, after it has made room for it. It authenticates nothing: " +
+			"the token it mints proves only that a device completed a handshake, and a dialect carrying " +
+			"credentials checks them before it calls Admit. Copy it and replace the handlers with a " +
+			"vendor's own framing.",
+		Version:   "1.1.0",
 		Contract:  connectorapi.Contract,
 		Stability: extension.StabilityExperimental,
 		Options: []extension.Option{
@@ -115,6 +137,7 @@ type Config struct {
 type Driver struct {
 	queueDepth int
 	pollWindow time.Duration
+	streamIdle time.Duration
 
 	mu       sync.Mutex
 	sessions map[string]*Session
@@ -155,6 +178,7 @@ func NewDriver(queueDepth int, pollWindow time.Duration) *Driver {
 	return &Driver{
 		queueDepth: queueDepth,
 		pollWindow: pollWindow,
+		streamIdle: streamIdleWindow,
 		sessions:   make(map[string]*Session),
 	}
 }
@@ -174,6 +198,20 @@ func (d *Driver) Baseline() connectorapi.Set {
 			Limit: pathLimit, HasLimit: true,
 		},
 		FeatureStateStream: {Flag: true},
+		// The file keys. The host lists the storages and a folder only for a
+		// printer that has the two listing verbs, and the session answers both
+		// from the tree the device last reported.
+		connectorapi.VerbSendInfo:     {Flag: true},
+		connectorapi.VerbSendFileInfo: {Flag: true},
+		VerbDeleteFile:                {Flag: true},
+		ArgDeleteFilePath: {
+			Flag: true, Kind: connectorapi.KindString, Required: true,
+			Limit: pathLimit, HasLimit: true,
+		},
+		connectorapi.VerbFileUpload: {Flag: true},
+		// Send opens the file once, from offset 0, after the device has made
+		// room for it.
+		connectorapi.VerbFileUploadSequential: {Flag: true},
 	}
 }
 
@@ -192,6 +230,8 @@ func (d *Driver) Handler(arrivals connectorapi.Arrivals) (http.Handler, error) {
 	mux.HandleFunc("GET /commands", d.handleCommands)
 	mux.HandleFunc("POST /results", d.handleResult)
 	mux.HandleFunc("POST /state", d.handleState)
+	mux.HandleFunc("POST /files", d.handleFiles)
+	mux.HandleFunc("GET /content", d.handleContent)
 	mux.HandleFunc("POST /disconnect", d.handleDisconnect)
 
 	return mux, nil
@@ -222,13 +262,16 @@ type wireCommand struct {
 	Args map[string]string       `json:"args,omitempty"`
 }
 
-// wireResult is the device's answer to one command.
+// wireResult is the device's answer to one command. A refusal carries the
+// device's own word for why, and a sentence a person reads.
 type wireResult struct {
-	ID          uint64            `json:"id"`
-	OK          bool              `json:"ok"`
-	Ignored     []string          `json:"ignored,omitempty"`
-	Substituted map[string]string `json:"substituted,omitempty"`
-	Raw         json.RawMessage   `json:"raw,omitempty"`
+	ID            uint64            `json:"id"`
+	OK            bool              `json:"ok"`
+	MachineReason string            `json:"machine_reason,omitempty"`
+	Reason        string            `json:"reason,omitempty"`
+	Ignored       []string          `json:"ignored,omitempty"`
+	Substituted   map[string]string `json:"substituted,omitempty"`
+	Raw           json.RawMessage   `json:"raw,omitempty"`
 }
 
 // handleConnect admits a device and announces its session. Call Admit first
@@ -258,16 +301,19 @@ func (d *Driver) handleConnect(w http.ResponseWriter, r *http.Request, arrivals 
 	}
 
 	// The profile narrows the baseline, and the device's probe narrows it
-	// again.
+	// again. The session reports the probe, so the host narrows the same way.
 	resolved := d.Baseline().Intersect(profile)
+
+	var claimed connectorapi.Set
 	if probe := reported.Probe; len(probe) > 0 {
-		resolved = resolved.Intersect(probeSet(resolved, probe))
+		claimed = probeSet(resolved, probe)
+		resolved = resolved.Intersect(claimed)
 	}
 
 	// The token comes first, so the session's close callback is set before
 	// any other goroutine can reach the session.
 	token := rand.Text()
-	session := newSession(identity, resolved, d.queueDepth, func() { d.forget(token) })
+	session := newSession(identity, resolved, claimed, d.queueDepth, d.streamIdle, func() { d.forget(token) })
 
 	d.remember(token, session)
 
@@ -319,12 +365,23 @@ func (d *Driver) handleResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session.complete(reported.ID, connectorapi.Result{
-		OK:          reported.OK,
-		Ignored:     reported.Ignored,
-		Substituted: reported.Substituted,
-		Raw:         reported.Raw,
-	})
+	answer := outcome{
+		result: connectorapi.Result{
+			OK:          reported.OK,
+			Ignored:     reported.Ignored,
+			Substituted: reported.Substituted,
+			Raw:         reported.Raw,
+		},
+	}
+
+	// A reason explains a refusal, and one on a command carried out is
+	// dropped.
+	if !reported.OK {
+		answer.result.MachineReason = reported.MachineReason
+		answer.reason = reported.Reason
+	}
+
+	session.complete(reported.ID, answer)
 
 	w.WriteHeader(http.StatusNoContent)
 }

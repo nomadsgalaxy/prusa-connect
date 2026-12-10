@@ -14,11 +14,17 @@ import (
 // Session is one connected device.
 //
 // The host calls Do on one goroutine while the device calls the routes on
-// others. Everything between them goes through a channel. The waiting map is
-// read and written only under mu, and nothing blocks while it has mu.
+// others. Everything between them goes through a channel. The waiting map, the
+// file tree and the upload in flight are read and written only under mu, and
+// nothing blocks while it has mu.
 type Session struct {
 	identity connectorapi.Identity
 	caps     connectorapi.Set
+	// probe is what the device claimed in its handshake, nil when it claimed
+	// nothing.
+	probe connectorapi.Set
+	// idle bounds a stalled transfer, as Driver.streamIdle says.
+	idle time.Duration
 
 	// queued passes a command from Do to the next poll. It is bounded, so a
 	// device that stops polling fails commands.
@@ -39,6 +45,19 @@ type Session struct {
 
 	mu      sync.Mutex
 	waiting map[uint64]*call
+	// tree is the file tree the device last reported, nil until it reports
+	// one.
+	tree []heldStorage
+	// upload is the transfer in flight, nil when none is. A device takes one
+	// file at a time.
+	upload *upload
+}
+
+// outcome is the device's answer to one command.
+type outcome struct {
+	result connectorapi.Result
+	// reason is the device's sentence for a person, beside the machine reason.
+	reason string
 }
 
 // call is one command waiting for the device to answer it.
@@ -47,7 +66,7 @@ type call struct {
 	cmd connectorapi.Command
 	// result gets one outcome. It is buffered, so delivering it never blocks
 	// on a caller that gave up.
-	result chan connectorapi.Result
+	result chan outcome
 	// once guards result against a device that answers the same id twice.
 	once sync.Once
 }
@@ -59,11 +78,14 @@ const (
 )
 
 func newSession(
-	identity connectorapi.Identity, caps connectorapi.Set, queueDepth int, onClose func(),
+	identity connectorapi.Identity, caps, probe connectorapi.Set, queueDepth int, idle time.Duration,
+	onClose func(),
 ) *Session {
 	s := &Session{
 		identity: identity,
 		caps:     caps,
+		probe:    probe,
+		idle:     idle,
 		onClose:  onClose,
 		queued:   make(chan *call, queueDepth),
 		inbox:    make(chan connectorapi.StatePatch, patchBacklog),
@@ -86,6 +108,10 @@ func (s *Session) Identity() connectorapi.Identity { return s.identity }
 // atomically.
 func (s *Session) Capabilities() (connectorapi.Set, uint64) { return s.caps.Clone(), 1 }
 
+// Probe is what the device claimed in its handshake, or nil when it claimed
+// nothing. The host narrows the printer's capabilities to it.
+func (s *Session) Probe() connectorapi.Set { return s.probe.Clone() }
+
 // State is the channel of updates to the state tree. It closes when the
 // session does.
 func (s *Session) State() <-chan connectorapi.StatePatch { return s.patches }
@@ -93,10 +119,39 @@ func (s *Session) State() <-chan connectorapi.StatePatch { return s.patches }
 // Do sends one command to the device and waits for its answer. The host has
 // already validated the arguments against Capabilities.
 func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorapi.Result, error) {
+	answer, err := s.ask(ctx, cmd)
+
+	return answer.result, err
+}
+
+// ask is Do with the device's sentence for a person kept beside the result.
+func (s *Session) ask(ctx context.Context, cmd connectorapi.Command) (outcome, error) {
+	pending, err := s.place(ctx, cmd)
+	if err != nil {
+		return outcome{}, err
+	}
+
+	select {
+	case answer := <-pending.result:
+		return answer, nil
+	case <-ctx.Done():
+		s.abandon(pending.id)
+
+		return outcome{}, fmt.Errorf("echo: waiting for %s: %w", cmd.Verb, ctx.Err())
+	case <-s.done:
+		s.abandon(pending.id)
+
+		return outcome{}, fmt.Errorf("echo: %s: %w", cmd.Verb, ErrSessionClosed)
+	}
+}
+
+// place queues one command for the device and returns the call its answer
+// arrives on.
+func (s *Session) place(ctx context.Context, cmd connectorapi.Command) (*call, error) {
 	// The host already refused a verb this printer does not have. This is a
 	// second check, so a device never answers for an undeclared verb.
 	if !s.caps.Has(cmd.Verb) {
-		return connectorapi.Result{}, connectorapi.CapabilityNotSupported.
+		return nil, connectorapi.CapabilityNotSupported.
 			New("the printer does not have that capability").
 			With(fault.StringParam("verb", cmd.Verb.String()))
 	}
@@ -104,25 +159,14 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 	pending := &call{
 		id:     s.nextID.Add(1),
 		cmd:    cmd,
-		result: make(chan connectorapi.Result, 1),
+		result: make(chan outcome, 1),
 	}
 
 	if err := s.offer(ctx, pending); err != nil {
-		return connectorapi.Result{}, err
+		return nil, err
 	}
 
-	select {
-	case result := <-pending.result:
-		return result, nil
-	case <-ctx.Done():
-		s.abandon(pending.id)
-
-		return connectorapi.Result{}, fmt.Errorf("echo: waiting for %s: %w", cmd.Verb, ctx.Err())
-	case <-s.done:
-		s.abandon(pending.id)
-
-		return connectorapi.Result{}, fmt.Errorf("echo: %s: %w", cmd.Verb, ErrSessionClosed)
-	}
+	return pending, nil
 }
 
 // offer puts a command in the queue. It fails at once when the queue is full,
@@ -177,7 +221,7 @@ func (s *Session) nextCall(ctx context.Context, window time.Duration) (*call, bo
 
 // complete gives one outcome to the caller waiting for it. An unknown id is
 // dropped.
-func (s *Session) complete(id uint64, result connectorapi.Result) {
+func (s *Session) complete(id uint64, answer outcome) {
 	s.mu.Lock()
 	pending, ok := s.waiting[id]
 	delete(s.waiting, id)
@@ -187,7 +231,7 @@ func (s *Session) complete(id uint64, result connectorapi.Result) {
 		return
 	}
 
-	pending.once.Do(func() { pending.result <- result })
+	pending.once.Do(func() { pending.result <- answer })
 }
 
 // abandon forgets a command whose caller has stopped waiting.

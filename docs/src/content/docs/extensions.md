@@ -31,11 +31,11 @@ Reference inbound dialect: JSON over HTTP, a long poll for commands, a post for 
 - **config name** `echo`
 - **qualified name** `core/echo`
 - **module** `github.com/prusa3d/prusa-connect`
-- **version** 1.0.0
+- **version** 1.1.0
 - **contract** 1.0.0
 - **stability** experimental
 
-The plainest dialect that is still real. A device opens the connection, says what it is, and is driven over the five routes it dialled. It authenticates nothing: the token it mints proves only that a device completed a handshake, and a dialect carrying credentials checks them before it calls Admit. Copy it and replace the five handlers with a vendor's own framing.
+The plainest dialect that is still real. A device opens the connection, says what it is, and is driven over the routes it dialled. It reports its files, and it fetches each file it is sent once, from the first byte, after it has made room for it. It authenticates nothing: the token it mints proves only that a device completed a handshake, and a dialect carrying credentials checks them before it calls Admit. Copy it and replace the handlers with a vendor's own framing.
 
 #### Configuration
 

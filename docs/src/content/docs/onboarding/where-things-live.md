@@ -98,7 +98,7 @@ Primitives with no business meaning.
 | `internal/printer/capability` | resolves the three tiers into one set, wraps a driver session, and checks every command against the descriptor |
 | `internal/printer/profile` | the embedded firmware matrix, its validation, and the coverage a driver's profiles bound an unknown device to |
 | `internal/printer/simulator` | a printer at the protocol level for every model the profiles cover, driven by `test/fleet` |
-| `internal/printer/echodevice` | a fake printer that speaks the echo dialect, so a demo fleet holds a machine that is not a Prusa |
+| `internal/printer/echodevice` | a fake printer of the echo dialect with a storage in memory, the demo's machine that is not a Prusa |
 
 ### authz
 

@@ -30,17 +30,27 @@ var states = connectorapi.StateSet{
 	States: []connectorapi.DeviceState{
 		{Name: StateIdle, DisplayName: "Idle", Accepts: []connectorapi.Capability{
 			VerbStatus, VerbNozzleTarget, VerbStartPrint,
+			connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo, VerbDeleteFile,
+			connectorapi.VerbFileUpload, connectorapi.VerbFileUploadSequential,
 		}},
 		{Name: StatePrinting, DisplayName: "Printing", Accepts: []connectorapi.Capability{
 			VerbStatus, VerbNozzleTarget,
+			connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo, VerbDeleteFile,
+			connectorapi.VerbFileUpload, connectorapi.VerbFileUploadSequential,
 		}},
 		{Name: StateFinished, DisplayName: "Finished", Accepts: []connectorapi.Capability{
 			VerbStatus, VerbNozzleTarget,
+			connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo, VerbDeleteFile,
+			connectorapi.VerbFileUpload, connectorapi.VerbFileUploadSequential,
 		}},
 		{Name: StateAttention, DisplayName: "Needs attention", Accepts: []connectorapi.Capability{
 			VerbStatus, VerbNozzleTarget,
+			connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo, VerbDeleteFile,
+			connectorapi.VerbFileUpload, connectorapi.VerbFileUploadSequential,
 		}},
-		{Name: StateError, DisplayName: "Error", Accepts: []connectorapi.Capability{VerbStatus}},
+		{Name: StateError, DisplayName: "Error", Accepts: []connectorapi.Capability{
+			VerbStatus, connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo,
+		}},
 	},
 	Transitions: []connectorapi.Transition{
 		{From: StateIdle, To: StatePrinting, Verb: VerbStartPrint},
@@ -58,8 +68,8 @@ var states = connectorapi.StateSet{
 // moves between two of those states.
 //
 // A print starts only from IDLE, so start_print is accepted there and nowhere
-// else. A status read is accepted in every state, and a nozzle target in every
-// state but ERROR.
+// else. A status read and a listing are accepted in every state, and a nozzle
+// target and a file in every state but ERROR.
 //
 // One transition names a verb and seven do not, which is what
 // connectorapi.Transition.Verb describes: a caller starts a print and the
