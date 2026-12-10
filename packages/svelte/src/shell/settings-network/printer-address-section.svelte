@@ -75,7 +75,7 @@
   const automatic = $derived(
     printerTarget({
       page,
-      hosts: held?.hosts.map((host) => host.address) ?? [],
+      hosts: held?.hosts ?? [],
     }),
   );
 

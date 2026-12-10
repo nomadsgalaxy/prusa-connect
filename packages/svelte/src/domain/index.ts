@@ -196,9 +196,11 @@ export {
   addressAtHost,
   isLocalName,
   isOwnAddress,
+  networkAddress,
   printerAddressProblem,
   printerTarget,
   sameAddress,
+  type ServerAddress,
   settledAddress,
   staleAddress,
 } from './printer-address';

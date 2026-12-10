@@ -13,6 +13,7 @@
   import {
     isLocalName,
     isOwnAddress,
+    networkAddress,
     printerTarget,
   } from '../../domain/printer-address';
   import { t } from '../../i18n';
@@ -84,7 +85,9 @@
     // knows no such address, so the field stays empty there.
     const target = printerTarget({
       page,
-      hosts: contract.contained ? [] : (contract.hosts ?? []),
+      hosts: contract.contained
+        ? []
+        : (contract.hosts ?? []).map(networkAddress),
     });
     const here =
       target.reason === 'unreachable' && isOwnAddress(page.hostname)

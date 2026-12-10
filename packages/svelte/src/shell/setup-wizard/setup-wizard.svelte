@@ -29,7 +29,7 @@
     StepList,
   } from '../../primitives';
   import { oidcAnswers, stepIsComplete } from './checks';
-  import { printerTarget } from '../../domain/printer-address';
+  import { networkAddress, printerTarget } from '../../domain/printer-address';
   import { encryptionDecision } from './encryption';
   import { sectionLead, sectionShort, sectionTitle } from './labels';
   import {
@@ -133,7 +133,9 @@
       ? ''
       : printerTarget({
           page: current,
-          hosts: contract?.contained ? [] : (contract?.hosts ?? []),
+          hosts: contract?.contained
+            ? []
+            : (contract?.hosts ?? []).map(networkAddress),
         }).origin.href,
   );
   const encrypted = $derived(

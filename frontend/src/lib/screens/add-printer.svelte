@@ -66,7 +66,7 @@
   const input = $derived({
     saved: held === undefined ? ctx.settings.printerAddress : held.address,
     page: at,
-    hosts: held?.hosts.map((host) => host.address) ?? [],
+    hosts: held?.hosts ?? [],
   });
   const target = $derived(printerTarget(input));
   // The server validated the address as a bare http or https origin.

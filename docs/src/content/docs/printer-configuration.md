@@ -269,10 +269,24 @@ is set:
 
 With the last one, the address follows the server. If the server's address
 changes, the next INI the page writes has the new address. The page shows a
-line under the INI that says which of the four it used. When the page was
-opened on `localhost` or a `.local` name, the page offers the server's
-network address instead. On a printer `localhost` is the printer itself, so
-the page warns about it.
+line under the INI that says which of the four it used.
+
+The last one looks up the address the page was opened on among the addresses
+the server lists for itself. On one of its network addresses, the page uses the
+origin printers dial there. With a printer listener of its own, that origin has
+the listener's scheme and port, not the web app's.
+
+When the page was opened on `localhost` or a `.local` name, the page offers the
+server's first network address instead. The same holds for the address of a
+VPN, tunnel, Docker or virtual machine adapter, and for a network address the
+printer listener is not bound to. If the server has no network
+address with an origin, the page keeps the address it was opened on. It then
+warns that a printer may not reach it.
+
+A name the server does not list, such as a DNS name or a reverse proxy, keeps
+the page's own scheme and port. When printers dial another port, set
+`core.frontend.printer_address` or store an address in the settings. On a
+printer `localhost` is the printer itself, so the page warns about it.
 
 A printer may not resolve a `.local` name. The page warns when the address
 holds one. Use the server's IP address or a name from a DNS server.
@@ -280,8 +294,9 @@ holds one. Use the server's IP address or a name from a DNS server.
 The address in the INI has to stay valid for as long as the printer uses it.
 Give the server a fixed address with a DHCP reservation on your router, or
 a DNS name that always points to it. A printer that holds a stale address
-cannot reach the server. When the stored address is one this server no
-longer has, the page offers to replace it with the address it was opened on.
+cannot reach the server. The stored address may be one this server no longer
+has. The page then offers to replace it with the address it was opened on, when
+that is one of the server's network addresses.
 
 ### Change the address in the settings
 
@@ -311,8 +326,10 @@ no restart. While `core.frontend.printer_address` is set in the configuration
 file, the choices are read-only and the section names the key.
 
 The server refuses to start with a value that is not a bare `http` or `https`
-origin. It also refuses a loopback or unspecified hostname, and one longer than
-a printer stores. Inside a container the wizard sees the container's address,
+origin. It also refuses a loopback or unspecified hostname, one longer than
+a printer stores, and a port that is not a plain number from 1 to 65535. The
+printer stores an IPv6 address with its brackets, so they count towards the
+length. Inside a container the wizard sees the container's address,
 not the host's, so check the value it offers there. On a bridge network, enter
 the host's address. Without a port the wizard uses the port through which the
 browser opened it when printers share the web app's listener. When printers

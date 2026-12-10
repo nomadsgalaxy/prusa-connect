@@ -6,19 +6,28 @@ import {
   printerAddressProblem,
   printerTarget,
   sameAddress,
+  type ServerAddress,
   settledAddress,
   staleAddress,
 } from './printer-address';
 
 const LAN = '192.168.1.50';
 const page = (url: string): URL => new URL(url);
+const row = (
+  address: string,
+  kind: ServerAddress['kind'] = 'network',
+  origin?: string,
+): ServerAddress =>
+  origin === undefined ? { address, kind } : { address, kind, origin };
+const rows = (...addresses: string[]): ServerAddress[] =>
+  addresses.map((address) => row(address));
 
 describe('printerTarget', () => {
   it('keeps a saved address over everything else', () => {
     const target = printerTarget({
       saved: 'http://10.0.0.9:8080',
       page: page('http://localhost:8080'),
-      hosts: [LAN],
+      hosts: rows(LAN),
     });
 
     expect(target.reason).toBe('saved');
@@ -28,7 +37,7 @@ describe('printerTarget', () => {
   it('uses the host the page is opened at when a printer can reach it', () => {
     const target = printerTarget({
       page: page('https://connect.example.com'),
-      hosts: [LAN],
+      hosts: rows(LAN),
     });
 
     expect(target.reason).toBe('page');
@@ -38,7 +47,7 @@ describe('printerTarget', () => {
   it('swaps a loopback page for the first IPv4 address, keeping scheme and port', () => {
     const target = printerTarget({
       page: page('https://localhost:8443'),
-      hosts: ['fe80::1', LAN, '10.0.0.2'],
+      hosts: rows('fe80::1', LAN, '10.0.0.2'),
     });
 
     expect(target.reason).toBe('detected');
@@ -48,7 +57,7 @@ describe('printerTarget', () => {
   it('swaps a .local page the same way', () => {
     const target = printerTarget({
       page: page('http://t36.local:8080'),
-      hosts: [LAN],
+      hosts: rows(LAN),
     });
 
     expect(target.reason).toBe('detected');
@@ -58,15 +67,89 @@ describe('printerTarget', () => {
   it('is unreachable when the server reports no address, as in a container', () => {
     const target = printerTarget({
       page: page('http://localhost:8080'),
-      hosts: [],
+      hosts: rows(),
     });
 
     expect(target.reason).toBe('unreachable');
   });
 });
 
+describe('printerTarget on an encrypted install', () => {
+  const lan = row('192.168.1.10', 'network', 'http://192.168.1.10:8081');
+
+  it('dials the printer listener of the host the page is opened at', () => {
+    const target = printerTarget({
+      page: page('https://192.168.1.10:8443'),
+      hosts: [lan],
+    });
+
+    expect(target.reason).toBe('page');
+    expect(target.origin.href).toBe('http://192.168.1.10:8081/');
+  });
+
+  it('dials the printer listener in place of a loopback page', () => {
+    const target = printerTarget({
+      page: page('https://localhost:8443'),
+      hosts: [row('172.17.0.1', 'virtual'), lan],
+    });
+
+    expect(target.reason).toBe('detected');
+    expect(target.origin.href).toBe('http://192.168.1.10:8081/');
+  });
+
+  it('replaces a tunnel page host with the network address', () => {
+    const target = printerTarget({
+      page: page('https://100.64.0.7:8443'),
+      hosts: [row('100.64.0.7', 'tunnel', 'http://100.64.0.7:8081'), lan],
+    });
+
+    expect(target.reason).toBe('detected');
+    expect(target.origin.href).toBe('http://192.168.1.10:8081/');
+  });
+
+  it('is unreachable on a tunnel page when no network address has a listener', () => {
+    const target = printerTarget({
+      page: page('https://100.64.0.7:8443'),
+      hosts: [row('100.64.0.7', 'tunnel', 'http://100.64.0.7:8081')],
+    });
+
+    expect(target.reason).toBe('unreachable');
+    expect(target.origin.href).toBe('https://100.64.0.7:8443/');
+  });
+
+  it('dials the first network listener when the page host has none', () => {
+    const target = printerTarget({
+      page: page('https://192.168.1.20:8443'),
+      hosts: [row('192.168.1.20', 'network'), lan],
+    });
+
+    expect(target.reason).toBe('detected');
+    expect(target.origin.href).toBe('http://192.168.1.10:8081/');
+  });
+
+  it('keeps the page origin when no network address has a listener', () => {
+    const target = printerTarget({
+      page: page('https://192.168.1.20:8443'),
+      hosts: [row('192.168.1.20', 'network')],
+    });
+
+    expect(target.reason).toBe('page');
+    expect(target.origin.href).toBe('https://192.168.1.20:8443/');
+  });
+
+  it('keeps the page origin for a host the server does not list', () => {
+    const target = printerTarget({
+      page: page('https://connect.example.com:8443'),
+      hosts: [lan],
+    });
+
+    expect(target.reason).toBe('page');
+    expect(target.origin.href).toBe('https://connect.example.com:8443/');
+  });
+});
+
 describe('staleAddress', () => {
-  const base = { hosts: [LAN] };
+  const base = { hosts: rows(LAN) };
 
   it('offers the page host in place of a saved IP the server no longer holds', () => {
     expect(
@@ -101,7 +184,7 @@ describe('staleAddress', () => {
   it('says nothing when the saved IP is one of the server addresses', () => {
     expect(
       staleAddress({
-        hosts: [LAN, '10.8.0.2'],
+        hosts: rows(LAN, '10.8.0.2'),
         saved: 'http://10.8.0.2:8080',
         page: page(`http://${LAN}:8080`),
       }),
@@ -129,10 +212,26 @@ describe('staleAddress', () => {
     ).toBeUndefined();
   });
 
+  it('offers no replacement for a page host on a virtual or tunnel interface', () => {
+    const saved = 'http://10.0.0.9:8080';
+    const hosts = [
+      row(LAN),
+      row('172.17.0.1', 'virtual'),
+      row('100.64.0.7', 'tunnel'),
+    ];
+
+    expect(
+      staleAddress({ hosts, saved, page: page('http://172.17.0.1:8080') }),
+    ).toBeUndefined();
+    expect(
+      staleAddress({ hosts, saved, page: page('http://100.64.0.7:8080') }),
+    ).toBeUndefined();
+  });
+
   it('says nothing for a loopback page when the server reports no address, as in a container', () => {
     expect(
       staleAddress({
-        hosts: [],
+        hosts: rows(),
         saved: 'http://10.0.0.9:8080',
         page: page('http://localhost:8080'),
       }),
@@ -144,7 +243,7 @@ describe('known limits', () => {
   it('a bridged container whose host changed its IP shows no note', () => {
     expect(
       staleAddress({
-        hosts: [],
+        hosts: rows(),
         saved: 'http://192.168.1.10:8080',
         page: page('http://192.168.1.20:8080'),
       }),
@@ -153,7 +252,7 @@ describe('known limits', () => {
 
   it('a server in a NAT virtual machine opened at localhost gets a note without a button', () => {
     const stale = staleAddress({
-      hosts: ['172.22.16.1'],
+      hosts: rows('172.22.16.1'),
       saved: 'http://192.168.1.10:8080',
       page: page('http://localhost:8080'),
     });
@@ -164,7 +263,7 @@ describe('known limits', () => {
   it('an unflagged, unnamed tunnel that ranks first is detected as the address', () => {
     const target = printerTarget({
       page: page('http://localhost:8080'),
-      hosts: ['10.8.0.2', LAN],
+      hosts: rows('10.8.0.2', LAN),
     });
 
     expect(target.origin.hostname).toBe('10.8.0.2');
@@ -243,6 +342,10 @@ describe('printerAddressProblem', () => {
     ['text that is no address', 'not an address'],
   ])('refuses %s as not an origin', (_row, address) => {
     expect(printerAddressProblem(address)).toBe('origin');
+  });
+
+  it('refuses port zero', () => {
+    expect(printerAddressProblem('http://192.168.1.50:0')).toBe('origin');
   });
 
   it.each([
