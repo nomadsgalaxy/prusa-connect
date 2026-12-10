@@ -115,6 +115,7 @@ export {
   MissingOperation,
   NETWORK_FAULT,
   OPERATION_MISSING_FAULT,
+  TOO_LARGE_FAULT,
   UNKNOWN_FAULT,
 } from './fault';
 export {
