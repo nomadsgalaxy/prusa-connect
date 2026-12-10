@@ -116,6 +116,51 @@ func TestAnUploadReadsFromItsOffset(t *testing.T) {
 	}
 }
 
+// A content that fails part way reaches a module driver as an error, never as
+// a shorter file.
+func TestAContentThatFailsPartWayIsAnErrorOnTheWire(t *testing.T) {
+	t.Parallel()
+
+	driver := &memDriver{}
+	session := connect(t, overTheWire(t, driver))
+
+	transfers, ok := session.(connectorapi.Transfers)
+	if !ok {
+		t.Fatal("the session lost its transfers part on the wire")
+	}
+
+	err := transfers.Send(t.Context(), connectorapi.Upload{
+		Path:     "local/part.gcode",
+		Content:  brokenContent("01234"),
+		Progress: func(connectorapi.Progress) {},
+	})
+	if err == nil {
+		t.Fatalf("the driver took %q from a content that failed", driver.last().received())
+	}
+}
+
+// A content that cannot be opened reaches a module driver as an error.
+func TestAContentThatCannotOpenIsAnErrorOnTheWire(t *testing.T) {
+	t.Parallel()
+
+	driver := &memDriver{offset: 9}
+	session := connect(t, overTheWire(t, driver))
+
+	transfers, ok := session.(connectorapi.Transfers)
+	if !ok {
+		t.Fatal("the session lost its transfers part on the wire")
+	}
+
+	err := transfers.Send(t.Context(), connectorapi.Upload{
+		Path:     "local/part.gcode",
+		Content:  memContent("0123"),
+		Progress: func(connectorapi.Progress) {},
+	})
+	if err == nil {
+		t.Fatal("the driver took a file the host could not open")
+	}
+}
+
 // A session whose module goes away ends.
 func TestASessionEndsWithItsModule(t *testing.T) {
 	t.Parallel()
@@ -349,3 +394,20 @@ func (c memContent) Open(_ context.Context, offset int64) (io.ReadCloser, error)
 
 	return io.NopCloser(bytes.NewReader([]byte(c)[offset:])), nil
 }
+
+// brokenContent says it is ten bytes long, gives its bytes and then fails, as a
+// request body does when its client goes away.
+type brokenContent string
+
+func (c brokenContent) Size() int64 { return 10 }
+
+func (c brokenContent) Open(context.Context, int64) (io.ReadCloser, error) {
+	return io.NopCloser(io.MultiReader(
+		bytes.NewReader([]byte(c)),
+		failingReader{},
+	)), nil
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("the client went away") }

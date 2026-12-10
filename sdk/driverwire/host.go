@@ -185,6 +185,11 @@ func (c *Client) upload(id uint64) (connectorapi.Upload, error) {
 // content writes an upload's bytes from an offset onto the call's stream, then
 // ends the stream, so the module reads them as one file.
 func (c *Client) content(ctx context.Context, call wirerpc.Call) (any, error) {
+	// The stream ends however the call ends. A module reading it then reads
+	// the answer, which carries the failure, and does not wait for bytes that
+	// will not come.
+	defer func() { _ = call.Stream.CloseWrite() }()
+
 	params, err := decode[ContentParams](call)
 	if err != nil {
 		return nil, err
