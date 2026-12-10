@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+
+import { PrinterGroups } from './printer-groups.svelte';
+import type { Grant } from './services/grants';
+import type {
+  PrinterGroup,
+  PrinterGroupsClient,
+} from './services/printer-groups';
+import { StubApiError } from './stubs';
+
+/**
+ * A server holding groups and grants, which records every write and answers
+ * the reads from what it holds. `refuseRoles` stands in for a group the
+ * person may see a printer in and does not administer.
+ */
+const stubServer = (
+  options: { refuseRoles?: string[]; refuseWrites?: boolean } = {},
+) => {
+  const groups: PrinterGroup[] = [];
+  const grants: Grant[] = [];
+  const writes: string[] = [];
+
+  const client: PrinterGroupsClient = {
+    listDeviceGroups: () =>
+      Promise.resolve({
+        items: groups.map((group) => ({
+          ...group,
+          administer: !options.refuseRoles?.includes(group.id),
+          devices: grants
+            .filter(
+              (grant) =>
+                grant.relation === 'group' &&
+                grant.subject === `device_group:${group.id}`,
+            )
+            .map((grant) => grant.object.replace('device:', '')),
+        })),
+      }),
+    createDeviceGroup: (request) => {
+      const made = {
+        id: `g-${String(groups.length + 1)}`,
+        name: request.body.name,
+        devices: [],
+        administer: true,
+      };
+      groups.push(made);
+      grants.push({
+        object: `device_group:${made.id}`,
+        relation: 'org',
+        subject: 'org:local',
+      });
+      writes.push(`create ${made.name}`);
+
+      return Promise.resolve(made);
+    },
+    renameDeviceGroup: (request) => {
+      const group = groups.find((one) => one.id === request.path.group_id);
+      if (group !== undefined) group.name = request.body.name;
+      writes.push(`rename ${request.path.group_id} ${request.body.name}`);
+
+      return Promise.resolve();
+    },
+    deleteDeviceGroup: (request) => {
+      const at = groups.findIndex((one) => one.id === request.path.group_id);
+      groups.splice(at, 1);
+      writes.push(`delete ${request.path.group_id}`);
+
+      return Promise.resolve();
+    },
+    listGrants: (request) => {
+      const object = `${request.path.object_type}:${request.path.object_id}`;
+      if (options.refuseRoles?.includes(request.path.object_id)) {
+        return Promise.reject(new StubApiError('ACCESS_DENIED'));
+      }
+
+      return Promise.resolve({
+        items: grants.filter((grant) => grant.object === object),
+      });
+    },
+    writeGrant: (request) => {
+      if (options.refuseWrites) {
+        return Promise.reject(new StubApiError('ACCESS_DENIED'));
+      }
+      const grant = {
+        object: `${request.path.object_type}:${request.path.object_id}`,
+        relation: request.body.relation,
+        subject: request.body.subject,
+      };
+      grants.push(grant);
+      writes.push(`write ${grant.object}#${grant.relation}@${grant.subject}`);
+
+      return Promise.resolve(grant);
+    },
+    withdrawGrant: (request) => {
+      const object = `${request.path.object_type}:${request.path.object_id}`;
+      const at = grants.findIndex(
+        (grant) =>
+          grant.object === object &&
+          grant.relation === request.query.relation &&
+          grant.subject === request.query.subject,
+      );
+      if (at >= 0) grants.splice(at, 1);
+      writes.push(
+        `withdraw ${object}#${request.query.relation}@${request.query.subject}`,
+      );
+
+      return Promise.resolve();
+    },
+  };
+
+  return { client, writes };
+};
+
+describe('PrinterGroups', () => {
+  it('creates a group and reads it back with no printers and no roles', async () => {
+    const { client } = stubServer();
+    const groups = new PrinterGroups(client);
+
+    await groups.create('Showroom');
+
+    expect(groups.loaded).toBe(true);
+    expect(groups.items).toEqual([
+      { id: 'g-1', name: 'Showroom', devices: [], administer: true },
+    ]);
+    expect(groups.roles('g-1')).toEqual([]);
+  });
+
+  it('puts a printer in a group and takes it out through the printer grant', async () => {
+    const { client, writes } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+
+    await groups.place('g-1', 'p1', true);
+    expect(groups.items[0]?.devices).toEqual(['p1']);
+
+    await groups.place('g-1', 'p1', false);
+    expect(groups.items[0]?.devices).toEqual([]);
+    expect(writes.slice(1)).toEqual([
+      'write device:p1#group@device_group:g-1',
+      'withdraw device:p1#group@device_group:g-1',
+    ]);
+  });
+
+  it('moves a person to another role by writing the new one before taking the old', async () => {
+    const { client, writes } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+
+    await groups.setRole('g-1', 'user:alice', 'viewer');
+    await groups.setRole('g-1', 'user:alice', 'operator');
+
+    expect(groups.roles('g-1')).toEqual([
+      {
+        object: 'device_group:g-1',
+        relation: 'operator',
+        subject: 'user:alice',
+      },
+    ]);
+    expect(writes.slice(2)).toEqual([
+      'write device_group:g-1#operator@user:alice',
+      'withdraw device_group:g-1#viewer@user:alice',
+    ]);
+
+    await groups.setRole('g-1', 'user:alice', undefined);
+    expect(groups.roles('g-1')).toEqual([]);
+  });
+
+  it('leaves the org edge out of the roles a group shows', async () => {
+    const { client } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+
+    expect(groups.roles('g-1').map((grant) => grant.relation)).toEqual([]);
+  });
+
+  it('does not ask for the roles of a group it does not administer', async () => {
+    const { client } = stubServer({ refuseRoles: ['g-1'] });
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+
+    expect(groups.items).toHaveLength(1);
+    expect(groups.roles('g-1')).toEqual([]);
+    expect(groups.error).toBeUndefined();
+  });
+
+  it('keeps the refusal of a write by its code', async () => {
+    const { client } = stubServer({ refuseWrites: true });
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+
+    await groups.place('g-1', 'p1', true);
+
+    expect(groups.error?.code).toBe('ACCESS_DENIED');
+    expect(groups.writing).toBe(false);
+  });
+
+  it('renames and deletes a group', async () => {
+    const { client } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+
+    await groups.rename('g-1', 'Lab');
+    expect(groups.items[0]?.name).toBe('Lab');
+
+    await groups.remove('g-1');
+    expect(groups.items).toEqual([]);
+  });
+
+  it('forgets what it read on reset', async () => {
+    const { client } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+
+    groups.reset();
+
+    expect(groups.items).toEqual([]);
+    expect(groups.loaded).toBe(false);
+  });
+});

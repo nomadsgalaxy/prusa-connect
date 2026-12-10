@@ -24,6 +24,7 @@ import type {
   NearbyPrinters,
   Preferences,
   PrinterAddressStore,
+  PrinterGroups,
   PrinterStorages,
   RunningTransfers,
   ServerHealth,
@@ -74,6 +75,7 @@ import Server from './screens/server.svelte';
 import ServerAddress from './screens/server-address.svelte';
 import ModulePageScreen from './screens/module-page.svelte';
 import People from './screens/people.svelte';
+import PrinterGroupsScreen from './screens/printer-groups.svelte';
 import NotFound from './screens/not-found.svelte';
 import OldFileAddress from './screens/old-file-address.svelte';
 import OldPeopleAddress from './screens/old-people-address.svelte';
@@ -118,6 +120,8 @@ export interface AppContext {
   session: Session;
   /** The people who can sign in to this server. */
   accounts: Accounts;
+  /** The printer groups, and the roles given on each. */
+  printerGroups: PrinterGroups;
   /** The API credentials the signed-in person holds. */
   credentials: Credentials;
   /** The pairing an app asked for, which the signed-in person decides. */
@@ -228,6 +232,7 @@ export const SCREENS: ScreenRoute[] = [
   { pattern: PATHS.pair, component: AppPairingPage },
   { pattern: PATHS.settingsPeople, component: People },
   { pattern: PATHS.personAccess, component: PersonAccess },
+  { pattern: PATHS.settingsPrinterGroups, component: PrinterGroupsScreen },
   { pattern: PATHS.settingsOldPeople, component: OldPeopleAddress },
   { pattern: PATHS.settingsExtensions, component: Extensions },
   { pattern: PATHS.extensionDetail, component: ExtensionDetail },
