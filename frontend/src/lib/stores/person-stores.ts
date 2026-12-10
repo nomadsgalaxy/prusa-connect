@@ -20,6 +20,7 @@ import {
   Notices,
   type NoticesOptions,
   PrinterAddressStore,
+  PrinterGroups,
   PrinterStorages,
   RunningTransfers,
   ServerHealth,
@@ -76,6 +77,8 @@ export interface PersonStores {
   readonly sends: Sends;
   /** The people who can sign in to this server. */
   readonly accounts: Accounts;
+  /** The printer groups, and the roles given on each. */
+  readonly printerGroups: PrinterGroups;
   /** One listing of every camera. */
   readonly cameras: Cameras;
   /** The API credentials the signed-in person holds. */
@@ -150,6 +153,7 @@ export const personStores = (
     running,
     sends: new Sends(storage, transfers, running),
     accounts: new Accounts(client),
+    printerGroups: new PrinterGroups(client),
     cameras: new Cameras(client),
     credentials: new Credentials(client),
     appPairing: new AppPairingReview(client),

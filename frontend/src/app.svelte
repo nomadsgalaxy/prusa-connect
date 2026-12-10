@@ -400,6 +400,9 @@
     get accounts() {
       return person.accounts;
     },
+    get printerGroups() {
+      return person.printerGroups;
+    },
     get credentials() {
       return person.credentials;
     },
