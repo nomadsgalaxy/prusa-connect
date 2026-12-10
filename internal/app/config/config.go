@@ -1194,6 +1194,18 @@ func CheckOrigin(origin string) error {
 	return nil
 }
 
+// validPort reports whether a URL's port is empty or a plain decimal number
+// from 1 to 65535, without a sign or leading zeros.
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+
+	number, err := strconv.Atoi(port)
+
+	return err == nil && number >= 1 && number <= 65535 && strconv.Itoa(number) == port
+}
+
 // browserHost reports whether the host and the port are in the one form a
 // browser writes them in its Origin header: an ASCII host (a browser sends a
 // name in punycode), an IP address in its shortest form, and a port as a plain
@@ -1204,11 +1216,8 @@ func browserHost(parsed *url.URL) bool {
 		return false
 	}
 
-	if port := parsed.Port(); port != "" {
-		number, err := strconv.Atoi(port)
-		if err != nil || number < 1 || number > 65535 || strconv.Itoa(number) != port {
-			return false
-		}
+	if !validPort(parsed.Port()) {
+		return false
 	}
 
 	host := parsed.Hostname()

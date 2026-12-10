@@ -103,6 +103,21 @@ func TestAValueTheAppCannotDrawIsRefused(t *testing.T) {
 		"a printer host the firmware cuts short": {
 			block: "    printer_address: https://printers.workshop.example.net\n", says: "printer_address",
 		},
+		"a printer address with port zero": {
+			block: "    printer_address: http://192.168.1.50:0\n", says: "printer_address",
+		},
+		"a printer address with a port above 65535": {
+			block: "    printer_address: http://192.168.1.50:65536\n", says: "printer_address",
+		},
+		"a printer address with a port far above 65535": {
+			block: "    printer_address: http://192.168.1.50:99999\n", says: "printer_address",
+		},
+		"a printer address with a port with a leading zero": {
+			block: "    printer_address: http://192.168.1.50:08080\n", says: "printer_address",
+		},
+		"a printer address with an IPv6 host stored in 21 bytes with its brackets": {
+			block: "    printer_address: http://[fd00:10:2:3:4:5:6:7]:8080\n", says: "printer_address",
+		},
 	}
 
 	for name, testCase := range cases {
@@ -115,6 +130,27 @@ func TestAValueTheAppCannotDrawIsRefused(t *testing.T) {
 			err = core.Validate()
 			require.ErrorIs(t, err, config.ErrInvalid)
 			require.Contains(t, err.Error(), testCase.says)
+		})
+	}
+}
+
+// TestAPrinterAddressAtTheEdgeOfTheRulesIsAccepted holds the other side of the
+// port range and of the host length, which a printer counts with the brackets
+// of an IPv6 literal.
+func TestAPrinterAddressAtTheEdgeOfTheRulesIsAccepted(t *testing.T) {
+	t.Parallel()
+
+	for name, address := range map[string]string{
+		"the lowest port":                 "http://192.168.1.50:1",
+		"the highest port":                "http://192.168.1.50:65535",
+		"an IPv6 host of 20 bytes stored": "http://[fd00:1:2:3:4:5:6:7]:8080",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			core, err := config.Load(write(t, "core:\n  frontend:\n    printer_address: "+address+"\n"))
+			require.NoError(t, err)
+			require.NoError(t, core.Validate())
 		})
 	}
 }

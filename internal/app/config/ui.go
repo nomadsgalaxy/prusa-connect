@@ -183,9 +183,16 @@ func ValidPrinterAddress(address string) error {
 			ErrInvalid, host)
 	}
 
-	if !strings.HasSuffix(host, "prusa3d.com") && len(host) > MaxPrinterHostBytes {
+	if !validPort(parsed.Port()) {
+		return fmt.Errorf("%w: core.frontend.printer_address port %q is not a number from 1 to 65535",
+			ErrInvalid, parsed.Port())
+	}
+
+	// The printer stores the host as written, so an IPv6 literal counts with its brackets.
+	stored := strings.TrimSuffix(parsed.Host, ":"+parsed.Port())
+	if !strings.HasSuffix(host, "prusa3d.com") && len(stored) > MaxPrinterHostBytes {
 		return fmt.Errorf("%w: core.frontend.printer_address host %q is %d bytes, a printer keeps %d",
-			ErrInvalid, host, len(host), MaxPrinterHostBytes)
+			ErrInvalid, stored, len(stored), MaxPrinterHostBytes)
 	}
 
 	return nil
