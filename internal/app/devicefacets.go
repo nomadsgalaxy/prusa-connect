@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 )
 
@@ -19,6 +20,7 @@ const (
 	filterModel    = "model"
 	filterSeverity = "severity"
 	filterTag      = "tag"
+	filterGroup    = "group"
 )
 
 // listingSorts is every field the fleet may be ordered by, with the direction
@@ -112,13 +114,19 @@ func tagFold(tag string) string { return strings.ToLower(withoutJoiners(tag)) }
 
 // facets is the tallies of one listing request.
 type facets struct {
-	state, model, tag, severity *tally
+	state, model, tag, severity, group *tally
+
+	// groupNames is what a person reads for each group id the tally counts.
+	groupNames map[string]string
 }
 
 // newFacets seeds the tallies with what the request chose, spelled as the
 // request spelled it.
 func newFacets(filter deviceFilter, query httpapi.DeviceQuery) facets {
-	out := facets{state: newTally(), model: newTally(), tag: newTally(), severity: newTally()}
+	out := facets{
+		state: newTally(), model: newTally(), tag: newTally(), severity: newTally(), group: newTally(),
+		groupNames: map[string]string{},
+	}
 
 	for _, value := range trimmed(query.States) {
 		out.state.keep(strings.ToLower, value)
@@ -136,13 +144,24 @@ func newFacets(filter deviceFilter, query httpapi.DeviceQuery) facets {
 		out.severity.keep(strings.ToLower, value)
 	}
 
+	for _, value := range filter.groups {
+		out.group.keep(strings.ToLower, value)
+	}
+
 	return out
 }
 
 // count adds one device to every dimension whose other clauses it passes.
-func (f facets) count(match clauseMatch, facts deviceFacts, tags []string, issues []httpapi.DeviceIssue) {
-	f.state.add(strings.ToLower, facts.listedState(), match.search && match.model && match.tags && match.severity)
-	f.model.add(strings.ToLower, facts.model, match.search && match.state && match.tags && match.severity)
+func (f facets) count(
+	match clauseMatch, facts deviceFacts, tags []string, issues []httpapi.DeviceIssue, groups []authz.DeviceGroup,
+) {
+	f.state.add(strings.ToLower, facts.listedState(),
+		match.search && match.model && match.tags && match.severity && match.group)
+	f.model.add(
+		strings.ToLower,
+		facts.model,
+		match.search && match.state && match.tags && match.severity && match.group,
+	)
 
 	// The tag filter is an AND, so a tag's count is the printers carrying
 	// every chosen tag and this one: the clause itself stays applied.
@@ -151,7 +170,8 @@ func (f facets) count(match clauseMatch, facts deviceFacts, tags []string, issue
 	for _, tag := range tags {
 		if key := tagFold(tag); !seen[key] {
 			seen[key] = true
-			f.tag.add(tagFold, tag, match.search && match.state && match.model && match.tags && match.severity)
+			f.tag.add(tagFold, tag,
+				match.search && match.state && match.model && match.tags && match.severity && match.group)
 		}
 	}
 
@@ -160,8 +180,15 @@ func (f facets) count(match clauseMatch, facts deviceFacts, tags []string, issue
 	for _, issue := range issues {
 		if !seen[issue.Severity] {
 			seen[issue.Severity] = true
-			f.severity.add(strings.ToLower, issue.Severity, match.search && match.state && match.model && match.tags)
+			f.severity.add(strings.ToLower, issue.Severity,
+				match.search && match.state && match.model && match.tags && match.group)
 		}
+	}
+
+	for _, group := range groups {
+		f.groupNames[group.ID] = group.Name
+		f.group.add(strings.ToLower, group.ID,
+			match.search && match.state && match.model && match.tags && match.severity)
 	}
 }
 
@@ -178,7 +205,24 @@ func (f facets) describe() []httpapi.DeviceFilter {
 		{Param: filterModel, Kind: "multi", Values: f.model.values()},
 		{Param: filterSeverity, Kind: "multi", Values: severity},
 		{Param: filterTag, Kind: "multi", Values: f.tag.values()},
+		{Param: filterGroup, Kind: "multi", Values: f.groupValues()},
 	}
+}
+
+// groupValues is the group tally with each id's name as its label, in name
+// order. A chosen group no visible printer is in keeps its id and no name,
+// so a request for a group says nothing about a group the caller cannot see.
+func (f facets) groupValues() []httpapi.DeviceFilterValue {
+	values := f.group.values()
+	for index := range values {
+		values[index].Label = f.groupNames[values[index].Value]
+	}
+
+	slices.SortStableFunc(values, func(a, b httpapi.DeviceFilterValue) int {
+		return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
+	})
+
+	return values
 }
 
 // severityPlace is worst first, the order the strip draws its chips in.

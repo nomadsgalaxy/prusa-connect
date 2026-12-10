@@ -157,14 +157,14 @@ func TestACallerCannotGrantThemselvesMore(t *testing.T) {
 }
 
 // TestGrantsOnATypeThisSurfaceCannotDecideAreRefused holds the boundary of this
-// surface. A group and a printer group carry grants and no owning level this
-// surface can read, so nothing can authorize a write on one and the refusal
-// says so rather than answering a permission question with a lookup that
-// misses.
+// surface. A group carries grants and no owning level this surface can read,
+// so nothing can authorize a write on one and the refusal says so rather than
+// answering a permission question with a lookup that misses.
 //
-// An org is not here any more. It carries no action either, and it is decided
-// through the admin role written on it, which is what Administrable reports and
-// what TestOnlyAnOrgAdminAdministersAnOrg holds.
+// An org and a device group are not here any more. They carry no action
+// either, and they are decided through the admin role written on the org, and
+// a device group also through its own manager, which is what Administrable
+// reports and what TestOnlyAnAdministratorChangesAGroup holds.
 func TestGrantsOnATypeThisSurfaceCannotDecideAreRefused(t *testing.T) {
 	t.Parallel()
 
@@ -174,7 +174,6 @@ func TestGrantsOnATypeThisSurfaceCannotDecideAreRefused(t *testing.T) {
 
 		for _, object := range []Object{
 			objectOf(t, TypeGroup, "maintenance"),
-			objectOf(t, TypeDeviceGroup, "floor-one"),
 		} {
 			_, err := store.Grants(t.Context(), root, object)
 			requireCode(t, err, CodeUnsupportedObject())

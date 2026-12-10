@@ -188,6 +188,7 @@ func registerOperations(api huma.API, cfg Config, closing <-chan struct{}) {
 	registerPrinterAddress(api, cfg)
 	registerAllowedOrigins(api, cfg)
 	registerGrants(api, cfg.Grants)
+	registerDeviceGroups(api, cfg.Grants)
 	registerVerbGrants(api, cfg.Verbs)
 
 	registerAccess(api, cfg.Access)

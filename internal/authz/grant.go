@@ -43,9 +43,9 @@ const (
 // that owns an object, and it is that object type's manager action.
 //
 // It reports false for a type no action is defined on. org, group and
-// device_group carry structure and grants but no action, so nothing can
-// authorize a write on one and this surface refuses rather than inventing a
-// check no projection can answer.
+// device_group carry structure and grants but no action. An org and a device
+// group are administered through roles read off the graph instead, which is
+// Administrable.
 func AdministerAction(t Type) (Action, bool) {
 	switch t {
 	case TypeDevice:
@@ -63,22 +63,22 @@ func AdministerAction(t Type) (Action, bool) {
 // Administrable reports whether this surface can decide who administers the
 // grants written on an object of this type.
 //
-// It is true for the types AdministerAction names, and for an org. A device
-// and a resource kind carry actions: the projection stores them, and
-// administering one of those objects is holding its manager action. An org
-// carries no action, because nobody performs a verb on an org. Administering
-// an org is holding the admin role written on it. Neither case adds a separate
-// permission to administer permissions.
+// It is true for the types AdministerAction names, for an org and for a device
+// group. A device and a resource kind carry actions: the projection stores
+// them, and administering one of those objects is holding its manager action.
+// An org carries no action, because nobody performs a verb on an org.
+// Administering an org is holding the admin role written on it. A device group
+// carries none either, and is administered by the admin of its org or by its
+// own manager (see devicegroup.go). No case adds a separate permission to
+// administer permissions.
 //
-// group and device_group stay out. A group has no owning level: member is its
-// only relation. A device group has the whole role layer, but nothing in the
-// product writes a device into one, so a device-group grant covers no device.
+// group stays out. It has no owning level: member is its only relation.
 func Administrable(t Type) bool {
 	if _, ok := AdministerAction(t); ok {
 		return true
 	}
 
-	return t == TypeOrg
+	return t == TypeOrg || t == TypeDeviceGroup
 }
 
 // Grants returns the tuples written on one object, for a caller who may
@@ -270,9 +270,19 @@ func (s *Store) authorize(
 		return s.authorizeOnOrg(ctx, tx, who, grant, kind)
 	}
 
+	if grant.object.typ == TypeDeviceGroup {
+		return s.authorizeOnDeviceGroup(ctx, tx, who, grant, kind)
+	}
+
 	held, err := s.mayAdminister(ctx, tx, who, grant.object)
 	if err != nil {
 		return err
+	}
+
+	if grant.relation == RelGroup {
+		if err = s.mayPlace(ctx, tx, who, grant, kind); err != nil {
+			return err
+		}
 	}
 
 	// Only a write adds. A withdrawal confers nothing, so only bound, which
@@ -354,6 +364,31 @@ func (s *Store) contains(
 func (s *Store) authorizeOnOrg(
 	ctx context.Context, tx *sql.Tx, who Subject, grant Tuple, kind mutation,
 ) error {
+	if kind == grantWritten && grant.relation == RelAdmin && !s.orgAdminHandover {
+		// Refused only once the caller is known to administer the org, so a
+		// stranger is told what they are told for any other org grant.
+		if err := s.mayAdministerObject(ctx, tx, who, grant.object); err != nil {
+			return err
+		}
+
+		return adminNotConferrable(grant.object)
+	}
+
+	return s.authorizeAcross(ctx, tx, who, grant, kind,
+		func(g *graph) bool { return administersOrg(g, who, grant.object) },
+		deniedOnOrg)
+}
+
+// authorizeAcross is the part of deciding an org or a device group mutation
+// the two share. Neither object carries actions, and a tuple on either lands
+// on every object below it, so both are decided against the compiled graph:
+// the caller administers the object before and after, and on every object the
+// graph reaches the mutation confers nothing the caller lacks and takes
+// nothing from a principal they do not outrank.
+func (s *Store) authorizeAcross(
+	ctx context.Context, tx *sql.Tx, who Subject, grant Tuple, kind mutation,
+	administers func(*graph) bool, refuse func(Object) error,
+) error {
 	if err := asks(who); err != nil {
 		return err
 	}
@@ -364,16 +399,12 @@ func (s *Store) authorizeOnOrg(
 	}
 
 	before := indexTuples(tuples)
-	if !administersOrg(before, who, grant.object) {
-		return deniedOnOrg(grant.object)
-	}
-
-	if kind == grantWritten && grant.relation == RelAdmin && !s.orgAdminHandover {
-		return adminNotConferrable(grant.object)
+	if !administers(before) {
+		return refuse(grant.object)
 	}
 
 	after := indexTuples(applied(tuples, grant, kind))
-	if !administersOrg(after, who, grant.object) {
+	if !administers(after) {
 		return standDown(grant.object)
 	}
 
@@ -415,6 +446,23 @@ func (s *Store) mayAdministerObject(
 
 		if !administersOrg(indexTuples(tuples), who, object) {
 			return deniedOnOrg(object)
+		}
+
+		return nil
+	}
+
+	if object.typ == TypeDeviceGroup {
+		if err := asks(who); err != nil {
+			return err
+		}
+
+		tuples, err := loadTuples(ctx, q, s.dialect)
+		if err != nil {
+			return err
+		}
+
+		if !administersDeviceGroup(indexTuples(tuples), who, object.id) {
+			return deniedOnDeviceGroup(object)
 		}
 
 		return nil

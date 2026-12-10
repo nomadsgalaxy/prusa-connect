@@ -59,6 +59,10 @@ const (
 	exampleSubject = "user:alice"
 	// exampleTransferID is the transfer the file examples follow.
 	exampleTransferID = "01M1GRZD931RAKEXTQ7V15GC1K"
+	// exampleGroupID is the printer group the group examples describe, and
+	// exampleGroupName what it is called.
+	exampleGroupID   = "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+	exampleGroupName = "Showroom"
 	// exampleDeclaredModel is a model a driver declared rather than one the
 	// core carries a profile for, which is the only kind with a drawing.
 	exampleDeclaredModel = "Bench_One"
@@ -81,6 +85,7 @@ var parameterExamples = map[string][]string{
 	"credential":  {exampleCredentialID},
 	"dashboard":   {exampleDashboardID},
 	"device_id":   {examplePrinterID},
+	"group_id":    {exampleGroupID},
 	"id":          {exampleNodeID},
 	"job_id":      {exampleJobID},
 	"key":         {exampleStateKey},
