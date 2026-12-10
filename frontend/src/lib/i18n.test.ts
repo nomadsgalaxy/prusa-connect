@@ -73,6 +73,7 @@ test('the rail reads Czech when the browser asks for it', () => {
     'Rozšíření',
     'Přístup k API',
     'Uživatelé',
+    'Skupiny tiskáren',
     'Server',
     ...(FEATURES.diagnostics ? ['Diagnostika'] : []),
   ]);

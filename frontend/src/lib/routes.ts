@@ -12,6 +12,7 @@ import BlocksIcon from '@lucide/svelte/icons/blocks';
 import CircleUserIcon from '@lucide/svelte/icons/circle-user';
 import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+import LayersIcon from '@lucide/svelte/icons/layers';
 import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 import LifeBuoyIcon from '@lucide/svelte/icons/life-buoy';
 import ListChecksIcon from '@lucide/svelte/icons/list-checks';
@@ -72,6 +73,7 @@ export const PATHS = {
   pair: '/pair',
   settingsPeople: '/settings/people',
   personAccess: '/settings/people/:id',
+  settingsPrinterGroups: '/settings/printer-groups',
   // A bookmark to this address is sent on to the People room.
   settingsOldPeople: '/settings/users',
   // Every page an installed module adds.
@@ -295,6 +297,12 @@ export const settingsRoute = (diagnostics = true): RailNavItem => ({
       label: t('app.nav.settings.people'),
       href: PATHS.settingsPeople,
       icon: UsersIcon,
+    },
+    {
+      id: 'settings-printer-groups',
+      label: t('app.nav.settings.printerGroups'),
+      href: PATHS.settingsPrinterGroups,
+      icon: LayersIcon,
     },
     {
       id: 'settings-server',

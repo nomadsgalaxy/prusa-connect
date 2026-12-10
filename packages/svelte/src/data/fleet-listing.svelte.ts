@@ -61,7 +61,7 @@ const isSortField = (value: string | undefined): value is SortField =>
   value !== undefined && Object.hasOwn(SORT_FIELDS, value);
 
 const DEFAULT_DEBOUNCE_MS = 300;
-const MULTI_FILTERS = ['state', 'model', 'severity', 'tag'] as const;
+const MULTI_FILTERS = ['state', 'model', 'severity', 'tag', 'group'] as const;
 
 const sameFilters = (
   a: FleetListingQuery['filters'],

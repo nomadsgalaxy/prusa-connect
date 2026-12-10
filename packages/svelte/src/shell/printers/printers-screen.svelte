@@ -102,6 +102,7 @@
     state: 'printers.state',
     model: 'printers.type',
     tag: 'printers.tags',
+    group: 'printers.groups',
   };
 
   const listingState = new ListingState<PrinterRow>({
@@ -255,6 +256,17 @@
   const labelFor = (param: string): ((value: string) => string) => {
     if (param === 'state') {
       return (value) => t(PRINTER_STATE_LABEL_KEY[printerStateOf(value)]);
+    }
+
+    // A group is filtered by its id and read by the name the server sends.
+    if (param === 'group') {
+      const names = new Map(
+        (
+          listing.filters.find((one) => one.param === 'group')?.values ?? []
+        ).map((entry) => [entry.value, entry.label ?? entry.value]),
+      );
+
+      return (value) => names.get(value) ?? value;
     }
 
     return (value) => value;
