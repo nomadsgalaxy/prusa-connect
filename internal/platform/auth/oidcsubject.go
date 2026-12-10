@@ -36,4 +36,6 @@ type OIDCSubjects interface {
 	Record(ctx context.Context, subject OIDCSubject) error
 	// Get returns the person under a bare user id, or ErrNoOIDCSubject.
 	Get(ctx context.Context, principal string) (OIDCSubject, error)
+	// List returns everybody who signed in, first sign-in first.
+	List(ctx context.Context) ([]OIDCSubject, error)
 }

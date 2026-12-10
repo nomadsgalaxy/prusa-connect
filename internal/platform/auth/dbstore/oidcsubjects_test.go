@@ -72,3 +72,37 @@ func TestARecordWithoutItsKeysIsRefused(t *testing.T) {
 			FirstSeen: now, LastSeen: now}))
 	})
 }
+
+// Everybody who signed in is listed, first sign-in first, so a page of people
+// on an issuer deployment has rows to draw.
+func TestEverySignedInPersonIsListed(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store, err := dbstore.NewOIDCSubjects(e.Open(t), e.Engine)
+		require.NoError(t, err)
+
+		none, err := store.List(t.Context())
+		require.NoError(t, err)
+		require.NotNil(t, none, "an empty listing is an empty list, not nil")
+		require.Empty(t, none)
+
+		first := time.Date(2026, time.October, 1, 8, 0, 0, 0, time.UTC)
+		grace := auth.OIDCSubject{
+			Principal: "oidc-b", Issuer: "https://i", Subject: "grace",
+			DisplayName: "Grace Hopper", Email: "grace@example.com",
+			FirstSeen: first.Add(time.Hour), LastSeen: first.Add(time.Hour),
+		}
+		ada := auth.OIDCSubject{
+			Principal: "oidc-a", Issuer: "https://i", Subject: "ada",
+			DisplayName: "Ada Lovelace", Email: "ada@example.com",
+			FirstSeen: first, LastSeen: first,
+		}
+		require.NoError(t, store.Record(t.Context(), grace))
+		require.NoError(t, store.Record(t.Context(), ada))
+
+		listed, err := store.List(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, []auth.OIDCSubject{ada, grace}, listed)
+	})
+}

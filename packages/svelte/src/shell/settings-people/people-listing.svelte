@@ -56,8 +56,10 @@
     busy: boolean;
     shows: (field: PeopleFieldId) => boolean;
     onRoleChange: (row: PersonRow, role: string) => void;
-    onPassword: (row: PersonRow) => void;
-    onRemove: (row: PersonRow) => void;
+    /** Absent, the row offers no password: the sign-in provider holds it. */
+    onPassword?: ((row: PersonRow) => void) | undefined;
+    /** Absent, the row offers no removal: the sign-in provider does that. */
+    onRemove?: ((row: PersonRow) => void) | undefined;
     /** Where one person's page is. Absent, a row opens nothing. */
     personHref?: ((id: string) => string) | undefined;
   } = $props();
@@ -140,26 +142,30 @@
         {/snippet}
       </DropdownMenuItem>
     {/if}
-    <DropdownMenuItem
-      disabled={busy}
-      onSelect={() => {
-        onPassword(row);
-      }}
-    >
-      <KeyRoundIcon aria-hidden="true" />
-      {t('settingsPeople.password')}
-    </DropdownMenuItem>
-    <!-- Kept and disabled rather than dropped. -->
-    <DropdownMenuItem
-      variant="destructive"
-      disabled={busy || locked(row)}
-      onSelect={() => {
-        onRemove(row);
-      }}
-    >
-      <Trash2Icon aria-hidden="true" />
-      {t('settingsPeople.remove')}
-    </DropdownMenuItem>
+    {#if onPassword !== undefined}
+      <DropdownMenuItem
+        disabled={busy}
+        onSelect={() => {
+          onPassword(row);
+        }}
+      >
+        <KeyRoundIcon aria-hidden="true" />
+        {t('settingsPeople.password')}
+      </DropdownMenuItem>
+    {/if}
+    {#if onRemove !== undefined}
+      <!-- Kept and disabled rather than dropped. -->
+      <DropdownMenuItem
+        variant="destructive"
+        disabled={busy || locked(row)}
+        onSelect={() => {
+          onRemove(row);
+        }}
+      >
+        <Trash2Icon aria-hidden="true" />
+        {t('settingsPeople.remove')}
+      </DropdownMenuItem>
+    {/if}
   </RowActions>
 {/snippet}
 

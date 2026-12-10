@@ -286,6 +286,12 @@ func registerPrincipal(api huma.API, cfg Config) {
 			return out, nil
 		}
 
+		// Only an issuer deployment keeps profiles. Its account rows are the same
+		// sign-ins, and the address there is an email, not a local username.
+		if cfg.Profiles != nil {
+			return withProfile(ctx, cfg.Profiles, id, out)
+		}
+
 		account, err := cfg.Accounts.Get(ctx, id)
 		if fl, ok := errors.AsType[*fault.Fault](err); ok && fl.Code() == httpfault.CodeResourceNotFound() {
 			return withProfile(ctx, cfg.Profiles, id, out)

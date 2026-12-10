@@ -363,6 +363,62 @@ func TestADeploymentWithNoAccountsRefusesEveryPassword(t *testing.T) {
 	require.True(t, auth.Refused(err))
 }
 
+// TestAnIssuerDeploymentListsWhoSignedIn is issue 99: with an OpenID Connect
+// issuer the People page listed nobody, because the accounts were noAccounts.
+// The people the server recorded at sign-in are listed and readable, so a role
+// can be set on them, and everything the provider owns is still refused.
+func TestAnIssuerDeploymentListsWhoSignedIn(t *testing.T) {
+	t.Parallel()
+
+	host := testHost(t)
+	subjects, err := dbstore.NewOIDCSubjects(host.db, host.engine)
+	require.NoError(t, err)
+
+	people := oidcAccounts{
+		noAccounts: noAccounts{info: httpapi.AuthInfo{Provider: oidcProvider, Redirect: true}},
+		subjects:   subjects,
+	}
+
+	listed, err := people.List(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, listed, "nobody has signed in yet")
+
+	seen := time.Date(2026, time.October, 1, 8, 0, 0, 0, time.UTC)
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: "oidc-ada", Issuer: "https://issuer.example", Subject: "ada",
+		DisplayName: "Ada Lovelace", Email: "ada@example.com", FirstSeen: seen, LastSeen: seen,
+	}))
+	require.NoError(t, subjects.Record(t.Context(), auth.OIDCSubject{
+		Principal: "oidc-nomail", Issuer: "https://issuer.example", Subject: "s-123",
+		FirstSeen: seen.Add(time.Hour), LastSeen: seen.Add(time.Hour),
+	}))
+
+	ada := httpapi.Account{ID: "oidc-ada", Username: "ada@example.com", DisplayName: "Ada Lovelace", CreatedAt: seen}
+	// A provider that sends no address still gives a row a person can be told
+	// apart by: the subject it signed in under.
+	nomail := httpapi.Account{ID: "oidc-nomail", Username: "s-123", CreatedAt: seen.Add(time.Hour)}
+
+	listed, err = people.List(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []httpapi.Account{ada, nomail}, listed)
+
+	got, err := people.Get(t.Context(), "oidc-ada")
+	require.NoError(t, err)
+	require.Equal(t, ada, got)
+
+	_, err = people.Get(t.Context(), "oidc-nobody")
+	requireFaultCode(t, err, httpfault.CodeResourceNotFound())
+
+	// Adding, removing and passwords stay with the provider.
+	_, err = people.Create(t.Context(), httpapi.NewAccount{Username: "eve@example.com", Password: testPassword})
+	requireFaultCode(t, err, fault.AuthSetupClosed.Code())
+	requireFaultCode(t, people.Delete(t.Context(), "oidc-ada"), httpfault.CodeResourceNotFound())
+	requireFaultCode(t, people.ResetPassword(t.Context(), "oidc-ada", testPassword), httpfault.CodeResourceNotFound())
+
+	_, err = people.Login(t.Context(), "ada@example.com", testPassword)
+	require.True(t, auth.Refused(err))
+}
+
 // TestTheIdentityWiringServesOneProvider holds the branch. A deployment has an
 // issuer, or its own accounts, or neither, and the third is the one that
 // authenticates nobody.

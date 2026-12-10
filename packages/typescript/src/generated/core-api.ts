@@ -64,8 +64,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the local accounts
-         * @description Returns every account this server holds a password for, without the hashes. Each row carries the org role that account holds and every org relation behind it, so a user management page says what each person may do without a request per person. An account with no role can log in and do nothing. Change a role with set-account-role. It takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. Any credential that carries the grant will do, an api credential included.
+         * List the people on this server
+         * @description Returns every local account, without the password hashes. With an OpenID Connect issuer it returns everyone who has signed in there, named by what the issuer last sent. Each row carries the org role that account holds and every org relation behind it, so a user management page says what each person may do without a request per person. An account with no role can log in and do nothing. Change a role with set-account-role. It takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. Any credential that carries the grant will do, an api credential included.
          */
         get: operations["list-accounts"];
         put?: never;

@@ -27,6 +27,8 @@
   "settingsPeople.remove.confirm": "Remove",
   "settingsPeople.remove.note": "This person can no longer sign in. Their prints and files are untouched. This cannot be undone.",
   "settingsPeople.remove.title": "Remove {name}?",
+  "settingsPeople.provider.empty.heading": "Nobody has signed in yet",
+  "settingsPeople.provider.empty.note": "People appear here after their first sign-in with {provider}. Add, remove and reset passwords there.",
   "settingsPeople.role": "Role",
   "settingsPeople.role.admin": "Administrator",
   "settingsPeople.role.changeFor": "Change role for {name}",

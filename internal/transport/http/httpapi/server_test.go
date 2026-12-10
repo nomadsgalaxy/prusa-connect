@@ -107,8 +107,9 @@ func (f fakeProfiles) Profile(_ context.Context, id string) (Profile, bool, erro
 	return found, ok, nil
 }
 
-// A person who signed in at the identity provider has no local account, and is
-// named by what the provider last sent.
+// A person who signed in at the identity provider is named by what the
+// provider last sent. The issuer deployment's account surface also lists them
+// (issue 99), and that row must not turn the address into a local username.
 func TestPrincipalNamesAPersonTheProviderSignedIn(t *testing.T) {
 	t.Parallel()
 
@@ -121,7 +122,9 @@ func TestPrincipalNamesAPersonTheProviderSignedIn(t *testing.T) {
 			Endpoints:  seededEndpoints(),
 			Grants:     &fakeGrantStore{},
 			Sessions:   newFakeSessions(),
-			Accounts:   &fakeAccounts{},
+			Accounts: &fakeAccounts{rows: []Account{{
+				ID: "oidc-wyj7c7bxbvgxunmhhus7ehtwaoxuz7r3", Username: "ada@example.com", DisplayName: "Ada Admin",
+			}}},
 			Profiles: fakeProfiles{
 				"oidc-wyj7c7bxbvgxunmhhus7ehtwaoxuz7r3": {DisplayName: "Ada Admin", Email: "ada@example.com"},
 			},

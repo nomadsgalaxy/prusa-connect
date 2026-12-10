@@ -790,9 +790,9 @@ The server answers `200`:
 
 ### `list-accounts` {#list-accounts}
 
-`GET /api/v1/auth/accounts`. List the local accounts.
+`GET /api/v1/auth/accounts`. List the people on this server.
 
-Returns every account this server holds a password for, without the hashes. Each row carries the org role that account holds and every org relation behind it, so a user management page says what each person may do without a request per person. An account with no role can log in and do nothing. Change a role with set-account-role. It takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. Any credential that carries the grant will do, an api credential included.
+Returns every local account, without the password hashes. With an OpenID Connect issuer it returns everyone who has signed in there, named by what the issuer last sent. Each row carries the org role that account holds and every org relation behind it, so a user management page says what each person may do without a request per person. An account with no role can log in and do nothing. Change a role with set-account-role. It takes configure_resource on the auth resource kind, which is what administering this server's identity means in the graph. Any credential that carries the grant will do, an api credential included.
 
 - credential: bearer token. The client method is `listAccounts`
 - request body: none

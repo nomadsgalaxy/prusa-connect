@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -394,4 +396,11 @@ func (r *recordedSubjects) Get(_ context.Context, principal string) (auth.OIDCSu
 	}
 
 	return found, nil
+}
+
+func (r *recordedSubjects) List(context.Context) ([]auth.OIDCSubject, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.Collect(maps.Values(r.rows)), nil
 }

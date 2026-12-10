@@ -56,4 +56,10 @@ export interface SettingsPeopleScreenProps {
   store?: ListingStore;
   /** Where one person's page is. Absent, a row opens nothing. */
   personHref?: ((id: string) => string) | undefined;
+  /**
+   * The sign-in provider's name on a server that signs people in through one.
+   * Adding, removing and passwords are then the provider's, so the screen
+   * offers only the role. Absent, the server holds the passwords.
+   */
+  provider?: string | undefined;
 }

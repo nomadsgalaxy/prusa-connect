@@ -21,6 +21,8 @@ const (
 			display_name = excluded.display_name, email = excluded.email, last_seen = excluded.last_seen`
 
 	selectOIDCSubjectSQL = `SELECT ` + oidcSubjectColumns + ` FROM auth_oidc_subject WHERE principal = ?`
+
+	listOIDCSubjectsSQL = `SELECT ` + oidcSubjectColumns + ` FROM auth_oidc_subject ORDER BY first_seen, principal`
 )
 
 // OIDCSubjects is auth.OIDCSubjects over the host's database.
@@ -64,9 +66,7 @@ func (s *OIDCSubjects) Record(ctx context.Context, subject auth.OIDCSubject) err
 func (s *OIDCSubjects) Get(ctx context.Context, principal string) (auth.OIDCSubject, error) {
 	var found auth.OIDCSubject
 
-	err := s.db.QueryRowContext(ctx, s.engine.Q(selectOIDCSubjectSQL), principal).Scan(
-		&found.Principal, &found.Issuer, &found.Subject, &found.DisplayName, &found.Email,
-		&found.FirstSeen, &found.LastSeen)
+	err := scanOIDCSubject(s.db.QueryRowContext(ctx, s.engine.Q(selectOIDCSubjectSQL), principal), &found)
 
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -75,8 +75,44 @@ func (s *OIDCSubjects) Get(ctx context.Context, principal string) (auth.OIDCSubj
 		return auth.OIDCSubject{}, fmt.Errorf("read the sign-in of %q: %w", principal, err)
 	}
 
-	found.FirstSeen = found.FirstSeen.UTC()
-	found.LastSeen = found.LastSeen.UTC()
-
 	return found, nil
+}
+
+// List returns everybody who signed in, first sign-in first.
+func (s *OIDCSubjects) List(ctx context.Context) ([]auth.OIDCSubject, error) {
+	rows, err := s.db.QueryContext(ctx, s.engine.Q(listOIDCSubjectsSQL))
+	if err != nil {
+		return nil, fmt.Errorf("list the sign-ins: %w", err)
+	}
+	defer rows.Close()
+
+	out := []auth.OIDCSubject{}
+
+	for rows.Next() {
+		var found auth.OIDCSubject
+		if err = scanOIDCSubject(rows, &found); err != nil {
+			return nil, fmt.Errorf("read a sign-in: %w", err)
+		}
+
+		out = append(out, found)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("list the sign-ins: %w", err)
+	}
+
+	return out, nil
+}
+
+// scanOIDCSubject reads one row in oidcSubjectColumns order, times in UTC.
+func scanOIDCSubject(row interface{ Scan(dest ...any) error }, into *auth.OIDCSubject) error {
+	if err := row.Scan(&into.Principal, &into.Issuer, &into.Subject, &into.DisplayName, &into.Email,
+		&into.FirstSeen, &into.LastSeen); err != nil {
+		return err
+	}
+
+	into.FirstSeen = into.FirstSeen.UTC()
+	into.LastSeen = into.LastSeen.UTC()
+
+	return nil
 }

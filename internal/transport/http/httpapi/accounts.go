@@ -404,8 +404,9 @@ func registerListAccounts(api huma.API, cfg Config) {
 		OperationID: "list-accounts",
 		Method:      http.MethodGet,
 		Path:        accountsPath,
-		Summary:     "List the local accounts",
-		Description: "Returns every account this server holds a password for, without the hashes. Each row " +
+		Summary:     "List the people on this server",
+		Description: "Returns every local account, without the password hashes. With an OpenID Connect issuer " +
+			"it returns everyone who has signed in there, named by what the issuer last sent. Each row " +
 			"carries the org role that account holds and every org relation behind it, so a user " +
 			"management page says what each person may do without a request per person. An account with " +
 			"no role can log in and do nothing. Change a role with set-account-role. It takes " +

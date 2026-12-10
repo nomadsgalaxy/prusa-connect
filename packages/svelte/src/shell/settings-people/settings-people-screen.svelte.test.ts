@@ -120,6 +120,41 @@ describe('SettingsPeopleScreen', () => {
       .toBeVisible();
   });
 
+  it('leaves adding, passwords and removal to the sign-in provider', async () => {
+    await render(SettingsPeopleScreen, {
+      props: {
+        people: fakePeopleSource(people),
+        subject: SUBJECT,
+        store,
+        provider: 'Google',
+      },
+    });
+
+    // The role is still this server's to change.
+    await expect
+      .element(page.getByRole('combobox', { name: `Change role for ${OTHER}` }))
+      .toBeVisible();
+    expect(page.getByRole('button', { name: 'Add person' }).query()).toBeNull();
+
+    const opened = await openMenu(OTHER);
+    expect(opened.textContent).not.toContain('Set a password');
+    expect(opened.textContent).not.toContain('Remove');
+  });
+
+  it('says people appear after their first sign-in at the provider', async () => {
+    await render(SettingsPeopleScreen, {
+      props: { people: fakePeopleSource([]), store, provider: 'Google' },
+    });
+
+    await expect
+      .element(page.getByText('Nobody has signed in yet'))
+      .toBeVisible();
+    await expect
+      .element(page.getByText(/after their first sign-in with Google/))
+      .toBeVisible();
+    expect(page.getByRole('button', { name: 'Add person' }).query()).toBeNull();
+  });
+
   it('refuses to demote or remove the reader’s own account', async () => {
     await render(SettingsPeopleScreen, {
       props: { people: fakePeopleSource(people), subject: SUBJECT, store },
