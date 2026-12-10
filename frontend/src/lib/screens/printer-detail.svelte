@@ -665,8 +665,9 @@
             onRefused: (ended) => {
               landings.notPrinted(one.file.file.name, ended);
             },
-            // A file sent straight can fail before the server lists a
-            // transfer for it, so its answer says why.
+            // A copy this server did not take, and a file sent straight that
+            // failed, may have no transfer row, so the page says why the file
+            // was not sent.
             onFailed: (fault) => {
               landings.notSent(one.file.file.name, fault);
             },

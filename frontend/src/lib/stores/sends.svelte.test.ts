@@ -1464,6 +1464,57 @@ describe('Sends, kept or not', () => {
     expect(f.sent).toEqual([]);
   });
 
+  // No transfer is listed for a copy this server refused, so the caller is
+  // told why, as it is for a file sent straight.
+  it('says why this server refused a temporary copy', async () => {
+    const f = fakes();
+    const sends = new Sends(f.storage, f.transfersOf, f.running);
+    const faults: DataFault[] = [];
+
+    const done = sends.send(file, 'p1', 'Printer 1', 'local', 'usb', {
+      onFailed: (fault) => {
+        faults.push(fault);
+      },
+    });
+    f.finishTemporary(false);
+
+    expect(await done).toBe('failed');
+    expect(faults).toEqual([{ code: 'core.storage/WRITE_REFUSED' }]);
+  });
+
+  it('says why this server refused a kept copy', async () => {
+    const f = fakes();
+    const sends = new Sends(f.storage, f.transfersOf, f.running);
+    const faults: DataFault[] = [];
+
+    const done = sends.send(file, 'p1', 'Printer 1', 'local', 'usb', {
+      keep: '',
+      onFailed: (fault) => {
+        faults.push(fault);
+      },
+    });
+    f.finishUpload(false);
+
+    expect(await done).toBe('failed');
+    expect(faults).toEqual([{ code: 'core.http/BODY_TOO_LARGE' }]);
+  });
+
+  it('says nothing about a copy the person cancelled', async () => {
+    const f = fakes();
+    const sends = new Sends(f.storage, f.transfersOf, f.running);
+    const faults: DataFault[] = [];
+
+    const done = sends.send(file, 'p1', 'Printer 1', 'local', 'usb', {
+      onFailed: (fault) => {
+        faults.push(fault);
+      },
+    });
+    sends.cancel(sends.rows[0]!.id);
+
+    expect(await done).toBe('cancelled');
+    expect(faults).toEqual([]);
+  });
+
   it('a temporary copy refused for a name the printer holds is taken, matched by its own source', async () => {
     const f = fakes();
     const sends = new Sends(f.storage, f.transfersOf, f.running);

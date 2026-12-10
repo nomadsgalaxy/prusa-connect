@@ -454,8 +454,8 @@ export class Sends {
    * where the file landed, and counts as `uploading` until then.
    *
    * `onFailed` is called with the fault of a file sent straight that ended
-   * `'failed'`. One the printer refused before the server listed a transfer
-   * for it has no row, so the caller says why it was not sent.
+   * `'failed'`, and of a file whose copy this server did not take. Such a file
+   * may have no row, so the caller says why it was not sent.
    */
   async send(
     file: File,
@@ -516,15 +516,11 @@ export class Sends {
     const turn = this.#turn(job);
     const transfers = this.#transfers(deviceId);
     if (kept) {
-      return this.#upAndDeliver(
-        job,
-        file,
-        transfers,
-        resets,
-        turn,
+      return this.#upAndDeliver(job, file, transfers, resets, turn, {
         onRefused,
         onItsWay,
-      );
+        onFailed,
+      });
     }
 
     const handOn = turn instanceof Promise ? await turn : turn;
@@ -548,15 +544,11 @@ export class Sends {
     job = { ...job, step: 'uploading' };
     this.#put(job);
 
-    return this.#upAndDeliver(
-      job,
-      file,
-      transfers,
-      resets,
-      handOn,
+    return this.#upAndDeliver(job, file, transfers, resets, handOn, {
       onRefused,
       onItsWay,
-    );
+      onFailed,
+    });
   }
 
   // Uploads the file, waits for its turn at the printer when that has not
@@ -567,8 +559,15 @@ export class Sends {
     transfers: SendsTransfers,
     resets: number,
     turn: (() => void) | Promise<(() => void) | undefined>,
-    onRefused: ((ended: PrintEnd) => void) | undefined,
-    onItsWay: ((path: string) => void) | undefined,
+    {
+      onRefused,
+      onItsWay,
+      onFailed,
+    }: {
+      onRefused: ((ended: PrintEnd) => void) | undefined;
+      onItsWay: ((path: string) => void) | undefined;
+      onFailed: ((fault: DataFault) => void) | undefined;
+    },
   ): Promise<SendOutcome> {
     let handOn = turn instanceof Promise ? undefined : turn;
     let held = false;
@@ -605,10 +604,18 @@ export class Sends {
           if (resets !== this.#resets) return 'cancelled';
         }
       }
-      if (saved === 'cancelled' || saved === 'failed') {
+      if (saved === 'cancelled') {
         this.#end(job.id);
 
         return saved;
+      }
+      // No transfer is listed for a copy this server did not take, so the
+      // caller is told why.
+      if (saved !== undefined && 'fault' in saved) {
+        this.#end(job.id);
+        onFailed?.(saved.fault);
+
+        return 'failed';
       }
       if (saved === undefined) {
         // The Storage row for this key may now belong to a later upload of
@@ -618,8 +625,10 @@ export class Sends {
         // fault.
         const upload = this.#uploadOf(job);
         this.#end(job.id);
+        if (upload?.state !== 'failed') return 'cancelled';
+        if (upload.fault !== undefined) onFailed?.(upload.fault);
 
-        return upload?.state === 'failed' ? 'failed' : 'cancelled';
+        return 'failed';
       }
 
       job = { ...job, source: saved.path };
@@ -1017,11 +1026,12 @@ export class Sends {
   }
 
   // Sends one temporary copy up, with its progress kept on the job. It
-  // answers what the server saved, or how the upload ended when it did not.
+  // answers what the server saved, or how the upload ended when it did not:
+  // cancelled, or the server's fault.
   async #uploadTemporary(
     job: Job,
     file: File,
-  ): Promise<SavedObject | 'cancelled' | 'failed'> {
+  ): Promise<SavedObject | 'cancelled' | { readonly fault: DataFault }> {
     const flight = new AbortController();
     this.#aborts.set(job.id, flight);
     try {
@@ -1037,7 +1047,7 @@ export class Sends {
       );
       if ('saved' in answer) return answer.saved;
 
-      return flight.signal.aborted ? 'cancelled' : 'failed';
+      return flight.signal.aborted ? 'cancelled' : { fault: answer.fault };
     } finally {
       this.#aborts.delete(job.id);
     }

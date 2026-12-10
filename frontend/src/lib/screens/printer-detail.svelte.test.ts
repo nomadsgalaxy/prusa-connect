@@ -353,6 +353,35 @@ describe('a printer that takes a file straight', () => {
     expect(String(said.mock.calls[0]?.[0])).toContain('cube.gcode');
   });
 
+  // A printer that does not take a file straight gets a temporary copy, and
+  // a copy this server refused leaves no row either.
+  it('says why a dropped file whose copy was refused was not sent', async () => {
+    const routes = routesFor(['core.feature.file_upload']);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const said = vi.spyOn(toast, 'error').mockReturnValue('');
+    const send = vi
+      .spyOn(ctx.sends, 'send')
+      .mockImplementation(
+        (_file, _device, _printer, _storage, _directory, options) => {
+          options?.onFailed?.(refusedTransfer);
+
+          return Promise.resolve('failed');
+        },
+      );
+    await render(PrinterDetail, { props: { ctx } });
+
+    await drop('cube.gcode');
+    await page.getByRole('radio', { name: /Only copy to printer/u }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(said).toHaveBeenCalledOnce();
+    });
+    expect(send.mock.calls[0]?.[5]).toMatchObject({ stream: false });
+    expect(String(said.mock.calls[0]?.[0])).toContain('cube.gcode');
+  });
+
   it('says the file goes straight beside the choice to keep it here', async () => {
     const routes = routesFor(STRAIGHT);
     vi.stubGlobal('fetch', stubFetch(routes).fetch);
