@@ -262,6 +262,16 @@ The declared permission cannot be granted that way.
 - **parameters** `object`, `type`, `name`, `action`, `kind`
 - **what to do** Grant a declared permission on a device whose kind an installed adapter declared it for. An org, a group and a device group span device kinds, a retired name is never reused, and a condition may not qualify a read action.
 
+### `core.auth/DEFAULT_GROUP_IN_USE` {#core-auth-default-group-in-use}
+
+The default printer group cannot be deleted.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `object`
+- **what to do** Make another group the default first. New printers join the default group, and a delete moves the printers it leaves in no group there, so one has to stay.
+
 ### `core.auth/DEVICE_KIND_CONFLICT` {#core-auth-device-kind-conflict}
 
 That identifier already names a device of another kind.

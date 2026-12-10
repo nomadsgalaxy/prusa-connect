@@ -54,6 +54,7 @@ var expectedTables = []string{
 	"authz_declared_retired",
 	"authz_device",
 	"authz_device_group",
+	"authz_device_group_default",
 	"authz_epoch",
 	"schema_migration",
 	"authz_relation_shape",

@@ -107,6 +107,26 @@ export class PrinterGroups {
     });
   }
 
+  /**
+   * Makes a group the one new printers join. With `adopt`, every printer in
+   * no group joins it now as well.
+   */
+  async setDefault(id: string, adopt: boolean): Promise<void> {
+    await this.#write(async () => {
+      await this.#client.setDefaultDeviceGroup({
+        path: { group_id: id },
+        body: { adopt_ungrouped: adopt },
+      });
+    });
+  }
+
+  /** Stops a group being the default, so the org has none. */
+  async clearDefault(id: string): Promise<void> {
+    await this.#write(async () => {
+      await this.#client.clearDefaultDeviceGroup({ path: { group_id: id } });
+    });
+  }
+
   /** Puts one printer in the group, or takes it out. */
   async place(id: string, deviceId: string, inside: boolean): Promise<void> {
     await this.#write(() => placePrinter(this.#client, id, deviceId, inside));

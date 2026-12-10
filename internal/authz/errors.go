@@ -148,6 +148,16 @@ var (
 			paramNameID, paramNameKind,
 		))
 
+	defaultGroupInUse = fault.Register(
+		fault.DomainAuth(), "DEFAULT_GROUP_IN_USE", http.StatusConflict, fault.Document(
+			"The default printer group cannot be deleted",
+			"Make another group the default first. New printers join the default group, and a "+
+				"delete moves the printers it leaves in no group there, so one has to stay.",
+			fault.RetryNever,
+			fault.ShowDetail,
+			paramNameObject,
+		))
+
 	lastAdministrator = fault.Register(
 		fault.DomainAuth(), "LAST_ADMINISTRATOR", http.StatusConflict, fault.Document(
 			"The last administrator cannot give the admin role away",
@@ -224,6 +234,10 @@ func CodeInvalidDeviceName() fault.Code { return invalidDeviceName.Code() }
 // identifier names. The directory is one identifier space, so the two devices
 // would be one row and one set of grants.
 func CodeDeviceKindConflict() fault.Code { return deviceKindConflict.Code() }
+
+// CodeDefaultGroupInUse names a delete of the printer group new printers
+// join, which has to stay until another group takes its place.
+func CodeDefaultGroupInUse() fault.Code { return defaultGroupInUse.Code() }
 
 // CodeLastAdministrator names a role change that would leave this server with
 // nobody holding the admin role on its org. Nobody could then add a person or
