@@ -231,6 +231,48 @@ type MakeSubject func(t *testing.T) Subject
 
 MakeSubject builds a fresh subject for a single subtest.
 
+### `SequentialContent` {#connectorapi-connectorapitest-sequentialcontent}
+
+```go
+type SequentialContent struct {
+    // contains filtered or unexported fields
+}
+```
+
+SequentialContent is a connectorapi.Content that opens once, at offset 0, as a host may give it to a driver that declares connectorapi.VerbFileUploadSequential. A test sends it to such a driver and reads Opens: one open for a file the driver took, none for a file it refused.
+
+#### `NewSequentialContent` {#connectorapi-connectorapitest-newsequentialcontent}
+
+```go
+func NewSequentialContent(data []byte) *SequentialContent
+```
+
+NewSequentialContent returns a content holding data.
+
+#### `SequentialContent.Open` {#connectorapi-connectorapitest-sequentialcontent-open}
+
+```go
+func (c *SequentialContent) Open(_ context.Context, offset int64) (io.ReadCloser, error)
+```
+
+Open returns the data from its start the first time it is called at offset 0. Any other call returns connectorapi.ErrContentSequential.
+
+#### `SequentialContent.Opens` {#connectorapi-connectorapitest-sequentialcontent-opens}
+
+```go
+func (c *SequentialContent) Opens() int64
+```
+
+Opens is how many times the content was opened, refused opens included.
+
+#### `SequentialContent.Size` {#connectorapi-connectorapitest-sequentialcontent-size}
+
+```go
+func (c *SequentialContent) Size() int64
+```
+
+Size is the length of the data.
+
 ### `Subject` {#connectorapi-connectorapitest-subject}
 
 ```go

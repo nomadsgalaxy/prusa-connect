@@ -116,6 +116,40 @@ func TestAnUploadReadsFromItsOffset(t *testing.T) {
 	}
 }
 
+// A content that opens once crosses the wire as one forward read from offset
+// 0, so a module driver keeps the promise of VerbFileUploadSequential with no
+// wire of its own.
+func TestASequentialContentCrossesTheWireForward(t *testing.T) {
+	t.Parallel()
+
+	driver := &memDriver{}
+	session := connect(t, overTheWire(t, driver))
+
+	transfers, ok := session.(connectorapi.Transfers)
+	if !ok {
+		t.Fatal("the session lost its transfers part on the wire")
+	}
+
+	content := connectorapitest.NewSequentialContent([]byte("0123456789"))
+
+	err := transfers.Send(t.Context(), connectorapi.Upload{
+		Path:     "local/part.gcode",
+		Content:  content,
+		Progress: func(connectorapi.Progress) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := driver.last().received(); got != "0123456789" {
+		t.Fatalf("the driver read %q", got)
+	}
+
+	if content.Opens() != 1 {
+		t.Fatalf("the content was opened %d times", content.Opens())
+	}
+}
+
 // A content that fails part way reaches a module driver as an error, never as
 // a shorter file.
 func TestAContentThatFailsPartWayIsAnErrorOnTheWire(t *testing.T) {

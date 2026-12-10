@@ -157,8 +157,8 @@ page leaves before the last byte, so a file on its way may never land.
 | 4, 15 | `TestABodyOpensOnceFromItsStartAndNotAfterItsTransfer` in `internal/app` | owed |
 | 5 | `TestADriverThatReadsPartOfTheFileFailsTheTransfer` in `internal/app` | owed |
 | 6 | `TestTheHostMintsNoSequentialUpload` in `internal/printer/profile` | owed |
-| 7 | `TestASequentialContentCrossesTheWireForward` in `sdk/driverwire` | owed |
-| 7 | `TestAContentThatFailsPartWayIsAnErrorOnTheWire` in `sdk/driverwire` | owed |
+| 7 | `TestASequentialContentCrossesTheWireForward` in `sdk/driverwire` | exists |
+| 7 | `TestAContentThatFailsPartWayIsAnErrorOnTheWire` in `sdk/driverwire` | exists |
 | 8 | `TestNothingLandsInAStorageOnTheWay` in `internal/app` | owed |
 | 9 | `TestADeviceUploadWithNoLengthIsRefusedUnread` in `httpapi` | owed |
 | 9 | `TestADeviceUploadWithNoLengthHeaderIsRefused` in `httpapi` | owed |
