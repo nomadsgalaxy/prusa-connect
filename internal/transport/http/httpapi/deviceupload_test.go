@@ -145,6 +145,28 @@ func TestADeviceUploadWithReplaceAndKeepBothIsRefused(t *testing.T) {
 	require.Zero(t, body.read)
 }
 
+// A path a printer would store under another name is refused before the body
+// is read, naming the query parameter, and the body is not drained.
+func TestADeviceUploadToAPathAPrinterWouldShortenIsRefusedUnread(t *testing.T) {
+	t.Parallel()
+
+	for _, at := range []string{"usb/part.gcode/", "usb/part.gcode.", "usb/part.gcode%20", "usb/part.gcode%09", "usb/part.gcode%00.txt", "%20usb/part.gcode"} {
+		t.Run(at, func(t *testing.T) {
+			t.Parallel()
+
+			fleet := &fakeFleet{printer: Device{ID: "pknown"}}
+			body := &countingReader{Reader: strings.NewReader("G28\n")}
+			rec := deviceUpload(t, serverWithFleet(t, fleet).Handler(), "path="+at, body, 4)
+
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "query.path")
+			require.Zero(t, body.read)
+			require.Empty(t, fleet.bodies)
+			require.NotEqual(t, "close", rec.Header().Get("Connection"))
+		})
+	}
+}
+
 // failingFleet reads the whole body and then fails the transfer, as a printer
 // does that took every byte and refused the file.
 type failingFleet struct {

@@ -14,4 +14,5 @@
 
 - [sdk] A module driver whose file the host cannot open or read now gets an error from `driver.content` at once. Before, its read waited until the transfer's deadline.
 - A storage upload or an offline update bundle that the server refuses before it reads the body no longer keeps the connection open when the client stops sending. The server now closes such a connection after one minute with no byte.
+- `POST /api/v1/devices/{device_id}/files`, `PUT /api/v1/devices/{device_id}/files/content` and `POST /api/v1/devices/{device_id}/print` with a `storage` refuse a `path` that starts or ends in white space, ends in a slash or a dot, or holds a control character. Such a request gets `core.validation/REQUEST_INVALID`, since a printer could store the file under a different name from the one the transfer and the answer reported.
 - The printer page asks before it closes while a firmware file that it will flash is still on its way to the printer. Before, it closed without asking, and the file landed but was never flashed.

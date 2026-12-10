@@ -3760,7 +3760,7 @@
             "type": "boolean"
           },
           "path": {
-            "description": "The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed.",
+            "description": "The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed. Where a file lands, a path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
             "maxLength": 1024,
             "type": "string"
           },
@@ -4286,7 +4286,7 @@
             "type": "boolean"
           },
           "path": {
-            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode.",
+            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
             "maxLength": 1024,
             "type": "string"
           },
@@ -19971,13 +19971,13 @@
             }
           },
           {
-            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode.",
+            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
             "explode": false,
             "in": "query",
             "name": "path",
             "required": true,
             "schema": {
-              "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode.",
+              "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
               "examples": [
                 "usb/bracket.bgcode"
               ],

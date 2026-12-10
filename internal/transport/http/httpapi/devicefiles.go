@@ -145,7 +145,7 @@ type listFilesOutput struct {
 type DeviceUpload struct {
 	Storage string `json:"storage"           doc:"The storage resource holding the file, by the name it is declared under in the resources block."                                                                                                                                                                                                                    maxLength:"128"`
 	Source  string `json:"source"            doc:"The file's path inside that storage, relative to its root. A path a temporary upload answered (upload-storage-object with temporary=true) names a copy the server deletes once the file has landed or the transfer was stopped. After a failed send it is kept for one hour, so the same source can be sent again." maxLength:"1024"`
-	Path    string `json:"path"              doc:"Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode."                                                                                                                                                                                                                       maxLength:"1024"`
+	Path    string `json:"path"              doc:"Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused."                                                                                                        maxLength:"1024"`
 	Replace bool   `json:"replace,omitempty" doc:"Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first."`
 	// KeepBoth sits after Replace in DevicePrint too, so one converts to the
 	// other.
@@ -168,9 +168,9 @@ type DeviceFileBody struct {
 type uploadDeviceFileInput struct {
 	DeviceRef
 
-	Path     string `query:"path"      required:"true" doc:"Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode."                                                                  maxLength:"1024" example:"usb/bracket.bgcode"`
-	Replace  bool   `query:"replace"                   doc:"Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN."                                  example:"false"`
-	KeepBoth bool   `query:"keep_both"                 doc:"Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace."                  example:"true"`
+	Path     string `query:"path"      required:"true" doc:"Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused." maxLength:"1024" example:"usb/bracket.bgcode"`
+	Replace  bool   `query:"replace"                   doc:"Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN."                                                                                example:"false"`
+	KeepBoth bool   `query:"keep_both"                 doc:"Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace."                                                                example:"true"`
 }
 
 type sendFileInput struct {
@@ -427,6 +427,10 @@ func registerUploadDeviceFile(api huma.API, fleet DeviceFleet) {
 		// although net/http reads its length as 0.
 		if request.ContentLength < 0 || (request.ContentLength == 0 && request.Header.Get("Content-Length") == "") {
 			return nil, httpfault.LengthRequired()
+		}
+
+		if err := validLanding("query.path", in.Path); err != nil {
+			return nil, err
 		}
 
 		if err := validKeepBoth("query.keep_both", in.Replace, in.KeepBoth); err != nil {

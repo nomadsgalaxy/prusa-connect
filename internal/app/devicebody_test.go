@@ -16,6 +16,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/printfile"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 	"github.com/prusa3d/prusa-connect/sdk/transferapi"
@@ -89,6 +90,45 @@ func TestAFileThatIsNotAPrintIsRefusedBeforeThePrinterIsAsked(t *testing.T) {
 			require.Zero(t, rig.session.asked, "the printer was asked about the name")
 			require.Empty(t, rig.session.deletes(), "the printer's file was deleted")
 			require.Empty(t, rig.session.sends())
+			require.Empty(t, rig.plane.transfers.running("device:"+rig.id))
+		})
+	}
+}
+
+// A path a printer would store under another name is refused before the
+// printer is asked anything, on the straight route, on a send and on a print
+// from a storage. The straight route reads none of its body. The file is
+// G-code, so it is the name that is refused.
+func TestAPathAPrinterWouldShortenIsRefusedBeforeThePrinterIsAsked(t *testing.T) {
+	t.Parallel()
+
+	const program = "; a print\nG28\n"
+
+	for _, path := range []string{
+		"usb/part.gcode/", "usb/part.gcode.", "usb/part.bgcode ", "usb/part.gcode\t", "usb/part.gcode\u00a0",
+		"usb/part.gcode\x00.txt", " usb/part.gcode",
+	} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newStickRigWith(t, sequentialKeys)
+			body := bodyOf(program)
+
+			_, err := rig.plane.SendBody(t.Context(), rig.owner, rig.id, fileBody(path, len(program)), body)
+			require.True(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "got %v", err)
+			require.Zero(t, body.read)
+
+			_, err = rig.plane.Send(t.Context(), rig.owner, rig.id,
+				httpapi.DeviceUpload{Storage: "bench", Source: "part.gcode", Path: path, KeepBoth: true})
+			require.True(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "got %v", err)
+
+			_, err = rig.plane.Print(t.Context(), rig.owner, rig.id,
+				httpapi.DevicePrint{Storage: "bench", Source: "part.gcode", Path: path})
+			require.True(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "got %v", err)
+
+			require.Zero(t, rig.session.asked, "the printer was asked about the name")
+			require.Empty(t, rig.session.sends())
+			require.Empty(t, rig.session.given(), "the printer was given a command")
 			require.Empty(t, rig.plane.transfers.running("device:"+rig.id))
 		})
 	}

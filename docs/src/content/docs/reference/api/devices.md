@@ -2411,7 +2411,7 @@ Sends the request body to the printer as a file, and stores no copy on this serv
 | parameter | in | type | required | description |
 |---|---|---|---|---|
 | `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
-| `path` | query | `string` | yes | Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. |
+| `path` | query | `string` | yes | Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused. |
 | `replace` | query | `boolean` | no | Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN. |
 | `keep_both` | query | `boolean` | no | Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace. |
 
