@@ -113,6 +113,12 @@ func apiTags() []*huma.Tag {
 				"of the authorization graph, written as object, relation and subject.",
 		},
 		{
+			Name: "device-groups",
+			Description: "Printer groups: a named set of printers a role is granted on once. The " +
+				"grants on a group and a printer's place in one are written through the grants " +
+				"routes, so one rule decides who may write them.",
+		},
+		{
 			Name: "access",
 			Description: "What the caller may do, rather than which grants say so. It answers from " +
 				"the same rows the server enforces on, so a client can render an interface without " +

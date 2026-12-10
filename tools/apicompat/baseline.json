@@ -1273,6 +1273,17 @@
             "description": "The name the camera was added under, which is its device id.",
             "type": "string"
           },
+          "rotation": {
+            "description": "How far clockwise to turn the camera's picture when it is drawn, in degrees. The frames themselves are not turned. Absent is 0.",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "serving": {
             "description": "Whether the camera is ready right now. A camera that is not serving is listed and answers no frame.",
             "type": "boolean"
@@ -3059,7 +3070,8 @@
               "state",
               "model",
               "severity",
-              "tag"
+              "tag",
+              "group"
             ],
             "type": "string"
           },
@@ -3088,6 +3100,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "label": {
+            "description": "What a person reads for this value when it is not the value itself. A printer group is filtered by its id and read by its name.",
+            "type": "string"
+          },
           "value": {
             "description": "One value the caller may filter by, spelled as the first device carrying it spells it.",
             "type": "string"
@@ -3096,6 +3112,46 @@
         "required": [
           "value",
           "count"
+        ],
+        "type": "object"
+      },
+      "DeviceGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "administer": {
+            "description": "Whether the caller administers the group: writes its roles and puts printers in it. The admin of the group's org and a manager of the group do. Creating, renaming and deleting a group takes the org admin.",
+            "type": "boolean"
+          },
+          "devices": {
+            "description": "The printers in the group the caller may see, by device id. A printer the caller is blocked on is left out, administrator or not.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The group's identity. It is the id the grants are written on, as device_group:\u003cid\u003e, and it does not change when the group is renamed.",
+            "examples": [
+              "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "What a person called the group.",
+            "examples": [
+              "Showroom"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "devices",
+          "administer"
         ],
         "type": "object"
       },
@@ -4979,6 +5035,24 @@
         ],
         "type": "object"
       },
+      "GroupNameBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "What to call the group. Spaces at either end are dropped.",
+            "examples": [
+              "Showroom"
+            ],
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "HealthOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6038,6 +6112,25 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/APICredential"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ListDeviceGroupsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The groups, in name order.",
+            "items": {
+              "$ref": "#/components/schemas/DeviceGroup"
             },
             "type": [
               "array",
@@ -7199,7 +7292,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where that release's bytes are, which an install passes back as from.",
+            "description": "Where that release's bytes are. An install takes the address from this row by module and version, and from, when a request sends it, must equal this value.",
             "type": "string"
           },
           "staged_routes": {
@@ -7597,7 +7690,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where that release's bytes are, which an install passes back as from.",
+            "description": "Where that release's bytes are. An install takes the address from this row by module and version, and from, when a request sends it, must equal this value.",
             "type": "string"
           },
           "staged_routes": {
@@ -7706,6 +7799,10 @@
       "ModuleRelease": {
         "additionalProperties": false,
         "properties": {
+          "allow_downgrade": {
+            "description": "Whether to replace an installed module with an older release. Without it an install of a release older than the installed one is refused with MODULE_DOWNGRADE_REFUSED.",
+            "type": "boolean"
+          },
           "approve": {
             "description": "Whether to write the permissions and the events the manifest asks for and switch the instance on. Without it the module is installed, switched off, and the answer says what it asked for.",
             "type": "boolean"
@@ -7733,7 +7830,7 @@
             "description": "With approve, the requests the page showed the operator before they approved, usually copied from the index row. An install whose manifest asks for anything beyond them is refused with MODULE_REQUESTS_CHANGED and nothing is written. Omitted, only a marketplace install is held, to what the marketplace lists for the release."
           },
           "from": {
-            "description": "Where the bytes are: an https URL of the release archive, which takes sha256, or a directory or .tar.gz on this server's own filesystem. Omitted, the release is the one the configured marketplace offers for this module and version, fetched from where it says and checked against its digest. Fetching a release from a repository by tag is not in this build.",
+            "description": "The address of the release as the catalogue lists it, which is the source of the module's row in the index. Optional: this server takes the address from its own catalogue, the local index and core.modules_local first and then the marketplace, by module and version. A request that names another address is refused with MODULE_SOURCE_NOT_LISTED.",
             "maxLength": 2048,
             "minLength": 1,
             "type": "string"
@@ -7774,13 +7871,13 @@
             "type": "object"
           },
           "sha256": {
-            "description": "The SHA-256 of the .tar.gz, as 64 hex digits. Required when from is a URL: a fetched release whose bytes hash to anything else is refused before it is unpacked. Ignored for a path on this server, whose checksums.txt is verified instead.",
+            "description": "The SHA-256 of the .tar.gz as the catalogue lists it, as 64 hex digits. Optional: this server takes the digest from its own catalogue. A digest that differs from the row's is refused with MODULE_SOURCE_NOT_LISTED. A row that lists none leaves nothing to compare, so the digest in the request is not used.",
             "maxLength": 64,
             "pattern": "^[0-9a-fA-F]{64}$",
             "type": "string"
           },
           "version": {
-            "description": "The release to accept, in the range grammar a module author already writes: 1.2.3 names one release, ^1.2.0 names a set, * takes whatever the manifest says. The manifest is held to it.",
+            "description": "The release to accept, in the range grammar a module author already writes: 1.2.3 names one release, ^1.2.0 names a set, * takes whatever the manifest says. The manifest is held to it. A row of the local index that states a version matches it exactly, so a range applies only to an index.json row that states none. A core.modules_local release always has the version its manifest states.",
             "maxLength": 128,
             "minLength": 1,
             "type": "string"
@@ -8126,6 +8223,10 @@
             "description": "The entry to move, relative to the storage root.",
             "maxLength": 1024,
             "type": "string"
+          },
+          "replace": {
+            "description": "Replace the file already at to. Without it, a target that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a target that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not.",
+            "type": "boolean"
           },
           "to": {
             "description": "Where it should be, relative to the same storage root.",
@@ -17655,6 +17756,321 @@
         ]
       }
     },
+    "/api/v1/device-groups": {
+      "get": {
+        "description": "Every printer group the caller administers, an empty one included, and every other group the caller may see a printer in. Each lists only the printers the caller may see. The list is in name order, ignoring case.\n\nA printer goes into a group as one grant on the printer: write-grant on device/\u003cdevice_id\u003e with relation group and subject device_group:\u003cid\u003e. Withdrawing that grant takes it out. Doing either takes administering both the printer and the group, and a printer joins only a group of an org it is already in.",
+        "operationId": "list-device-groups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "administer": true,
+                      "devices": [
+                        "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+                      ],
+                      "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                      "name": "Showroom"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListDeviceGroupsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The printer groups the caller may see",
+        "tags": [
+          "device-groups"
+        ]
+      },
+      "post": {
+        "description": "Makes an empty printer group in this server's org and answers it. It takes the admin role on the org. A role written on the group afterwards, through write-grant on device_group/\u003cid\u003e, reaches every printer in it, including one put in later. A block on one printer still keeps a person off it.\n\nA printer goes into a group as one grant on the printer: write-grant on device/\u003cdevice_id\u003e with relation group and subject device_group:\u003cid\u003e. Withdrawing that grant takes it out. Doing either takes administering both the printer and the group, and a printer joins only a group of an org it is already in.",
+        "operationId": "create-device-group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "name": "Showroom"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/GroupNameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "administer": true,
+                  "devices": [],
+                  "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                  "name": "Showroom"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceGroup"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Create a printer group",
+        "tags": [
+          "device-groups"
+        ]
+      }
+    },
+    "/api/v1/device-groups/{group_id}": {
+      "delete": {
+        "description": "Removes the group with every grant written on it and every printer's place in it, in one change. The printers stay, and so does every grant written on a printer itself. Anybody who reached a printer only through the group loses it. It takes the admin role on the group's org, and it is refused if it would take access from somebody the caller does not outrank on a printer the group reached.",
+        "operationId": "delete-device-group",
+        "parameters": [
+          {
+            "description": "The group's id, as the listing reports it.",
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "description": "The group's id, as the listing reports it.",
+              "examples": [
+                "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete a printer group",
+        "tags": [
+          "device-groups"
+        ],
+        "x-sample-excuse": "204, for the same reason the resource delete is"
+      },
+      "put": {
+        "description": "Changes the name the group is shown by. The id, and every grant written on it, stay as they are. It takes the admin role on the group's org. A group that does not exist is refused in the words a group the caller may not change is.",
+        "operationId": "rename-device-group",
+        "parameters": [
+          {
+            "description": "The group's id, as the listing reports it.",
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "description": "The group's id, as the listing reports it.",
+              "examples": [
+                "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupNameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Rename a printer group",
+        "tags": [
+          "device-groups"
+        ],
+        "x-sample-excuse": "204. The name is what the caller sent, and the group listing is where a page reads it back"
+      }
+    },
     "/api/v1/devices": {
       "get": {
         "description": "Every printer that has dialled in and that the caller holds observe on. A printer appears here when it is admitted, not when it is configured: nothing in the configuration file names one. A printer whose session has ended stays on the list, carrying the last state it reported and a `departed` member saying why it went, so a machine that was here reads differently from an id that never answered. The answer is one page: it carries the total over every page and the limit and offset that were applied, so a fleet larger than one page is walked with the offset parameter rather than truncated.\n\nEvery printer carries an `issues` array saying what this server has found wrong with it, worst first, and the page carries the rollup of those issues over every printer the caller may see. So one request is enough to load a fleet page and say which machines need somebody. `with_issues=true` narrows the page to those machines. The reasons are a closed set published at `/api/v1/vocabularies/device-issues`, which carries the sentence and what to do about each one.",
@@ -17749,12 +18165,12 @@
             }
           },
           {
-            "description": "Return only the devices reporting one of these machine states, comma separated. The values are the machine's own words, from the vocabulary the device kind declares, and the match ignores case. A device reporting none of them is left out.",
+            "description": "Return only the devices reporting one of these machine states, comma separated. The values are the machine's own words, from the vocabulary the device kind declares, plus OFFLINE, which matches every device that is not connected, and the match ignores case. A device that is not connected does not match the last state it reported. A device reporting none of them is left out.",
             "explode": false,
             "in": "query",
             "name": "state",
             "schema": {
-              "description": "Return only the devices reporting one of these machine states, comma separated. The values are the machine's own words, from the vocabulary the device kind declares, and the match ignores case. A device reporting none of them is left out.",
+              "description": "Return only the devices reporting one of these machine states, comma separated. The values are the machine's own words, from the vocabulary the device kind declares, plus OFFLINE, which matches every device that is not connected, and the match ignores case. A device that is not connected does not match the last state it reported. A device reporting none of them is left out.",
               "examples": [
                 [
                   "PRINTING",
@@ -17806,6 +18222,28 @@
               ],
               "maxLength": 96,
               "type": "string"
+            }
+          },
+          {
+            "description": "Return only the printers in one of these printer groups, by the ids list-device-groups reports, comma separated. It narrows items and total and never the issues rollup, and it can only narrow: a printer in the group the caller may not see stays out, and a group the caller sees no printer in matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "description": "Return only the printers in one of these printer groups, by the ids list-device-groups reports, comma separated. It narrows items and total and never the issues rollup, and it can only narrow: a printer in the group the caller may not see stays out, and a group the caller sees no printer in matches nothing.",
+              "examples": [
+                [
+                  "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+                ]
+              ],
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "type": [
+                "array",
+                "null"
+              ]
             }
           },
           {
@@ -19698,7 +20136,7 @@
         "x-sample-query": "path=usb/models"
       },
       "post": {
-        "description": "Sends a file held by one of this deployment's storage resources to the printer, which fetches it over its own connection. It returns when the printer reports the file arrived, so it takes as long as the transfer does. A client that stops waiting does not stop the transfer: it runs until the file arrives, the stop route ends it, or core.api.stream_timeout passes. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and the request sent again with `replace` true deletes it and sends this one. A path carrying a .. segment is refused here and never reaches the printer, on the source as well as on the destination. It takes operate on the printer, because it writes to the machine, and read_storage on the storage kind, because the source is a storage's contents.",
+        "description": "Sends a file held by one of this deployment's storage resources to the printer, which fetches it over its own connection. It returns when the printer reports the file arrived, so it takes as long as the transfer does. A client that stops waiting does not stop the transfer: it runs until the file arrives, the stop route ends it, or core.api.stream_timeout passes. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and the request sent again with `replace` true deletes it and sends this one. A path carrying a .. segment is refused here and never reaches the printer, on the source as well as on the destination. A `path` named .gcode, .bgcode, .gco or .g whose source has no such name and does not start like G-code is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything. It takes operate on the printer, because it writes to the machine, and read_storage on the storage kind, because the source is a storage's contents.",
         "operationId": "send-device-file",
         "parameters": [
           {
@@ -21481,7 +21919,7 @@
     },
     "/api/v1/devices/{device_id}/print": {
       "post": {
-        "description": "Starts a print in one call. Name `path` alone to print a file the machine already holds. Name `storage` and `source` as well to print a file one of this deployment's storages holds: the file is relayed to the machine first and `path` is where it lands, so a page that has just uploaded a file prints it without calling send-device-file and send-device-command itself.\n\nA printer refuses a file sent to a name it already holds. When this server sent that same version of the stored file there since it started, and the printer's copy has not changed since, that copy is printed and nothing is sent. Any other file there is refused with core.printer/FILE_NAME_TAKEN, and the request sent again with `replace` true deletes it and sends this one.\n\nIt returns when the printer has answered the start command, so with a storage it takes as long as the transfer does. A client that stops waiting stops neither the transfer nor the start command that follows it. A printer that refuses the command answers 200 with `command.ok` false, the way send-device-command does, and the transfer that already happened is reported beside it. A path carrying a .. segment is refused here and never reaches the printer.\n\nIt takes operate on the printer, and read_storage on the storage kind when a storage is named.",
+        "description": "Starts a print in one call. Name `path` alone to print a file the machine already holds. Name `storage` and `source` as well to print a file one of this deployment's storages holds: the file is relayed to the machine first and `path` is where it lands, so a page that has just uploaded a file prints it without calling send-device-file and send-device-command itself.\n\nA printer refuses a file sent to a name it already holds. When this server sent that same version of the stored file there since it started, and the printer's copy has not changed since, that copy is printed and nothing is sent. Any other file there is refused with core.printer/FILE_NAME_TAKEN, and the request sent again with `replace` true deletes it and sends this one.\n\nIt returns when the printer has answered the start command, so with a storage it takes as long as the transfer does. A client that stops waiting stops neither the transfer nor the start command that follows it. A printer that refuses the command answers 200 with `command.ok` false, the way send-device-command does, and the transfer that already happened is reported beside it. A path carrying a .. segment is refused here and never reaches the printer. A stored `source` with no print extension that does not start like G-code, relayed to a `path` named .gcode, .bgcode, .gco or .g, is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything.\n\nIt takes operate on the printer, and read_storage on the storage kind when a storage is named.",
         "operationId": "print-device-file",
         "parameters": [
           {
@@ -23503,7 +23941,7 @@
         ]
       },
       "put": {
-        "description": "Writes the row that reaches a dangerous verb. Two rules decide it, and they are the rules a tuple grant is under: the caller administers the device, and the caller already reaches that verb there. There is no level to fall back on, because no level confers a dangerous verb, so what makes a first grant possible is ownership: the owner of a machine reaches every dangerous verb of its kind, computed and not stored, and is therefore who hands them out. A verb the device's kind does not declare is refused, and so is a verb nothing marked dangerous: that one is already conferred by its class, and a second path to one permission is a second revocation story for it.",
+        "description": "Writes the row that reaches a dangerous verb. Two rules decide it, and they are the rules a tuple grant is under: the caller administers the device, and the caller already reaches that verb there. There is no level to fall back on, because no level confers a dangerous verb, so what makes a first grant possible is ownership: the owner of a machine reaches every dangerous verb of its kind, computed and not stored, and is therefore who hands them out. A verb the device's kind does not declare is refused, and so is a verb nothing marked dangerous: that one is already conferred by its class, and a second path to one permission is a second revocation story for it. A module instance (a sink or history subject) is never given a dangerous verb: the write is refused with 422 MODULE_GRANT_TOO_WIDE.",
         "operationId": "write-device-verb-grant",
         "parameters": [
           {
@@ -24079,6 +24517,7 @@
               "description": "The type of the object the grants are written on.",
               "enum": [
                 "org",
+                "device_group",
                 "device",
                 "resource_kind"
               ],
@@ -24193,7 +24632,7 @@
         "x-sample-excuse": "204, for the same reason the resource delete is"
       },
       "get": {
-        "description": "Every tuple written on this object, whoever holds it. Reading them takes the same grant that writing one takes: on a printer that is administer, on a resource kind it is configure_resource, and on an org it is the admin role written on that org. A caller who holds none of those is told the object is not there for them, in the same words they would be told about an object that does not exist.",
+        "description": "Every tuple written on this object, whoever holds it. Reading them takes the same grant that writing one takes: on a printer that is administer, on a resource kind it is configure_resource, on an org it is the admin role written on that org, and on a printer group it is the admin role on the group's org or manager on the group. A caller who holds none of those is told the object is not there for them, in the same words they would be told about an object that does not exist.",
         "operationId": "list-grants",
         "parameters": [
           {
@@ -24205,6 +24644,7 @@
               "description": "The type of the object the grants are written on.",
               "enum": [
                 "org",
+                "device_group",
                 "device",
                 "resource_kind"
               ],
@@ -24311,7 +24751,7 @@
         ]
       },
       "post": {
-        "description": "Adds one tuple to the authorization graph. It answers 201 when the graph did not already hold it, which is also when the permissions epoch moved and every live event subscription re-scoped, and 200 when it did. Two rules decide it: the caller administers the object, and the grant confers nothing the caller does not already hold there. The second is what stops a caller granting themselves more than they have. On an org both rules read wider. Administering an org is holding the admin role on it, and an org tuple lands on every printer and every resource kind the org holds, so it is refused unless it confers nothing the caller lacks on each of them. One org tuple is how a fleet-wide grant is written, and org:\u003corg\u003e#viewer@sink:\u003cname\u003e is the whole of what feeds an event sink a fleet, including a printer admitted afterwards. The admin role itself cannot be conferred here: an org's first administrator is written at bootstrap.",
+        "description": "Adds one tuple to the authorization graph. It answers 201 when the graph did not already hold it, which is also when the permissions epoch moved and every live event subscription re-scoped, and 200 when it did. Two rules decide it: the caller administers the object, and the grant confers nothing the caller does not already hold there. The second is what stops a caller granting themselves more than they have. A third applies to a module instance (a sink or history subject): manager or owner on a device and manager on a resource kind are refused with 422 MODULE_GRANT_TOO_WIDE. On an org the first two rules read wider. Administering an org is holding the admin role on it, and an org tuple lands on every printer and every resource kind the org holds, so it is refused unless it confers nothing the caller lacks on each of them. One org tuple is how a fleet-wide grant is written, and org:\u003corg\u003e#viewer@sink:\u003cname\u003e is the whole of what feeds an event sink a fleet, including a printer admitted afterwards. The admin role itself cannot be conferred here: an org's first administrator is written at bootstrap.",
         "operationId": "write-grant",
         "parameters": [
           {
@@ -24323,6 +24763,7 @@
               "description": "The type of the object the grants are written on.",
               "enum": [
                 "org",
+                "device_group",
                 "device",
                 "resource_kind"
               ],
@@ -25882,15 +26323,14 @@
     },
     "/api/v1/modules": {
       "post": {
-        "description": "Stages a release, reads its manifest, holds the version to the range that was asked for, checks this core is one the module runs on, verifies the digests and writes the declaration into the machine-owned overlay. It is the `module add` command over HTTP, through the same functions and with the same refusals, so a page can install without shell access.\n\nNothing is written until every check has passed, so a refusal leaves the deployment exactly as it was. Without `approve` the module is installed and switched off, and the answer lists the permissions and the events the manifest asks for: read them, then install again with `approve` or switch the instance on with put-resource. A module the operator declared in their own configuration file is refused, because this server never writes that file.\n\nThe install takes effect at once. This server reads the declaration it has just written and converges on it: a module that was switched on starts here, its routes and its bundle are served, and list-resources carries the new instance with its `ui` object, so a page that reads the listing again draws the module's sidebar entry without anybody restarting anything. The answer waits a few seconds for the module to start. `state` says what it reached: `ready` when it is serving, `failed` with the cause in `reason` when it did not start, and `starting` when the start was still going when the wait ended. A module whose settings are missing or refused is `failed`, and the install itself still succeeded: write the settings with put-resource, which starts the module again. `running` is true only when the module is serving, and `restart` is true only when this server still has to be restarted to pick the declaration up.\n\nWith no `from`, the release is the one the configured marketplace offers for `module` at exactly `version`, and its digest is the marketplace's. Every fetched release is hashed while it is written and refused with MODULE_DIGEST_MISMATCH when it differs from the stated digest, before anything is unpacked. A `from` URL takes `sha256`. A download is https, and so is every redirect it follows. It never connects to this machine or the local network, except to the port of a marketplace configured on loopback for local development. A download that fails answers MODULE_DOWNLOAD_FAILED, with the same detail whatever the address answered.\n\nWith `approve`, the manifest is held to what the operator was shown: what the marketplace lists for the release, and `expect` when the request carries it. A manifest asking for anything beyond either is refused with MODULE_REQUESTS_CHANGED. A release whose name another module already holds is refused with MODULE_NAME_TAKEN.\n\nWhile the operator's core.modules_enabled is false, every install and every update is refused with MODULES_DISABLED, and in safe mode SAFE_MODE, before anything is read or downloaded.\n\nWith `approve`, the install writes the module's grants into the authorization graph, the same grants `module add -approve` writes. A module that asks for observe gets the viewer role on the organization, so it reads every printer. The grants are written as the caller, so the caller needs the admin role on the organization, and an install the graph would refuse writes nothing. The same role is needed whenever `approve` records what the module may do as itself, even a permission no grant answers, `check_absent_people` and `list_people`. `approved` lists what was written and `withheld` what was not.\n\nA reinstall takes back each grant the old declaration justified and the new manifest no longer asks for, and it is refused before anything is written when the caller could not take one back. The graph does not record who wrote a grant, so a grant an administrator wrote by hand that is the same as one of those is taken back too. Installs and removals of modules run one at a time.\n\nInstalling over an installed module is the update: the running process is stopped before its files are replaced. With `approve`, an update keeps what the operator decided: a permission or an event they took away stays away, a records room they set is kept unless `records_mib` names another, and `added` lists what the release asks for that the one before did not.\n\nAn update is kept only when the new release starts. The release it replaces is kept aside until then, and the answer waits up to a minute, because a module may migrate a database of its own before it reports ready. A new release that fails to start, such as one whose migration failed or one older than its database allows, is taken back: the old files, declaration and grants return, the old release runs again, and the answer is MODULE_UPDATE_ROLLED_BACK with the cause in reason. A migration that fails is undone whole, so the database is as it was. `schema_version` and `migrations` say what a start that succeeded did to the module's own database.\n\nIt takes the admin role on this server's organization, because a module is code this server runs as itself, and configure_resource on the resource kind the manifest declares.",
+        "description": "Stages a release, reads its manifest, holds the version to the range that was asked for, checks this core is one the module runs on, verifies the digests and writes the declaration into the machine-owned overlay. It is the `module add` command over HTTP, through the same functions and with the same refusals, so a page can install without shell access.\n\nNothing is written until every check has passed, so a refusal leaves the deployment exactly as it was. Without `approve` the module is installed and switched off, and the answer lists the permissions and the events the manifest asks for: read them, then install again with `approve` or switch the instance on with put-resource. A module the operator declared in their own configuration file is refused, because this server never writes that file.\n\nThe install takes effect at once. This server reads the declaration it has just written and converges on it: a module that was switched on starts here, its routes and its bundle are served, and list-resources carries the new instance with its `ui` object, so a page that reads the listing again draws the module's sidebar entry without anybody restarting anything. The answer waits a few seconds for the module to start. `state` says what it reached: `ready` when it is serving, `failed` with the cause in `reason` when it did not start, and `starting` when the start was still going when the wait ended. A module whose settings are missing or refused is `failed`, and the install itself still succeeded: write the settings with put-resource, which starts the module again. `running` is true only when the module is serving, and `restart` is true only when this server still has to be restarted to pick the declaration up.\n\nThe release is the one this server's own catalogue names for `module` and `version`: the local index file and core.modules_local first, then the configured marketplace, which is asked for exactly `version`. The address and the digest come from that row. `from` and `sha256` are optional claims, and a request whose values differ from the row's is refused with MODULE_SOURCE_NOT_LISTED before anything is read or downloaded. A row this server cannot install from is refused with MODULE_NOT_OFFERED, and an index file that cannot be read fails the install as it fails the listing. A local archive is refused with MODULE_DIGEST_MISMATCH when the row lists a digest and the archive has another. Every fetched release is hashed while it is written and refused with MODULE_DIGEST_MISMATCH when it differs from the row's digest, before anything is unpacked. A download is https, and so is every redirect it follows. It never connects to this machine or the local network, except to the port of a marketplace configured on loopback for local development. A download that fails answers MODULE_DOWNLOAD_FAILED, with the same detail whatever the address answered.\n\nWith `approve`, the manifest is held to what the operator was shown: what the marketplace lists for the release, and `expect` when the request carries it. A manifest asking for anything beyond either is refused with MODULE_REQUESTS_CHANGED. A release whose name another module already holds is refused with MODULE_NAME_TAKEN.\n\nWhile the operator's core.modules_enabled is false, every install and every update is refused with MODULES_DISABLED, and in safe mode SAFE_MODE, before anything is read or downloaded.\n\nWith `approve`, the install writes the module's grants into the authorization graph, the same grants `module add -approve` writes. A module that asks for observe gets the viewer role on the organization, so it reads every printer. The grants are written as the caller, so the caller needs the admin role on the organization, and an install the graph would refuse writes nothing. The same role is needed whenever `approve` records what the module may do as itself, even a permission no grant answers, `check_absent_people` and `list_people`. `approved` lists what was written and `withheld` what was not.\n\nA reinstall takes back each grant the old declaration justified and the new manifest no longer asks for, and it is refused before anything is written when the caller could not take one back. The graph does not record who wrote a grant, so a grant an administrator wrote by hand that is the same as one of those is taken back too. Installs and removals of modules run one at a time.\n\nInstalling over an installed module is the update: the running process is stopped before its files are replaced. A release older than the installed one is refused with MODULE_DOWNGRADE_REFUSED unless the request carries `allow_downgrade`; the same release again is not a downgrade. With `approve`, an update keeps what the operator decided: a permission or an event they took away stays away, a records room they set is kept unless `records_mib` names another, and `added` lists what the release asks for that the one before did not.\n\nAn update is kept only when the new release starts. The release it replaces is kept aside until then, and the answer waits up to a minute, because a module may migrate a database of its own before it reports ready. A new release that fails to start, such as one whose migration failed or one older than its database allows, is taken back: the old files, declaration and grants return, the old release runs again, and the answer is MODULE_UPDATE_ROLLED_BACK with the cause in reason. A migration that fails is undone whole, so the database is as it was. `schema_version` and `migrations` say what a start that succeeded did to the module's own database.\n\nIt takes the admin role on this server's organization, because a module is code this server runs as itself, and configure_resource on the resource kind the manifest declares.",
         "operationId": "install-module",
         "requestBody": {
           "content": {
             "application/json": {
               "example": {
-                "from": "https://github.com/acme/spools/releases/download/v1.4.0/spools-1.4.0.tar.gz",
                 "module": "github.com/acme/spools",
-                "version": "^1.4.0"
+                "version": "1.4.0"
               },
               "schema": {
                 "$ref": "#/components/schemas/ModuleRelease"
@@ -26265,7 +26705,7 @@
     },
     "/api/v1/modules/index": {
       "get": {
-        "description": "One row per module an operator can install: what it is called, what it does, the release on offer, where that release's bytes are, and whether this deployment already has it. `source` is what install-module takes as `from`, so a card installs what it shows. When `requests_known` is true, `permissions`, `events`, `check_absent_people`, `list_people` and `records_mib` are every request of the release, and a page sends them back as `expect`; when it is false, a page installs without `approve` first and reads the answer's `requests`.\n\nThe rows come from the index file in the modules directory and then from the marketplace core.marketplace.url names, for this build's version and platform. The marketplace is read in the background of a request and kept for a few minutes, so a page that opens this list does not wait on it each time; a marketplace that does not answer leaves its last copy, or no rows, and the local rows are still served. `marketplace` says which. A deployment pointing at neither answers an empty list, which is the honest answer for a server with nothing to offer rather than an error a page has to handle. It takes configure_resource on a resource kind, because reading what can be installed is part of administering what is installed. While the operator's core.modules_enabled is false it answers MODULES_DISABLED and reads nothing. In safe mode it answers SAFE_MODE.",
+        "description": "One row per module an operator can install: what it is called, what it does, the release on offer, where that release's bytes are, and whether this deployment already has it. install-module takes the release's address from this row by module and version, and a `from` in the request must equal `source`. When `requests_known` is true, `permissions`, `events`, `check_absent_people`, `list_people` and `records_mib` are every request of the release, and a page sends them back as `expect`; when it is false, a page installs without `approve` first and reads the answer's `requests`.\n\nThe rows come from the index file in the modules directory and then from the marketplace core.marketplace.url names, for this build's version and platform. The marketplace is read in the background of a request and kept for a few minutes, so a page that opens this list does not wait on it each time; a marketplace that does not answer leaves its last copy, or no rows, and the local rows are still served. `marketplace` says which. A deployment pointing at neither answers an empty list, which is the honest answer for a server with nothing to offer rather than an error a page has to handle. It takes configure_resource on a resource kind, because reading what can be installed is part of administering what is installed. While the operator's core.modules_enabled is false it answers MODULES_DISABLED and reads nothing. In safe mode it answers SAFE_MODE.",
         "operationId": "list-module-index",
         "responses": {
           "200": {
@@ -32288,7 +32728,7 @@
         "x-sample-excuse": "the file's own bytes. A worked example of a file is the file, and it does not belong in a contract document"
       },
       "post": {
-        "description": "Writes the request body into the storage at the given path, creating parent directories and replacing any file already there. The storage's type decides what extensions it accepts. The file is streamed: nothing here holds it. The answer carries the SHA-256 the storage took of the bytes it wrote, so a client that hashed what it sent can check the two agree. The same upload is published under PUT and under POST. It takes write_storage.",
+        "description": "Writes the request body into the storage at the given path, creating parent directories. A path that already holds a file is refused with 409 core.storage/FILE_NAME_TAKEN unless replace is true, and a path that holds a folder with 409 core.storage/FOLDER_NAME_TAKEN always. A file named .gcode, .bgcode, .gco or .g whose first 4 KiB are neither binary G-code nor G-code text is refused with 400 core.storage/NOT_A_PRINT_FILE, temporary or not. After a taken name or a file that is not a print, the rest of the body is read for at most 10 seconds and the connection is closed after the answer. The storage's type decides what extensions it accepts. The file is streamed: nothing here holds it. The answer carries the SHA-256 the storage took of the bytes it wrote, so a client that hashed what it sent can check the two agree. The same upload is published under PUT and under POST. It takes write_storage.",
         "operationId": "post-storage-object",
         "parameters": [
           {
@@ -32327,6 +32767,19 @@
             "name": "temporary",
             "schema": {
               "description": "Write the file as a temporary copy: a file on its way to a printer that is not kept. The server puts it in a folder of its own and answers where, and only the last part of path, the file's name, is used. A file uploaded without it is never deleted by the server.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Replace the file already at path. Without it, a path that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a path that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not. It applies to a kept file only: a temporary copy always lands in a folder of its own, so the server ignores it with temporary=true.",
+            "explode": false,
+            "in": "query",
+            "name": "replace",
+            "schema": {
+              "description": "Replace the file already at path. Without it, a path that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a path that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not. It applies to a kept file only: a temporary copy always lands in a folder of its own, so the server ignores it with temporary=true.",
               "examples": [
                 true
               ],
@@ -32453,7 +32906,7 @@
         "x-sample-query": "path=models/warmup.gcode"
       },
       "put": {
-        "description": "Writes the request body into the storage at the given path, creating parent directories and replacing any file already there. The storage's type decides what extensions it accepts. The file is streamed: nothing here holds it. The answer carries the SHA-256 the storage took of the bytes it wrote, so a client that hashed what it sent can check the two agree. The same upload is published under PUT and under POST. It takes write_storage.",
+        "description": "Writes the request body into the storage at the given path, creating parent directories. A path that already holds a file is refused with 409 core.storage/FILE_NAME_TAKEN unless replace is true, and a path that holds a folder with 409 core.storage/FOLDER_NAME_TAKEN always. A file named .gcode, .bgcode, .gco or .g whose first 4 KiB are neither binary G-code nor G-code text is refused with 400 core.storage/NOT_A_PRINT_FILE, temporary or not. After a taken name or a file that is not a print, the rest of the body is read for at most 10 seconds and the connection is closed after the answer. The storage's type decides what extensions it accepts. The file is streamed: nothing here holds it. The answer carries the SHA-256 the storage took of the bytes it wrote, so a client that hashed what it sent can check the two agree. The same upload is published under PUT and under POST. It takes write_storage.",
         "operationId": "upload-storage-object",
         "parameters": [
           {
@@ -32492,6 +32945,19 @@
             "name": "temporary",
             "schema": {
               "description": "Write the file as a temporary copy: a file on its way to a printer that is not kept. The server puts it in a folder of its own and answers where, and only the last part of path, the file's name, is used. A file uploaded without it is never deleted by the server.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Replace the file already at path. Without it, a path that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a path that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not. It applies to a kept file only: a temporary copy always lands in a folder of its own, so the server ignores it with temporary=true.",
+            "explode": false,
+            "in": "query",
+            "name": "replace",
+            "schema": {
+              "description": "Replace the file already at path. Without it, a path that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN. A folder is never replaced: a path that holds one is refused with 409 core.storage/FOLDER_NAME_TAKEN, replace or not. It applies to a kept file only: a temporary copy always lands in a folder of its own, so the server ignores it with temporary=true.",
               "examples": [
                 true
               ],
@@ -33153,7 +33619,7 @@
     },
     "/api/v1/storages/{storage}/moves": {
       "post": {
-        "description": "Moves an entry to another path inside the same storage. It does not cross storages: two storages share no namespace and no atomic step between them, so moving between them is a download and an upload. It takes write_storage.",
+        "description": "Moves an entry to another path inside the same storage. It does not cross storages: two storages share no namespace and no atomic step between them, so moving between them is a download and an upload. A target that holds a file is refused with 409 core.storage/FILE_NAME_TAKEN unless replace is true, and a target that holds a folder with 409 core.storage/FOLDER_NAME_TAKEN always, as is a folder moved onto a file. A move that gives a file the extension .gcode, .bgcode, .gco or .g reads the file's first 4 KiB, and a file that is neither binary G-code nor G-code text is refused with 400 core.storage/NOT_A_PRINT_FILE. It takes write_storage.",
         "operationId": "move-storage-entry",
         "parameters": [
           {
@@ -34830,6 +35296,10 @@
     {
       "description": "Who may do what, to which printer or resource kind. One grant is one edge of the authorization graph, written as object, relation and subject.",
       "name": "grants"
+    },
+    {
+      "description": "Printer groups: a named set of printers a role is granted on once. The grants on a group and a printer's place in one are written through the grants routes, so one rule decides who may write them.",
+      "name": "device-groups"
     },
     {
       "description": "What the caller may do, rather than which grants say so. It answers from the same rows the server enforces on, so a client can render an interface without attempting an action to find out whether it is allowed.",

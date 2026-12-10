@@ -94,6 +94,8 @@ type deviceFilter struct {
 	// of a server below and of every server below it, for a path such as
 	// brno or brno/zabovresky. The comparison ignores case.
 	sources []string
+	// groups keeps the devices in any of these printer groups, by id.
+	groups []string
 	// retired is what to do with the devices an operator retired: leave them
 	// out, put them in, or answer with those alone.
 	retired string
@@ -126,6 +128,7 @@ func newDeviceFilter(query httpapi.DeviceQuery, catalogue profile.Catalogue) (de
 		models:     lowered(query.Models),
 		severities: lowered(query.Severities),
 		sources:    lowered(query.Sources),
+		groups:     lowered(query.Groups),
 		search:     strings.ToLower(strings.TrimSpace(query.Search)),
 		retired:    query.Retired,
 		sort:       query.Sort,
@@ -333,11 +336,11 @@ func (f deviceFilter) admitsRetired(facts deviceFacts) bool {
 // need each answer on its own: a dimension's counts apply every clause but
 // that dimension's own.
 type clauseMatch struct {
-	state, model, search, tags, severity, source bool
+	state, model, search, tags, severity, source, group bool
 }
 
 func (m clauseMatch) all() bool {
-	return m.state && m.model && m.search && m.tags && m.severity && m.source
+	return m.state && m.model && m.search && m.tags && m.severity && m.source && m.group
 }
 
 // admitsSource is the source clause: a printer connected here for local, and
@@ -353,6 +356,18 @@ func (f deviceFilter) admitsSource(facts deviceFacts) bool {
 		}
 
 		return facts.sourced && (facts.source == wanted || strings.HasPrefix(facts.source, wanted+"/"))
+	})
+}
+
+// admitsGroups is the group clause: a device in any chosen group, or every
+// device when none is chosen.
+func (f deviceFilter) admitsGroups(groups []authz.DeviceGroup) bool {
+	if len(f.groups) == 0 {
+		return true
+	}
+
+	return slices.ContainsFunc(groups, func(group authz.DeviceGroup) bool {
+		return slices.Contains(f.groups, group.ID)
 	})
 }
 

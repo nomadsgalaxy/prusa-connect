@@ -136,13 +136,15 @@ func (s standing) raise(lvl level, from origin) standing {
 // it was written, because mayRemove orders a caller against a victim by source
 // and not by mask.
 //
-//   - writtenHere is what is written on this object itself. mayRemove never
-//     reads it: administering the object is what the caller was checked for, so
-//     what is written here is already theirs. It is carried because a parent
-//     edge takes it down onto the child, where it is no longer written here.
-//   - inherited is what flows down the group and org trees, over this object
-//     and over every device above it. That is tenancy, written by whoever
-//     administers the tree rather than by whoever administers the object.
+//   - writtenHere is what is written on this object itself, and the roles
+//     written on a device group it is in. mayRemove never reads it:
+//     administering the object is what the caller was checked for, so what is
+//     written here is already theirs. It is carried because a parent edge
+//     takes it down onto the child, where it is no longer written here.
+//   - inherited is what flows down the org tree, over this object and over
+//     every device above it, including an org reached through a group's org
+//     edge. That is tenancy, written by whoever administers the tree rather
+//     than by whoever administers the object.
 //   - fromParent is what another device confers through device#parent: the
 //     part written on that parent, and the part its own parents conferred on
 //     it. Anybody holding administer on the child may write that edge, so this is
@@ -730,12 +732,18 @@ func (g *graph) grant(levels map[principal]standing, key roleKey, lvl level, fro
 // grantFromGroups raises every principal holding a role on any group above this
 // device. Group roles are read off the device's own group chain, so this is
 // also where the chain is walked.
+//
+// A group role counts as written here and not as tenancy. A group is a set of
+// printers somebody is delegated, as a printer is, and a manager of a group
+// must not outrank the org admin who made them one. Counted as tenancy, the
+// two would stand level in mayRemove, and the group's manager could block the
+// org admin off a printer in the group with nothing left to undo it.
 func (g *graph) grantFromGroups(levels map[principal]standing, device string) {
 	for _, group := range g.deviceGroup[device] {
 		for _, ancestor := range g.groupChain(group) {
 			for _, role := range directRoles {
 				g.grant(levels, roleKey{Object: TypeDeviceGroup, ID: ancestor, Relation: role.Relation},
-					role.Level, writtenAbove)
+					role.Level, writtenHere)
 			}
 		}
 	}
