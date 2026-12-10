@@ -68,6 +68,7 @@
   "app.nav.settings.diagnostics": "Diagnostics",
   "app.nav.settings.extensions": "Extensions",
   "app.nav.settings.people": "People",
+  "app.nav.settings.printerGroups": "Printer groups",
   "app.nav.settings.server": "Server",
   "app.nav.settings.tokens": "API credentials",
   "app.nav.storage": "Storage",

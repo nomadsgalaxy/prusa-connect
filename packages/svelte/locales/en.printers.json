@@ -12,6 +12,7 @@
   "printers.empty.note": "Add the first one and this list becomes the fleet's own page.",
   "printers.filtered.heading": "No printers match these filters",
   "printers.filtered.note": "No printer in the fleet fits every filter and the search at once.",
+  "printers.groups": "Group",
   "printers.issue": "Issue",
   "printers.issues.error": "{count, plural, one {# error} other {# errors}}",
   "printers.issues.info": "{count, plural, one {# notice} other {# notices}}",

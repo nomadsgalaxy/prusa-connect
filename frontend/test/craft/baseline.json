@@ -1,5 +1,5 @@
 {
-  "debt": 196,
+  "debt": 199,
   "routes": {
     "app": {
       "radii": 3,
@@ -73,7 +73,7 @@
       "greys": 3,
       "borders": 4,
       "primaryButtons": 0,
-      "icons": 18,
+      "icons": 19,
       "namelessIcons": 0,
       "mixedPunctuation": 1,
       "looseFigures": 1
@@ -84,7 +84,7 @@
       "greys": 2,
       "borders": 4,
       "primaryButtons": 1,
-      "icons": 28,
+      "icons": 29,
       "namelessIcons": 0,
       "mixedPunctuation": 1,
       "looseFigures": 1
@@ -95,7 +95,7 @@
       "greys": 2,
       "borders": 4,
       "primaryButtons": 1,
-      "icons": 27,
+      "icons": 28,
       "namelessIcons": 0,
       "mixedPunctuation": 0,
       "looseFigures": 1
