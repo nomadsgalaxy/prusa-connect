@@ -83,6 +83,8 @@ type deviceFilter struct {
 	searchModels namedModels
 	// severities keeps the devices carrying an issue of any of these.
 	severities []string
+	// groups keeps the devices in any of these printer groups, by id.
+	groups []string
 	// retired is what to do with the devices an operator retired: leave them
 	// out, put them in, or answer with those alone.
 	retired string
@@ -114,6 +116,7 @@ func newDeviceFilter(query httpapi.DeviceQuery, catalogue profile.Catalogue) (de
 		states:     lowered(query.States),
 		models:     lowered(query.Models),
 		severities: lowered(query.Severities),
+		groups:     lowered(query.Groups),
 		search:     strings.ToLower(strings.TrimSpace(query.Search)),
 		retired:    query.Retired,
 		sort:       query.Sort,
@@ -300,11 +303,23 @@ func (f deviceFilter) admitsRetired(facts deviceFacts) bool {
 // need each answer on its own: a dimension's counts apply every clause but
 // that dimension's own.
 type clauseMatch struct {
-	state, model, search, tags, severity bool
+	state, model, search, tags, severity, group bool
 }
 
 func (m clauseMatch) all() bool {
-	return m.state && m.model && m.search && m.tags && m.severity
+	return m.state && m.model && m.search && m.tags && m.severity && m.group
+}
+
+// admitsGroups is the group clause: a device in any chosen group, or every
+// device when none is chosen.
+func (f deviceFilter) admitsGroups(groups []authz.DeviceGroup) bool {
+	if len(f.groups) == 0 {
+		return true
+	}
+
+	return slices.ContainsFunc(groups, func(group authz.DeviceGroup) bool {
+		return slices.Contains(f.groups, group.ID)
+	})
 }
 
 // matchesAny reports whether the value is one of the wanted spellings, compared

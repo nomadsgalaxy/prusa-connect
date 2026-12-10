@@ -85,6 +85,7 @@ func TestTheHostSchemaRecordsEveryOwnersBaselineOnce(t *testing.T) {
 
 		require.Equal(t, []string{
 			"authz/0001_schema.sql",
+			"authz/20261210T191039_device_groups.sql",
 			"dashboards/0001_schema.sql",
 			"dbstore/0001_schema.sql",
 			"dbstore/0002_oidc_subject.sql",

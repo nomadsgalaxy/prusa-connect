@@ -51,7 +51,7 @@ func TestUpgradeCheckRehearsesTheHostOnASnapshot(t *testing.T) {
 		Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 14 {
+	if applied != 15 {
 		t.Fatalf("live database has %d migrations", applied)
 	}
 }
