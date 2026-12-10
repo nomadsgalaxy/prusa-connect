@@ -8,6 +8,7 @@ import {
   fakeGroupsSource,
   groups,
   people,
+  managed,
   printers,
   readOnly,
 } from './printer-groups.fixtures';
@@ -58,6 +59,90 @@ describe('SettingsPrinterGroupsScreen', () => {
     expect(page.getByRole('checkbox').query()).toBe(null);
     expect(page.getByRole('button', { name: 'Rename' }).query()).toBe(null);
     expect(page.getByRole('heading', { name: 'People' }).query()).toBe(null);
+  });
+
+  it('marks the default group and offers it no delete', async () => {
+    await render(SettingsPrinterGroupsScreen, {
+      props: { groups: fakeGroupsSource(groups), printers, people },
+    });
+
+    await expect
+      .element(page.getByText('Default', { exact: true }))
+      .toBeVisible();
+    // Showroom may be deleted or made the default; Annex, the default, neither.
+    await expect
+      .element(page.getByRole('button', { name: 'Delete' }))
+      .toBeVisible();
+    expect(page.getByRole('button', { name: 'Delete' }).all()).toHaveLength(1);
+    expect(
+      page.getByRole('button', { name: 'Make default' }).all(),
+    ).toHaveLength(1);
+  });
+
+  it('offers a group manager its printers and people and not the org admin controls', async () => {
+    await render(SettingsPrinterGroupsScreen, {
+      props: { groups: fakeGroupsSource(managed), printers, people },
+    });
+
+    await expect
+      .element(page.getByRole('checkbox', { name: 'MK4 by the window' }))
+      .toBeChecked();
+    expect(page.getByRole('button', { name: 'Rename' }).query()).toBe(null);
+    expect(page.getByRole('button', { name: 'Delete' }).query()).toBe(null);
+    expect(page.getByRole('button', { name: 'Make default' }).query()).toBe(
+      null,
+    );
+  });
+
+  it('lets the default stop being the default, which brings its delete back', async () => {
+    const cleared: string[] = [];
+    await render(SettingsPrinterGroupsScreen, {
+      props: {
+        groups: fakeGroupsSource(groups, {
+          clearDefault: (id) => {
+            cleared.push(id);
+
+            return Promise.resolve();
+          },
+        }),
+        printers,
+        people,
+      },
+    });
+
+    await page.getByRole('button', { name: 'Stop being the default' }).click();
+
+    expect(cleared).toEqual(['g-annex']);
+  });
+
+  it('makes a group the default, adopting the printers in no group only when asked', async () => {
+    const chosen: string[] = [];
+    await render(SettingsPrinterGroupsScreen, {
+      props: {
+        groups: fakeGroupsSource(groups, {
+          setDefault: (id, adopt) => {
+            chosen.push(`${id} ${String(adopt)}`);
+
+            return Promise.resolve();
+          },
+        }),
+        printers,
+        people,
+      },
+    });
+
+    await page.getByRole('button', { name: 'Make default' }).click();
+    await page.getByRole('button', { name: 'Make default' }).last().click();
+
+    await page.getByRole('button', { name: 'Make default' }).click();
+    await page
+      .getByRole('checkbox', {
+        name: 'Also add every printer that is in no group now.',
+      })
+      .click();
+    await page.getByRole('button', { name: 'Make default' }).last().click();
+
+    expect(chosen).toEqual(['g-showroom false', 'g-showroom true']);
   });
 
   it('puts a printer in a group when its box is ticked', async () => {

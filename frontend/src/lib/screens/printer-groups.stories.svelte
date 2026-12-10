@@ -27,8 +27,17 @@
               name: 'Showroom',
               devices: [],
               administer: true,
+              default: false,
+              manage: true,
             },
-            { id: 'g-annex', name: 'Annex', devices: [], administer: true },
+            {
+              id: 'g-annex',
+              name: 'Annex',
+              devices: [],
+              administer: true,
+              default: true,
+              manage: true,
+            },
           ],
         }),
     }}

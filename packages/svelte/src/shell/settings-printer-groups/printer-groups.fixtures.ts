@@ -23,13 +23,41 @@ export const groups: PrinterGroup[] = [
     name: 'Showroom',
     devices: ['p-mk4', 'p-xl'],
     administer: true,
+    default: false,
+    manage: true,
   },
-  { id: 'g-annex', name: 'Annex', devices: [], administer: true },
+  {
+    id: 'g-annex',
+    name: 'Annex',
+    devices: [],
+    administer: true,
+    default: true,
+    manage: true,
+  },
+];
+
+/** The showroom as a manager of the group, who is not the org admin, sees it. */
+export const managed: PrinterGroup[] = [
+  {
+    id: 'g-showroom',
+    name: 'Showroom',
+    devices: ['p-mk4', 'p-xl'],
+    administer: true,
+    default: false,
+    manage: false,
+  },
 ];
 
 /** The showroom as somebody who only operates its printers sees it. */
 export const readOnly: PrinterGroup[] = [
-  { id: 'g-showroom', name: 'Showroom', devices: ['p-mk4'], administer: false },
+  {
+    id: 'g-showroom',
+    name: 'Showroom',
+    devices: ['p-mk4'],
+    administer: false,
+    default: false,
+    manage: false,
+  },
 ];
 
 const showroomRoles: Grant[] = [
@@ -74,5 +102,7 @@ export const fakeGroupsSource = (
   remove: () => Promise.resolve(),
   place: () => Promise.resolve(),
   setRole: () => Promise.resolve(),
+  setDefault: () => Promise.resolve(),
+  clearDefault: () => Promise.resolve(),
   ...overrides,
 });

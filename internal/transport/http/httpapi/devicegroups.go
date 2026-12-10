@@ -15,6 +15,7 @@ import (
 const (
 	deviceGroupsPath = "/api/v1/device-groups"
 	deviceGroupPath  = "/api/v1/device-groups/{group_id}"
+	defaultGroupPath = "/api/v1/device-groups/{group_id}/default"
 
 	// maxGroupNameLength is the longest name a group takes, in characters.
 	maxGroupNameLength = 64
@@ -27,6 +28,10 @@ type DeviceGroup struct {
 	Devices []string `json:"devices" doc:"The printers in the group the caller may see, by device id. A printer the caller is blocked on is left out, administrator or not."`
 	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
 	Administer bool `json:"administer" doc:"Whether the caller administers the group: writes its roles and puts printers in it. The admin of the group's org and a manager of the group do. Creating, renaming and deleting a group takes the org admin."`
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	Default bool `json:"default" doc:"Whether this is the org's default group: a printer registered for the first time joins it, and deleting another group moves the printers that delete leaves in no group into it."`
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	Manage bool `json:"manage" doc:"Whether the caller is the admin of the group's org, who alone renames the group, deletes it and chooses the default."`
 }
 
 // groupNameBody is what a create and a rename accept.
@@ -80,6 +85,8 @@ func registerDeviceGroups(api huma.API, store GrantStore) {
 	registerCreateDeviceGroup(api, store)
 	registerRenameDeviceGroup(api, store)
 	registerDeleteDeviceGroup(api, store)
+	registerSetDefaultDeviceGroup(api, store)
+	registerClearDefaultDeviceGroup(api, store)
 }
 
 func registerListDeviceGroups(api huma.API, store GrantStore) {
@@ -191,10 +198,14 @@ func registerDeleteDeviceGroup(api huma.API, store GrantStore) {
 			"it, in one change. The printers stay, and so does every grant written on a printer " +
 			"itself. Anybody who reached a printer only through the group loses it. It takes the " +
 			"admin role on the group's org, and it is refused if it would take access from somebody " +
-			"the caller does not outrank on a printer the group reached.",
+			"the caller does not outrank on a printer the group reached. A printer the delete leaves " +
+			"in no group joins the org's default group, and the default itself is refused with 409 " +
+			"until another group is the default.",
 		Tags:          []string{"device-groups"},
 		DefaultStatus: http.StatusNoContent,
-		Errors:        []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden},
+		Errors: []int{
+			http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict,
+		},
 	}, func(ctx context.Context, in *deleteDeviceGroupInput) (*noContentOutput, error) {
 		who, err := caller(ctx)
 		if err != nil {
@@ -229,5 +240,81 @@ func deviceGroupOf(group authz.DeviceGroup) DeviceGroup {
 		devices = []string{}
 	}
 
-	return DeviceGroup{ID: group.ID, Name: group.Name, Devices: devices, Administer: group.Administer}
+	return DeviceGroup{
+		ID: group.ID, Name: group.Name, Devices: devices, Administer: group.Administer, Default: group.Default,
+		Manage: group.Manage,
+	}
+}
+
+type setDefaultDeviceGroupInput struct {
+	GroupRef
+
+	Body *defaultGroupBody
+}
+
+// defaultGroupBody is optional: choosing a default moves no printer unless the
+// body says to.
+type defaultGroupBody struct {
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	AdoptUngrouped bool `json:"adopt_ungrouped,omitempty" doc:"Also put every printer of the org that is in no group into this group now. It gives the group's roles on those printers, so it is off unless asked for."`
+}
+
+type clearDefaultDeviceGroupInput struct {
+	GroupRef
+}
+
+func registerSetDefaultDeviceGroup(api huma.API, store GrantStore) {
+	register(api, huma.Operation{
+		OperationID: "set-default-device-group",
+		Method:      http.MethodPut,
+		Path:        defaultGroupPath,
+		Summary:     "Make a printer group the default",
+		Description: "Makes this group the org's default. A printer registered for the first time joins " +
+			"it, and deleting another group moves each printer that delete leaves in no group into it. " +
+			"A printer the server already has is not moved, unless the body sets adopt_ungrouped: then " +
+			"every printer of the org that is in no group joins it now. The default group cannot be " +
+			"deleted until another group is the default. It takes the admin role on the group's org.",
+		Tags:          []string{"device-groups"},
+		DefaultStatus: http.StatusNoContent,
+		Errors:        []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden},
+	}, func(ctx context.Context, in *setDefaultDeviceGroupInput) (*noContentOutput, error) {
+		who, err := caller(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		adopt := in.Body != nil && in.Body.AdoptUngrouped
+
+		if err = store.SetDefaultDeviceGroup(ctx, who, in.GroupID, adopt); err != nil {
+			return nil, err
+		}
+
+		return &noContentOutput{Status: http.StatusNoContent}, nil
+	})
+}
+
+func registerClearDefaultDeviceGroup(api huma.API, store GrantStore) {
+	register(api, huma.Operation{
+		OperationID: "clear-default-device-group",
+		Method:      http.MethodDelete,
+		Path:        defaultGroupPath,
+		Summary:     "Stop a printer group being the default",
+		Description: "Leaves the org with no default group, if this group is the default, and does " +
+			"nothing otherwise. New printers then join no group, and a delete leaves its printers in " +
+			"none. It takes the admin role on the org.",
+		Tags:          []string{"device-groups"},
+		DefaultStatus: http.StatusNoContent,
+		Errors:        []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden},
+	}, func(ctx context.Context, in *clearDefaultDeviceGroupInput) (*noContentOutput, error) {
+		who, err := caller(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		if err = store.ClearDefaultDeviceGroup(ctx, who, in.GroupID); err != nil {
+			return nil, err
+		}
+
+		return &noContentOutput{Status: http.StatusNoContent}, nil
+	})
 }

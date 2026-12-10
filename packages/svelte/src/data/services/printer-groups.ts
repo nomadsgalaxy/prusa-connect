@@ -21,6 +21,8 @@ export type PrinterGroupsClient = Pick<
   | 'createDeviceGroup'
   | 'renameDeviceGroup'
   | 'deleteDeviceGroup'
+  | 'setDefaultDeviceGroup'
+  | 'clearDefaultDeviceGroup'
   | 'listGrants'
   | 'writeGrant'
   | 'withdrawGrant'
