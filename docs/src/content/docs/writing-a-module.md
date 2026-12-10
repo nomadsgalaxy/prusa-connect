@@ -3601,15 +3601,16 @@ store stops too, and sends nothing more. Your own work is yours to stop:
 let held: ModuleHost | undefined;
 
 export default defineModule((host) => {
-  const timer = setInterval(refresh, 5000);
   host.signal.addEventListener('abort', () => {
-    clearInterval(timer);
     held = undefined;
   });
   if (!host.signal.aborted) held = host;
   host.register.page('spools', SpoolsPage);
 });
 ```
+
+A stream opened with `signal: host.signal` ends by itself when the signal
+fires. [Keeping a page live](#keeping-a-page-live) shows one.
 
 `host.store` keeps its records on the server for each person.
 
