@@ -651,8 +651,7 @@ func serveOver(
 		return fmt.Errorf("build upgrade service: %w", err)
 	}
 
-	installer := newModuleInstaller(
-		core, opts.ConfigPath, graph, supervision.host, store, graph, logger, entitlement)
+	installer := newModuleInstaller(core, opts.ConfigPath, graph, supervision.host, store, graph, logger, entitlement)
 	maintenance.requestRestart, maintenance.logger = opts.restart, logger
 	// A core upgrade's module plan reads the same index an install does.
 	maintenance.catalog = installer
