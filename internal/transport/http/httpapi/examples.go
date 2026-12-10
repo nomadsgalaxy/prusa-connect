@@ -570,6 +570,16 @@ func operationExamples() map[string]operationExample {
 			},
 		},
 
+		"list-device-groups": {Response: map[string]any{"items": []DeviceGroup{
+			{ID: exampleGroupID, Name: exampleGroupName, Devices: []string{examplePrinterID}, Administer: true},
+		}}},
+
+		"create-device-group": {
+			Status:   createdCode,
+			Request:  groupNameBody{Name: exampleGroupName},
+			Response: DeviceGroup{ID: exampleGroupID, Name: exampleGroupName, Devices: []string{}, Administer: true},
+		},
+
 		"list-device-verb-grants": {Response: map[string]any{"items": []VerbGrant{
 			{
 				Device:  "device:" + examplePrinterID,

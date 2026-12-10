@@ -22,6 +22,7 @@ export const operationTable = {
   "create-credential": { id: "create-credential", method: "POST", path: "/api/v1/auth/credentials", body: "application/json", response: "json", anonymous: false },
   "create-dashboard": { id: "create-dashboard", method: "POST", path: "/api/v1/dashboards", body: "application/json", response: "json", anonymous: false },
   "create-device-folder": { id: "create-device-folder", method: "POST", path: "/api/v1/devices/{device_id}/folders", body: "application/json", response: "json", anonymous: false },
+  "create-device-group": { id: "create-device-group", method: "POST", path: "/api/v1/device-groups", body: "application/json", response: "json", anonymous: false },
   "create-diagnostics-bundle": { id: "create-diagnostics-bundle", method: "POST", path: "/api/v1/diagnostics", body: "application/json", response: "raw", anonymous: false },
   "create-first-account": { id: "create-first-account", method: "POST", path: "/api/v1/auth/setup", body: "application/json", response: "json", anonymous: true },
   "create-pairing": { id: "create-pairing", method: "POST", path: "/api/v1/auth/pairings", body: "application/json", response: "json", anonymous: false },
@@ -34,6 +35,7 @@ export const operationTable = {
   "delete-dashboard": { id: "delete-dashboard", method: "DELETE", path: "/api/v1/dashboards/{dashboard}", response: "none", anonymous: false },
   "delete-device-file": { id: "delete-device-file", method: "DELETE", path: "/api/v1/devices/{device_id}/files", response: "none", anonymous: false },
   "delete-device-folder": { id: "delete-device-folder", method: "DELETE", path: "/api/v1/devices/{device_id}/folders", response: "none", anonymous: false },
+  "delete-device-group": { id: "delete-device-group", method: "DELETE", path: "/api/v1/device-groups/{group_id}", response: "none", anonymous: false },
   "delete-gcode-preset": { id: "delete-gcode-preset", method: "DELETE", path: "/api/v1/gcode-presets/{name}", response: "none", anonymous: false },
   "delete-module-state": { id: "delete-module-state", method: "DELETE", path: "/api/v1/modules/{namespace}/state/{key}", response: "none", anonymous: false },
   "delete-pairing": { id: "delete-pairing", method: "DELETE", path: "/api/v1/auth/pairings/{provider}/{subject}", response: "none", anonymous: false },
@@ -109,6 +111,7 @@ export const operationTable = {
   "list-declaration-acceptances": { id: "list-declaration-acceptances", method: "GET", path: "/api/v1/grants/kinds/{kind}/acceptances", response: "json", anonymous: false },
   "list-device-commands": { id: "list-device-commands", method: "GET", path: "/api/v1/devices/{device_id}/commands", response: "json", anonymous: false },
   "list-device-files": { id: "list-device-files", method: "GET", path: "/api/v1/devices/{device_id}/files", response: "json", anonymous: false },
+  "list-device-groups": { id: "list-device-groups", method: "GET", path: "/api/v1/device-groups", response: "json", anonymous: false },
   "list-device-history-facts": { id: "list-device-history-facts", method: "GET", path: "/api/v1/devices/{device_id}/history/facts", response: "json", anonymous: false },
   "list-device-history-samples": { id: "list-device-history-samples", method: "GET", path: "/api/v1/devices/{device_id}/history/samples", response: "json", anonymous: false },
   "list-device-jobs": { id: "list-device-jobs", method: "GET", path: "/api/v1/devices/{device_id}/jobs/history", response: "json", anonymous: false },
@@ -159,6 +162,7 @@ export const operationTable = {
   "refresh-beta-portal-pairing": { id: "refresh-beta-portal-pairing", method: "POST", path: "/api/v1/server/beta-portal-pairing/refresh", response: "json", anonymous: false },
   "reject-link-node": { id: "reject-link-node", method: "POST", path: "/api/v1/links/{name}/nodes/{id}/reject", response: "json", anonymous: false },
   "reject-registration": { id: "reject-registration", method: "DELETE", path: "/api/v1/registrations/{code}", response: "none", anonymous: false },
+  "rename-device-group": { id: "rename-device-group", method: "PUT", path: "/api/v1/device-groups/{group_id}", body: "application/json", response: "none", anonymous: false },
   "replace-dashboard": { id: "replace-dashboard", method: "PUT", path: "/api/v1/dashboards/{dashboard}", body: "application/json", response: "json", anonymous: false },
   "request-app-pairing": { id: "request-app-pairing", method: "POST", path: "/api/v1/auth/app-pairings", body: "application/json", response: "json", anonymous: true },
   "restart-resource": { id: "restart-resource", method: "POST", path: "/api/v1/resources/{kind}/{name}/restart", response: "none", anonymous: false },
@@ -405,6 +409,18 @@ export interface Operations {
   ): Promise<operations["create-device-folder"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * POST /api/v1/device-groups
+   *
+   * Create a printer group
+   */
+  createDeviceGroup(
+    request: {
+      body: NonNullable<operations["create-device-group"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["create-device-group"]["responses"][201]["content"]["application/json"]>;
+
+  /**
    * POST /api/v1/diagnostics
    *
    * A redacted diagnostics bundle
@@ -556,6 +572,18 @@ export interface Operations {
     request: {
       path: operations["delete-device-folder"]["parameters"]["path"];
       query: operations["delete-device-folder"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
+   * DELETE /api/v1/device-groups/{group_id}
+   *
+   * Delete a printer group
+   */
+  deleteDeviceGroup(
+    request: {
+      path: operations["delete-device-group"]["parameters"]["path"];
     },
     signal?: AbortSignal,
   ): Promise<void>;
@@ -1434,6 +1462,16 @@ export interface Operations {
   ): Promise<operations["list-device-files"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * GET /api/v1/device-groups
+   *
+   * The printer groups the caller may see
+   */
+  listDeviceGroups(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["list-device-groups"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * GET /api/v1/devices/{device_id}/history/facts
    *
    * Read one device's stored events
@@ -2028,6 +2066,19 @@ export interface Operations {
   ): Promise<void>;
 
   /**
+   * PUT /api/v1/device-groups/{group_id}
+   *
+   * Rename a printer group
+   */
+  renameDeviceGroup(
+    request: {
+      path: operations["rename-device-group"]["parameters"]["path"];
+      body: NonNullable<operations["rename-device-group"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
    * PUT /api/v1/dashboards/{dashboard}
    *
    * Change a dashboard
@@ -2529,6 +2580,7 @@ export function bindOperations(transport: Transport): Operations {
     createCredential: (request, signal) => transport.call(operationTable["create-credential"], request, signal),
     createDashboard: (request, signal) => transport.call(operationTable["create-dashboard"], request, signal),
     createDeviceFolder: (request, signal) => transport.call(operationTable["create-device-folder"], request, signal),
+    createDeviceGroup: (request, signal) => transport.call(operationTable["create-device-group"], request, signal),
     createDiagnosticsBundle: (request, signal) => transport.call(operationTable["create-diagnostics-bundle"], request, signal),
     createFirstAccount: (request, signal) => transport.call(operationTable["create-first-account"], request, signal),
     createPairing: (request, signal) => transport.call(operationTable["create-pairing"], request, signal),
@@ -2541,6 +2593,7 @@ export function bindOperations(transport: Transport): Operations {
     deleteDashboard: (request, signal) => transport.call(operationTable["delete-dashboard"], request, signal),
     deleteDeviceFile: (request, signal) => transport.call(operationTable["delete-device-file"], request, signal),
     deleteDeviceFolder: (request, signal) => transport.call(operationTable["delete-device-folder"], request, signal),
+    deleteDeviceGroup: (request, signal) => transport.call(operationTable["delete-device-group"], request, signal),
     deleteGcodePreset: (request, signal) => transport.call(operationTable["delete-gcode-preset"], request, signal),
     deleteModuleState: (request, signal) => transport.call(operationTable["delete-module-state"], request, signal),
     deletePairing: (request, signal) => transport.call(operationTable["delete-pairing"], request, signal),
@@ -2616,6 +2669,7 @@ export function bindOperations(transport: Transport): Operations {
     listDeclarationAcceptances: (request, signal) => transport.call(operationTable["list-declaration-acceptances"], request, signal),
     listDeviceCommands: (request, signal) => transport.call(operationTable["list-device-commands"], request, signal),
     listDeviceFiles: (request, signal) => transport.call(operationTable["list-device-files"], request, signal),
+    listDeviceGroups: (request = {}, signal) => transport.call(operationTable["list-device-groups"], request, signal),
     listDeviceHistoryFacts: (request, signal) => transport.call(operationTable["list-device-history-facts"], request, signal),
     listDeviceHistorySamples: (request, signal) => transport.call(operationTable["list-device-history-samples"], request, signal),
     listDeviceJobs: (request, signal) => transport.call(operationTable["list-device-jobs"], request, signal),
@@ -2666,6 +2720,7 @@ export function bindOperations(transport: Transport): Operations {
     refreshBetaPortalPairing: (request = {}, signal) => transport.call(operationTable["refresh-beta-portal-pairing"], request, signal),
     rejectLinkNode: (request, signal) => transport.call(operationTable["reject-link-node"], request, signal),
     rejectRegistration: (request, signal) => transport.call(operationTable["reject-registration"], request, signal),
+    renameDeviceGroup: (request, signal) => transport.call(operationTable["rename-device-group"], request, signal),
     replaceDashboard: (request, signal) => transport.call(operationTable["replace-dashboard"], request, signal),
     requestAppPairing: (request, signal) => transport.call(operationTable["request-app-pairing"], request, signal),
     restartResource: (request, signal) => transport.call(operationTable["restart-resource"], request, signal),

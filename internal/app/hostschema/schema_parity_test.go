@@ -53,6 +53,7 @@ var expectedTables = []string{
 	"authz_declared_grant",
 	"authz_declared_retired",
 	"authz_device",
+	"authz_device_group",
 	"authz_epoch",
 	"schema_migration",
 	"authz_relation_shape",
@@ -137,6 +138,15 @@ var knownDifferences = []knownDifference{
 			"Postgres compares in the database collation, so COLLATE \"C\" is what makes the " +
 			"device list return the same page on both engines. Both sides spell the collation " +
 			"out, so an unread collation is a difference rather than agreement",
+	},
+	{
+		Table:    "authz_device_group",
+		Column:   "sort_key",
+		Aspect:   aspectCollation,
+		SQLite:   "binary",
+		Postgres: "C",
+		Why: "the reason authz_device.sort_key gives: COLLATE \"C\" makes the printer group " +
+			"list come back in the same order on both engines",
 	},
 	{
 		Table:    "authz_resource",
@@ -834,7 +844,7 @@ func TestEveryCheckConstraintRefusesTheRowItWasWrittenFor(t *testing.T) {
 // statement that orders by a new column fails here until the name is added and
 // the column is held to NOT NULL below.
 var orderedColumns = []string{
-	"device_id", "kind", "module", "object_id", "printer_job_id", "relation", "resource_id",
+	"device_id", "group_id", "kind", "module", "object_id", "printer_job_id", "relation", "resource_id",
 	"seq", "sort_key", "started", "subject_id", "subject_relation", "subject_type", "verb",
 }
 

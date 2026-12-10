@@ -171,7 +171,13 @@ sequenceDiagram
    on a resource kind. `contains` refuses a grant that gives an action the
    caller does not have. `bound` refuses a write that takes access from a
    person above the caller, or the caller's own last way to administer the
-   object. `authorizeOnOrg` checks the same on every object of an org.
+   object. `authorizeOnOrg` checks the same on every object of an org, and
+   `authorizeOnDeviceGroup` on every printer of a printer group. A printer
+   group is administered by the admin of its org and by its own manager.
+   Putting a printer in one also takes administering the group
+   (`internal/authz/devicegroup.go`). A role on a group counts as written on
+   the printer and not as tenancy, so a group's manager never outranks the org
+   admin.
    `WriteGrant` first refuses a module instance given manager or owner on a
    device or manager on a resource kind (ADR-20261201-qc4).
 4. `reprojectScope` in `internal/authz/scope.go` rebuilds the rows of the
@@ -300,7 +306,9 @@ process then keep a removed grant until that process writes to the graph.
 
 Some parts of the model are stored and never used. Every credential resolves to
 the type `user`, so nobody can authenticate as a `service_account`. Nothing in
-the product puts a device in a `device_group`.
+the product nests one `device_group` inside another. The grant surface refuses
+the `parent` and `org` edges of a group. `POST /api/v1/device-groups` writes the
+`org` edge when it creates one.
 
 `RemoveDevice` in `internal/authz/store.go` deletes a device from the directory
 with every tuple written on it, and only a camera's removal calls it.

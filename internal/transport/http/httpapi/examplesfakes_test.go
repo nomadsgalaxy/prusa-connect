@@ -49,7 +49,7 @@ func exampleDataServer(t *testing.T) *Server {
 		fixed:  workshopOrigins()[1:],
 	}
 	cfg.Grants = &exampleGrants{
-		fakeGrantStore: &fakeGrantStore{},
+		fakeGrantStore: &fakeGrantStore{groups: groupsOf(sampled[[]DeviceGroup](t, "list-device-groups", "items"))},
 		held:           tuplesOf(t, sampled[[]Grant](t, "list-grants", "items")),
 		org:            orgTuplesOf(t, sampled[[]Account](t, "list-accounts", "items")),
 	}
@@ -350,6 +350,23 @@ func (g *exampleGrants) Grants(_ context.Context, _ authz.Subject, object authz.
 
 func (g *exampleGrants) WriteGrant(context.Context, authz.Subject, authz.Tuple) (bool, error) {
 	return true, nil
+}
+
+// CreateDeviceGroup answers the group the create sample shows.
+func (g *exampleGrants) CreateDeviceGroup(_ context.Context, _ authz.Subject, name string) (authz.DeviceGroup, error) {
+	return authz.DeviceGroup{ID: exampleGroupID, Name: name, Administer: true}, nil
+}
+
+// groupsOf turns the groups a sample shows back into what the store answers.
+func groupsOf(groups []DeviceGroup) []authz.DeviceGroup {
+	out := make([]authz.DeviceGroup, 0, len(groups))
+	for _, group := range groups {
+		out = append(out, authz.DeviceGroup{
+			ID: group.ID, Name: group.Name, Devices: group.Devices, Administer: group.Administer,
+		})
+	}
+
+	return out
 }
 
 // tuplesOf parses the grant rows a sample shows back into the tuples the

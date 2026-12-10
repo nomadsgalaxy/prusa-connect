@@ -16,7 +16,7 @@ relation on this object. A `viewer` grant on `org:local` for `user:alice`
 says Alice may see everything the org holds. Every other operation consults
 the graph before it acts.
 
-An object is an org, a device or a resource kind. A subject is a person, a
+An object is an org, a printer group, a device or a resource kind. A subject is a person, a
 service account, a group's members, or a module's own instance such as
 `sink:counter`. A relation is a role like `viewer` or `operator`, and the
 [authorization vocabulary](../../authorization-vocabulary.md) says which
@@ -190,11 +190,11 @@ The server answers `200`:
 
 `GET /api/v1/grants/{object_type}/{object_id}`. The grants written on one object.
 
-Every tuple written on this object, whoever holds it. Reading them takes the same grant that writing one takes: on a printer that is administer, on a resource kind it is configure_resource, and on an org it is the admin role written on that org. A caller who holds none of those is told the object is not there for them, in the same words they would be told about an object that does not exist.
+Every tuple written on this object, whoever holds it. Reading them takes the same grant that writing one takes: on a printer that is administer, on a resource kind it is configure_resource, on an org it is the admin role written on that org, and on a printer group it is the admin role on the group's org or manager on the group. A caller who holds none of those is told the object is not there for them, in the same words they would be told about an object that does not exist.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
-| `object_type` | path | `one of org, device, resource_kind` | yes | The type of the object the grants are written on. |
+| `object_type` | path | `one of org, device_group, device, resource_kind` | yes | The type of the object the grants are written on. |
 | `object_id` | path | `string` | yes | The object's identifier, a DNS-1123 label. |
 
 - credential: bearer token. The client method is `listGrants`
@@ -401,7 +401,7 @@ Removes one tuple. It takes the same grant a write takes and answers 204 whether
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
-| `object_type` | path | `one of org, device, resource_kind` | yes | The type of the object the grants are written on. |
+| `object_type` | path | `one of org, device_group, device, resource_kind` | yes | The type of the object the grants are written on. |
 | `object_id` | path | `string` | yes | The object's identifier, a DNS-1123 label. |
 | `relation` | query | `string` | yes | The edge name to remove. |
 | `subject` | query | `string` | yes | Who to remove it from, as type:id or type:id#relation. |
@@ -468,7 +468,7 @@ Adds one tuple to the authorization graph. It answers 201 when the graph did not
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
-| `object_type` | path | `one of org, device, resource_kind` | yes | The type of the object the grants are written on. |
+| `object_type` | path | `one of org, device_group, device, resource_kind` | yes | The type of the object the grants are written on. |
 | `object_id` | path | `string` | yes | The object's identifier, a DNS-1123 label. |
 
 - credential: bearer token. The client method is `writeGrant`

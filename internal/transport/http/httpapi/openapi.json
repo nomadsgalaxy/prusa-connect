@@ -3070,7 +3070,8 @@
               "state",
               "model",
               "severity",
-              "tag"
+              "tag",
+              "group"
             ],
             "type": "string"
           },
@@ -3099,6 +3100,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "label": {
+            "description": "What a person reads for this value when it is not the value itself. A printer group is filtered by its id and read by its name.",
+            "type": "string"
+          },
           "value": {
             "description": "One value the caller may filter by, spelled as the first device carrying it spells it.",
             "type": "string"
@@ -3107,6 +3112,46 @@
         "required": [
           "value",
           "count"
+        ],
+        "type": "object"
+      },
+      "DeviceGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "administer": {
+            "description": "Whether the caller administers the group: writes its roles and puts printers in it. The admin of the group's org and a manager of the group do. Creating, renaming and deleting a group takes the org admin.",
+            "type": "boolean"
+          },
+          "devices": {
+            "description": "The printers in the group the caller may see, by device id. A printer the caller is blocked on is left out, administrator or not.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The group's identity. It is the id the grants are written on, as device_group:\u003cid\u003e, and it does not change when the group is renamed.",
+            "examples": [
+              "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "What a person called the group.",
+            "examples": [
+              "Showroom"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "devices",
+          "administer"
         ],
         "type": "object"
       },
@@ -4990,6 +5035,24 @@
         ],
         "type": "object"
       },
+      "GroupNameBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "What to call the group. Spaces at either end are dropped.",
+            "examples": [
+              "Showroom"
+            ],
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "HealthOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6049,6 +6112,25 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/APICredential"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ListDeviceGroupsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The groups, in name order.",
+            "items": {
+              "$ref": "#/components/schemas/DeviceGroup"
             },
             "type": [
               "array",
@@ -17772,6 +17854,321 @@
         ]
       }
     },
+    "/api/v1/device-groups": {
+      "get": {
+        "description": "Every printer group the caller administers, an empty one included, and every other group the caller may see a printer in. Each lists only the printers the caller may see. The list is in name order, ignoring case.\n\nA printer goes into a group as one grant on the printer: write-grant on device/\u003cdevice_id\u003e with relation group and subject device_group:\u003cid\u003e. Withdrawing that grant takes it out. Doing either takes administering both the printer and the group, and a printer joins only a group of an org it is already in.",
+        "operationId": "list-device-groups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "administer": true,
+                      "devices": [
+                        "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+                      ],
+                      "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                      "name": "Showroom"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListDeviceGroupsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The printer groups the caller may see",
+        "tags": [
+          "device-groups"
+        ]
+      },
+      "post": {
+        "description": "Makes an empty printer group in this server's org and answers it. It takes the admin role on the org. A role written on the group afterwards, through write-grant on device_group/\u003cid\u003e, reaches every printer in it, including one put in later. A block on one printer still keeps a person off it.\n\nA printer goes into a group as one grant on the printer: write-grant on device/\u003cdevice_id\u003e with relation group and subject device_group:\u003cid\u003e. Withdrawing that grant takes it out. Doing either takes administering both the printer and the group, and a printer joins only a group of an org it is already in.",
+        "operationId": "create-device-group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "name": "Showroom"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/GroupNameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "administer": true,
+                  "devices": [],
+                  "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                  "name": "Showroom"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceGroup"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Create a printer group",
+        "tags": [
+          "device-groups"
+        ]
+      }
+    },
+    "/api/v1/device-groups/{group_id}": {
+      "delete": {
+        "description": "Removes the group with every grant written on it and every printer's place in it, in one change. The printers stay, and so does every grant written on a printer itself. Anybody who reached a printer only through the group loses it. It takes the admin role on the group's org, and it is refused if it would take access from somebody the caller does not outrank on a printer the group reached.",
+        "operationId": "delete-device-group",
+        "parameters": [
+          {
+            "description": "The group's id, as the listing reports it.",
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "description": "The group's id, as the listing reports it.",
+              "examples": [
+                "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete a printer group",
+        "tags": [
+          "device-groups"
+        ],
+        "x-sample-excuse": "204, for the same reason the resource delete is"
+      },
+      "put": {
+        "description": "Changes the name the group is shown by. The id, and every grant written on it, stay as they are. It takes the admin role on the group's org. A group that does not exist is refused in the words a group the caller may not change is.",
+        "operationId": "rename-device-group",
+        "parameters": [
+          {
+            "description": "The group's id, as the listing reports it.",
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "description": "The group's id, as the listing reports it.",
+              "examples": [
+                "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupNameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Rename a printer group",
+        "tags": [
+          "device-groups"
+        ],
+        "x-sample-excuse": "204. The name is what the caller sent, and the group listing is where a page reads it back"
+      }
+    },
     "/api/v1/devices": {
       "get": {
         "description": "Every printer that has dialled in and that the caller holds observe on. A printer appears here when it is admitted, not when it is configured: nothing in the configuration file names one. A printer whose session has ended stays on the list, carrying the last state it reported and a `departed` member saying why it went, so a machine that was here reads differently from an id that never answered. The answer is one page: it carries the total over every page and the limit and offset that were applied, so a fleet larger than one page is walked with the offset parameter rather than truncated.\n\nEvery printer carries an `issues` array saying what this server has found wrong with it, worst first, and the page carries the rollup of those issues over every printer the caller may see. So one request is enough to load a fleet page and say which machines need somebody. `with_issues=true` narrows the page to those machines. The reasons are a closed set published at `/api/v1/vocabularies/device-issues`, which carries the sentence and what to do about each one.",
@@ -17923,6 +18320,28 @@
               ],
               "maxLength": 96,
               "type": "string"
+            }
+          },
+          {
+            "description": "Return only the printers in one of these printer groups, by the ids list-device-groups reports, comma separated. It narrows items and total and never the issues rollup, and it can only narrow: a printer in the group the caller may not see stays out, and a group the caller sees no printer in matches nothing.",
+            "explode": false,
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "description": "Return only the printers in one of these printer groups, by the ids list-device-groups reports, comma separated. It narrows items and total and never the issues rollup, and it can only narrow: a printer in the group the caller may not see stays out, and a group the caller sees no printer in matches nothing.",
+              "examples": [
+                [
+                  "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+                ]
+              ],
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "type": [
+                "array",
+                "null"
+              ]
             }
           },
           {
@@ -24395,6 +24814,7 @@
               "description": "The type of the object the grants are written on.",
               "enum": [
                 "org",
+                "device_group",
                 "device",
                 "resource_kind"
               ],
@@ -24509,7 +24929,7 @@
         "x-sample-excuse": "204, for the same reason the resource delete is"
       },
       "get": {
-        "description": "Every tuple written on this object, whoever holds it. Reading them takes the same grant that writing one takes: on a printer that is administer, on a resource kind it is configure_resource, and on an org it is the admin role written on that org. A caller who holds none of those is told the object is not there for them, in the same words they would be told about an object that does not exist.",
+        "description": "Every tuple written on this object, whoever holds it. Reading them takes the same grant that writing one takes: on a printer that is administer, on a resource kind it is configure_resource, on an org it is the admin role written on that org, and on a printer group it is the admin role on the group's org or manager on the group. A caller who holds none of those is told the object is not there for them, in the same words they would be told about an object that does not exist.",
         "operationId": "list-grants",
         "parameters": [
           {
@@ -24521,6 +24941,7 @@
               "description": "The type of the object the grants are written on.",
               "enum": [
                 "org",
+                "device_group",
                 "device",
                 "resource_kind"
               ],
@@ -24639,6 +25060,7 @@
               "description": "The type of the object the grants are written on.",
               "enum": [
                 "org",
+                "device_group",
                 "device",
                 "resource_kind"
               ],
@@ -35343,6 +35765,10 @@
     {
       "description": "Who may do what, to which printer or resource kind. One grant is one edge of the authorization graph, written as object, relation and subject.",
       "name": "grants"
+    },
+    {
+      "description": "Printer groups: a named set of printers a role is granted on once. The grants on a group and a printer's place in one are written through the grants routes, so one rule decides who may write them.",
+      "name": "device-groups"
     },
     {
       "description": "What the caller may do, rather than which grants say so. It answers from the same rows the server enforces on, so a client can render an interface without attempting an action to find out whether it is allowed.",

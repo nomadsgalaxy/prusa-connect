@@ -233,6 +233,7 @@ var pagesCitingNothing = []string{
 	"reference/api/cameras.md",
 	"reference/api/dashboards.md",
 	"reference/api/developer.md",
+	"reference/api/device-groups.md",
 	"reference/api/discovery.md",
 	"reference/api/devices.md",
 	"reference/api/events.md",

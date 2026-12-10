@@ -113,6 +113,10 @@ var scopedMutations = []struct {
 	},
 	{name: "a device group placed in an org", do: writeTuples("device_group:floor-two#org@org:brno")},
 	{name: "a device group taken out of its org", do: deleteTuples("device_group:floor-one#org@org:acme")},
+	{name: "a device group deleted", do: func(tb testing.TB, store *Store) {
+		tb.Helper()
+		require.NoError(tb, store.DeleteDeviceGroup(tb.Context(), subjectOf(tb, "user:root"), "cell-a"))
+	}},
 
 	{name: "a role written on an org", do: writeTuples("org:acme#operator@user:mallory")},
 	{name: "a role withdrawn from an org", do: deleteTuples("org:acme#admin@user:root")},

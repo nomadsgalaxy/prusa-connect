@@ -472,17 +472,18 @@ type DeviceIssueSummary struct {
 
 // DeviceFilterValue is one value a listing may be narrowed by.
 type DeviceFilterValue struct {
-	Value string `json:"value" doc:"One value the caller may filter by, spelled as the first device carrying it spells it."`
-	Count int    `json:"count" doc:"How many printers choosing this value would list, with every other filter applied and this filter's own selection ignored. For tag the selection stays applied, because tags narrow by AND: the printers carrying every chosen tag and this one."`
+	Value string `json:"value"           doc:"One value the caller may filter by, spelled as the first device carrying it spells it."`
+	Label string `json:"label,omitempty" doc:"What a person reads for this value when it is not the value itself. A printer group is filtered by its id and read by its name."`
+	Count int    `json:"count"           doc:"How many printers choosing this value would list, with every other filter applied and this filter's own selection ignored. For tag the selection stays applied, because tags narrow by AND: the printers carrying every chosen tag and this one."`
 }
 
 // DeviceFilter is one way the listing may be narrowed, as this caller's fleet
 // offers it.
 type DeviceFilter struct {
-	Param     string              `json:"param"                enum:"search,state,model,severity,tag" doc:"The query parameter this filter is sent as."`
-	Kind      string              `json:"kind"                 enum:"multi,text"                      doc:"multi takes a comma-separated list of values; text takes one string."`
-	Values    []DeviceFilterValue `json:"values,omitempty"                                            doc:"For multi: the values present among the printers this caller may see, and every value the request selected."`
-	MaxLength int                 `json:"max_length,omitempty"                                        doc:"For text: the longest value the server accepts."`
+	Param     string              `json:"param"                enum:"search,state,model,severity,tag,group" doc:"The query parameter this filter is sent as."`
+	Kind      string              `json:"kind"                 enum:"multi,text"                            doc:"multi takes a comma-separated list of values; text takes one string."`
+	Values    []DeviceFilterValue `json:"values,omitempty"                                                  doc:"For multi: the values present among the printers this caller may see, and every value the request selected."`
+	MaxLength int                 `json:"max_length,omitempty"                                              doc:"For text: the longest value the server accepts."`
 }
 
 // DeviceSort is one field the listing may be ordered by.
@@ -715,6 +716,11 @@ type DeviceQuery struct {
 	// one machine.
 	Search string
 
+	// Groups narrows the page to the printers in any of these printer groups,
+	// by the group's id. A group the caller cannot see a printer in matches
+	// nothing.
+	Groups []string
+
 	// Retired says what to do with the devices an operator retired: exclude,
 	// include or only. An empty value is exclude.
 	Retired string
@@ -753,6 +759,9 @@ type listDevicesInput struct {
 
 	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
 	Search string `query:"search" maxLength:"96" doc:"Return only the devices whose name, model, serial or unit id contains this text, ignoring case, and the devices whose model the catalogue shows under a name that contains it. It is a substring match, so the last digits of a serial read off the sticker are enough. The device id is not searched: it is minted here and means nothing to a person typing." example:"brno"`
+
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	Group []string `query:"group" maxItems:"16" doc:"Return only the printers in one of these printer groups, by the ids list-device-groups reports, comma separated. It narrows items and total and never the issues rollup, and it can only narrow: a printer in the group the caller may not see stays out, and a group the caller sees no printer in matches nothing." example:"0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"`
 
 	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
 	Retired string `query:"retired" enum:"exclude,include,only" doc:"What to do with the devices an operator retired. exclude is the default and leaves them out, because a retired device is a record of a machine that is no longer here. include puts them back, which is how the records of a machine that changed hands are read. only answers with those alone." example:"exclude"`
@@ -1091,6 +1100,7 @@ func registerListDevices(api huma.API, fleet DeviceFleet) {
 			States:     in.State,
 			Models:     in.Model,
 			Search:     in.Search,
+			Groups:     in.Group,
 			Retired:    in.Retired,
 			Severities: in.Severity,
 			Sort:       in.Sort,

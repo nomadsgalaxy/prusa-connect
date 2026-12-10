@@ -798,6 +798,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/device-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The printer groups the caller may see
+         * @description Every printer group the caller administers, an empty one included, and every other group the caller may see a printer in. Each lists only the printers the caller may see. The list is in name order, ignoring case.
+         *
+         *     A printer goes into a group as one grant on the printer: write-grant on device/<device_id> with relation group and subject device_group:<id>. Withdrawing that grant takes it out. Doing either takes administering both the printer and the group, and a printer joins only a group of an org it is already in.
+         */
+        get: operations["list-device-groups"];
+        put?: never;
+        /**
+         * Create a printer group
+         * @description Makes an empty printer group in this server's org and answers it. It takes the admin role on the org. A role written on the group afterwards, through write-grant on device_group/<id>, reaches every printer in it, including one put in later. A block on one printer still keeps a person off it.
+         *
+         *     A printer goes into a group as one grant on the printer: write-grant on device/<device_id> with relation group and subject device_group:<id>. Withdrawing that grant takes it out. Doing either takes administering both the printer and the group, and a printer joins only a group of an org it is already in.
+         */
+        post: operations["create-device-group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/device-groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename a printer group
+         * @description Changes the name the group is shown by. The id, and every grant written on it, stay as they are. It takes the admin role on the group's org. A group that does not exist is refused in the words a group the caller may not change is.
+         */
+        put: operations["rename-device-group"];
+        post?: never;
+        /**
+         * Delete a printer group
+         * @description Removes the group with every grant written on it and every printer's place in it, in one change. The printers stay, and so does every grant written on a printer itself. Anybody who reached a printer only through the group loses it. It takes the admin role on the group's org, and it is refused if it would take access from somebody the caller does not outrank on a printer the group reached.
+         */
+        delete: operations["delete-device-group"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices": {
         parameters: {
             query?: never;
@@ -1579,7 +1631,7 @@ export interface paths {
         };
         /**
          * The grants written on one object
-         * @description Every tuple written on this object, whoever holds it. Reading them takes the same grant that writing one takes: on a printer that is administer, on a resource kind it is configure_resource, and on an org it is the admin role written on that org. A caller who holds none of those is told the object is not there for them, in the same words they would be told about an object that does not exist.
+         * @description Every tuple written on this object, whoever holds it. Reading them takes the same grant that writing one takes: on a printer that is administer, on a resource kind it is configure_resource, on an org it is the admin role written on that org, and on a printer group it is the admin role on the group's org or manager on the group. A caller who holds none of those is told the object is not there for them, in the same words they would be told about an object that does not exist.
          */
         get: operations["list-grants"];
         put?: never;
@@ -4687,7 +4739,7 @@ export interface components {
              * @description The query parameter this filter is sent as.
              * @enum {string}
              */
-            param: "search" | "state" | "model" | "severity" | "tag";
+            param: "search" | "state" | "model" | "severity" | "tag" | "group";
             /** @description For multi: the values present among the printers this caller may see, and every value the request selected. */
             values?: components["schemas"]["DeviceFilterValue"][] | null;
         };
@@ -4697,8 +4749,26 @@ export interface components {
              * @description How many printers choosing this value would list, with every other filter applied and this filter's own selection ignored. For tag the selection stays applied, because tags narrow by AND: the printers carrying every chosen tag and this one.
              */
             count: number;
+            /** @description What a person reads for this value when it is not the value itself. A printer group is filtered by its id and read by its name. */
+            label?: string;
             /** @description One value the caller may filter by, spelled as the first device carrying it spells it. */
             value: string;
+        };
+        DeviceGroup: {
+            /** @description Whether the caller administers the group: writes its roles and puts printers in it. The admin of the group's org and a manager of the group do. Creating, renaming and deleting a group takes the org admin. */
+            administer: boolean;
+            /** @description The printers in the group the caller may see, by device id. A printer the caller is blocked on is left out, administrator or not. */
+            devices: string[] | null;
+            /**
+             * @description The group's identity. It is the id the grants are written on, as device_group:<id>, and it does not change when the group is renamed.
+             * @example 0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e
+             */
+            id: string;
+            /**
+             * @description What a person called the group.
+             * @example Showroom
+             */
+            name: string;
         };
         DeviceIssue: {
             /** @description What the machine itself said, in its own words, when the reason has such a word. Show it to a person rather than branching on it. */
@@ -5425,6 +5495,13 @@ export interface components {
             /** @description Who holds it: type:id for a principal, or type:id#relation for a userset such as group:eng#member. */
             subject: string;
         };
+        GroupNameBody: {
+            /**
+             * @description What to call the group. Spaces at either end are dropped.
+             * @example Showroom
+             */
+            name: string;
+        };
         HealthOutputBody: {
             /** @description The id of this server: random, written once on the first start, and the same after a restart or an address change. The mDNS record of every service this server announces carries it as the id key. */
             instance_id: string;
@@ -5882,6 +5959,10 @@ export interface components {
         };
         ListCredentialsOutputBody: {
             items: components["schemas"]["APICredential"][] | null;
+        };
+        ListDeviceGroupsOutputBody: {
+            /** @description The groups, in name order. */
+            items: components["schemas"]["DeviceGroup"][] | null;
         };
         ListGCodePresetsOutputBody: {
             items: components["schemas"]["GCodePreset"][] | null;
@@ -12624,6 +12705,276 @@ export interface operations {
             };
         };
     };
+    "list-device-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "administer": true,
+                     *           "devices": [
+                     *             "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+                     *           ],
+                     *           "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                     *           "name": "Showroom"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListDeviceGroupsOutputBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "create-device-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Showroom"
+                 *     }
+                 */
+                "application/json": components["schemas"]["GroupNameBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "administer": true,
+                     *       "devices": [],
+                     *       "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                     *       "name": "Showroom"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DeviceGroup"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "rename-device-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The group's id, as the listing reports it. */
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupNameBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "delete-device-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The group's id, as the listing reports it. */
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "list-devices": {
         parameters: {
             query?: {
@@ -12643,6 +12994,8 @@ export interface operations {
                 model?: string[] | null;
                 /** @description Return only the devices whose name, model, serial or unit id contains this text, ignoring case, and the devices whose model the catalogue shows under a name that contains it. It is a substring match, so the last digits of a serial read off the sticker are enough. The device id is not searched: it is minted here and means nothing to a person typing. */
                 search?: string;
+                /** @description Return only the printers in one of these printer groups, by the ids list-device-groups reports, comma separated. It narrows items and total and never the issues rollup, and it can only narrow: a printer in the group the caller may not see stays out, and a group the caller sees no printer in matches nothing. */
+                group?: string[] | null;
                 /** @description What to do with the devices an operator retired. exclude is the default and leaves them out, because a retired device is a record of a machine that is no longer here. include puts them back, which is how the records of a machine that changed hands are read. only answers with those alone. */
                 retired?: "exclude" | "include" | "only";
                 /** @description Return only the devices carrying an issue of one of these severities, comma separated: error, warning, info. It narrows items and total and never the issues rollup. */
@@ -17676,7 +18029,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The type of the object the grants are written on. */
-                object_type: "org" | "device" | "resource_kind";
+                object_type: "org" | "device_group" | "device" | "resource_kind";
                 /** @description The object's identifier, a DNS-1123 label. */
                 object_id: string;
             };
@@ -17762,7 +18115,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The type of the object the grants are written on. */
-                object_type: "org" | "device" | "resource_kind";
+                object_type: "org" | "device_group" | "device" | "resource_kind";
                 /** @description The object's identifier, a DNS-1123 label. */
                 object_id: string;
             };
@@ -17863,7 +18216,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The type of the object the grants are written on. */
-                object_type: "org" | "device" | "resource_kind";
+                object_type: "org" | "device_group" | "device" | "resource_kind";
                 /** @description The object's identifier, a DNS-1123 label. */
                 object_id: string;
             };

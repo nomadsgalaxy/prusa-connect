@@ -67,6 +67,13 @@ func (d *devices) List(
 		return httpapi.DevicePage{}, err
 	}
 
+	// One read for the whole page. The walk below keeps only the rows the
+	// caller may see, so a group shows up only beside a printer they may see.
+	grouped, err := d.graph.GroupsByDevice(ctx)
+	if err != nil {
+		return httpapi.DevicePage{}, err
+	}
+
 	// One reading for the whole page, taken before the walk. Every row then
 	// carries the generation its action set was read under, and a grant written
 	// during the walk moves the epoch a client compares against rather than
@@ -129,9 +136,10 @@ func (d *devices) List(
 			search:   filter.matchesSearch(facts),
 			tags:     entry.carriesTags(filter.tags) && entry.matchesLabels(filter.labels),
 			severity: filter.admitsSeverity(issues, query.WithIssues),
+			group:    filter.admitsGroups(grouped[row.ID]),
 		}
 
-		facetsOf.count(match, facts, tags, issues)
+		facetsOf.count(match, facts, tags, issues, grouped[row.ID])
 
 		if !match.all() {
 			return

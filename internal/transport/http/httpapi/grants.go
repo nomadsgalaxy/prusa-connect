@@ -30,7 +30,11 @@ const (
 // by the admin role written on it. It is the only object a fleet-wide grant
 // can be written on: one org tuple covers every printer the org holds,
 // including one admitted later.
-const administrableTypes = "org,device,resource_kind"
+//
+// device_group is here for the same reason. It is administered by the admin of
+// its org and by its own manager, and one tuple on it covers every printer in
+// the group, including one put in later.
+const administrableTypes = "org,device_group,device,resource_kind"
 
 // GrantStore is the authorization graph as the grant surface reads and writes
 // it. It is declared here because this is where it is consumed, and
@@ -69,6 +73,21 @@ type GrantStore interface {
 	// writes the admin role, and it takes configure_resource on the auth
 	// resource kind.
 	SetOrgRole(ctx context.Context, who authz.Subject, account authz.Subject, role authz.Relation) error
+
+	// DeviceGroups lists the printer groups the caller may see, with the
+	// printers in each the caller may see.
+	DeviceGroups(ctx context.Context, who authz.Subject) ([]authz.DeviceGroup, error)
+
+	// CreateDeviceGroup makes an empty printer group. It takes the admin role
+	// on the org.
+	CreateDeviceGroup(ctx context.Context, who authz.Subject, name string) (authz.DeviceGroup, error)
+
+	// RenameDeviceGroup changes the name a group is shown by.
+	RenameDeviceGroup(ctx context.Context, who authz.Subject, id, name string) error
+
+	// DeleteDeviceGroup removes a group with every grant on it and every
+	// printer's place in it.
+	DeleteDeviceGroup(ctx context.Context, who authz.Subject, id string) error
 }
 
 // Grant is one edge of the graph on the wire: object#relation@subject, in the
@@ -85,8 +104,8 @@ type Grant struct {
 // exported because Huma binds parameters by reflection and cannot write into an
 // unexported embedded field.
 type GrantRef struct {
-	ObjectType string `path:"object_type" enum:"org,device,resource_kind" doc:"The type of the object the grants are written on." example:"device"`
-	ObjectID   string `path:"object_id"                                   doc:"The object's identifier, a DNS-1123 label."        example:"9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93" maxLength:"63"`
+	ObjectType string `path:"object_type" enum:"org,device_group,device,resource_kind" doc:"The type of the object the grants are written on." example:"device"`
+	ObjectID   string `path:"object_id"                                                doc:"The object's identifier, a DNS-1123 label."        example:"9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93" maxLength:"63"`
 }
 
 type listGrantsInput struct {
@@ -173,7 +192,8 @@ func registerListGrants(api huma.API, store GrantStore) {
 		Summary:     "The grants written on one object",
 		Description: "Every tuple written on this object, whoever holds it. Reading them takes the " +
 			"same grant that writing one takes: on a printer that is administer, on a resource kind it is " +
-			"configure_resource, and on an org it is the admin role written on that org. A caller who " +
+			"configure_resource, on an org it is the admin role written on that org, and on a printer group " +
+			"it is the admin role on the group's org or manager on the group. A caller who " +
 			"holds none of those is told the object is not there for them, in the same words they " +
 			"would be told about an object that does not exist.",
 		Tags:   []string{"grants"},

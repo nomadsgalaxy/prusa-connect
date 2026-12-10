@@ -12,6 +12,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
 // storageGrants is the path the cases below drive: the grants written on the
@@ -224,20 +225,21 @@ func TestAWithdrawalNamesTheWholeTuple(t *testing.T) {
 }
 
 // TestGrantsOnATypeThisSurfaceCannotDecideAreRefused holds the one rule that
-// decides which objects this surface governs. A group and a printer group carry
-// grants and no owning level, so nothing can authorize a write on one and the
-// request is refused by the schema before the graph is asked.
+// decides which objects this surface governs. A group carries grants and no
+// owning level, so nothing can authorize a write on one and the request is
+// refused by the schema before the graph is asked.
 //
-// An org is on the other side of that line and is checked here too, because a
-// path the schema refuses and a path it admits are the two halves of one enum:
-// whoever administers the org decides that request, in the graph.
+// An org and a printer group are on the other side of that line and are
+// checked here too, because a path the schema refuses and a path it admits are
+// the two halves of one enum: whoever administers the org or the group decides
+// that request, in the graph.
 func TestGrantsOnATypeThisSurfaceCannotDecideAreRefused(t *testing.T) {
 	t.Parallel()
 
 	graph := &fakeGrantStore{}
 	handler := serverWithGrants(t, graph).Handler()
 
-	for _, path := range []string{"/api/v1/grants/group/maintenance", "/api/v1/grants/device_group/floor-one"} {
+	for _, path := range []string{"/api/v1/grants/group/maintenance"} {
 		rec := call(t, handler, http.MethodGet, path, "")
 
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
@@ -249,6 +251,12 @@ func TestGrantsOnATypeThisSurfaceCannotDecideAreRefused(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, "org:local", graph.read[0].String(),
 		"an org reached the schema and not the graph, so nobody can write a fleet-wide grant")
+
+	rec = call(t, handler, http.MethodGet, "/api/v1/grants/device_group/floor-one", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "device_group:floor-one", graph.read[1].String(),
+		"a printer group reached the schema and not the graph, so nobody can grant on one")
 }
 
 // TestEveryGrantRouteRefusesACallerWithNoIdentity is the refusal half of the
@@ -355,6 +363,12 @@ type fakeGrantStore struct {
 	withdrawn []authz.Tuple
 	roles     []authz.Tuple
 	callers   []authz.Subject
+
+	// groups is what DeviceGroups answers; groupNames and groupChanges are what
+	// the group routes handed the graph.
+	groups       []authz.DeviceGroup
+	groupNames   []string
+	groupChanges []string
 }
 
 var _ GrantStore = (*fakeGrantStore)(nil)
@@ -455,13 +469,80 @@ func (g *fakeGrantStore) SetOrgRole(
 	return nil
 }
 
+// DeviceGroups answers what the case seeded.
+func (g *fakeGrantStore) DeviceGroups(_ context.Context, who authz.Subject) ([]authz.DeviceGroup, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.refuse != nil {
+		return nil, g.refuse
+	}
+
+	g.callers = append(g.callers, who)
+
+	return g.groups, nil
+}
+
+// CreateDeviceGroup records the name and answers a group with a fixed id.
+func (g *fakeGrantStore) CreateDeviceGroup(
+	_ context.Context, who authz.Subject, name string,
+) (authz.DeviceGroup, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.refuse != nil {
+		return authz.DeviceGroup{}, g.refuse
+	}
+
+	g.callers = append(g.callers, who)
+	g.groupNames = append(g.groupNames, name)
+
+	return authz.DeviceGroup{ID: "g-1", Name: name, Administer: true}, nil
+}
+
+func (g *fakeGrantStore) RenameDeviceGroup(_ context.Context, who authz.Subject, id, name string) error {
+	return g.changeGroup(who, "rename "+id+" "+name)
+}
+
+func (g *fakeGrantStore) DeleteDeviceGroup(_ context.Context, who authz.Subject, id string) error {
+	return g.changeGroup(who, "delete "+id)
+}
+
+func (g *fakeGrantStore) changeGroup(who authz.Subject, change string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.refuse != nil {
+		return g.refuse
+	}
+
+	g.callers = append(g.callers, who)
+	g.groupChanges = append(g.groupChanges, change)
+
+	return nil
+}
+
+// grantRefusal is the refusal the graph gives a caller who administers nothing.
+func grantRefusal(t *testing.T) error {
+	t.Helper()
+
+	return fault.New(authz.CodeAccessDenied(), "the subject does not administer this device group")
+}
+
 // serverWithGrants is a server whose authorization graph is the caller's.
 func serverWithGrants(t *testing.T, graph GrantStore) *Server {
 	t.Helper()
 
+	return serverWithGrantsAs(t, graph, "user:operator")
+}
+
+// serverWithGrantsAs is serverWithGrants with the caller named, or none.
+func serverWithGrantsAs(t *testing.T, graph GrantStore, principal string) *Server {
+	t.Helper()
+
 	server, err := New(Config{
 		Version:    "test",
-		Principals: fixedPrincipal("user:operator"),
+		Principals: fixedPrincipal(principal),
 		Resources:  seededStore(),
 		Presets:    seededPresets(),
 		Endpoints:  seededEndpoints(),
