@@ -399,4 +399,153 @@ describe('DropChoice', () => {
     expect(onCancel).toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();
   });
+
+  // The panel stays in the page for the length of its exit animation. What it
+  // says then is read at the moment the drop is cleared.
+  const panel = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('[data-slot="alert-dialog-content"]');
+
+  const closingText = (): string => {
+    const closing = panel();
+    if (closing === null) throw new Error('the dialog is already gone');
+    expect(closing.getAttribute('data-state')).toBe('closed');
+
+    return closing.textContent;
+  };
+
+  it('keeps the dropped file in sight while it closes after a flash', async () => {
+    const screen = await render(DropChoice, {
+      props: props({ names: ['firmware.bbf'], onFlash: vi.fn() }),
+    });
+
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    // The page clears the flash with the drop.
+    await screen.rerender({ names: undefined, onFlash: undefined });
+
+    expect(closingText()).toContain('firmware.bbf');
+    expect(closingText()).not.toMatch(/\b0\b/u);
+    expect(closingText()).not.toContain('cannot flash');
+  });
+
+  it('keeps the dropped file in sight while it closes after a copy', async () => {
+    const screen = await render(DropChoice, {
+      props: props({ names: ['part.stl'], printTarget: undefined }),
+    });
+
+    await page.getByRole('button', { name: 'Copy to printer' }).click();
+    await screen.rerender({ names: undefined });
+
+    expect(closingText()).toContain('part.stl');
+    expect(closingText()).not.toMatch(/\b0\b/u);
+  });
+
+  it('keeps the dropped file in sight while it closes after a cancel', async () => {
+    const screen = await render(DropChoice, {
+      props: props({ names: ['firmware.bbf'], onFlash: vi.fn() }),
+    });
+
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await screen.rerender({ names: undefined, onFlash: undefined });
+
+    expect(closingText()).toContain('firmware.bbf');
+    expect(closingText()).not.toMatch(/\b0\b/u);
+    expect(closingText()).not.toContain('cannot flash');
+  });
+
+  // The choices as they are drawn: each radio with whether it is greyed, the
+  // file picker and the buttons.
+  const choicesNow = (): string => {
+    const closing = panel();
+    if (closing === null) throw new Error('the dialog is already gone');
+    const radios = [...closing.querySelectorAll('[role="radio"]')].map(
+      (radio) =>
+        `${radio.closest('label')?.textContent.trim() ?? ''}:${radio.hasAttribute('disabled') ? 'off' : 'on'}`,
+    );
+    const picker = closing
+      .querySelector('[data-slot="select-trigger"]')
+      ?.textContent.trim();
+    const buttons = [
+      ...closing.querySelectorAll('button:not([role="radio"])'),
+    ].map(
+      (button) =>
+        `${button.textContent.trim()}:${(button as HTMLButtonElement).disabled ? 'off' : 'on'}`,
+    );
+
+    return JSON.stringify({ radios, picker, buttons });
+  };
+  const closingChoices = (): string => {
+    expect(panel()?.getAttribute('data-state')).toBe('closed');
+
+    return choicesNow();
+  };
+
+  it('keeps a module action and the copy choice while it closes', async () => {
+    const action = {
+      namespace: 'simple-queue',
+      id: 'queue',
+      title: 'Add to queue',
+    };
+    const screen = await render(DropChoice, {
+      props: props({
+        names: ['part.stl'],
+        printTarget: undefined,
+        actions: [action],
+      }),
+    });
+    const open = choicesNow();
+
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    // The page clears the actions and the printer with the drop.
+    await screen.rerender({
+      names: undefined,
+      actions: [],
+      printTarget: undefined,
+    });
+
+    expect(closingChoices()).toBe(open);
+    expect(closingChoices()).toContain('Add to queue');
+  });
+
+  it('keeps the files and the picker of two print files while it closes', async () => {
+    const screen = await render(DropChoice, {
+      props: props({ names: ['a.bgcode', 'b.bgcode'] }),
+    });
+    const open = choicesNow();
+
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await screen.rerender({ names: undefined, printTarget: undefined });
+
+    expect(closingChoices()).toBe(open);
+    expect(closingChoices()).toContain('a.bgcode');
+  });
+
+  it('opens the next drop on its own default pick', async () => {
+    const screen = await render(DropChoice, {
+      props: props({ names: ['firmware.bbf'], onFlash: vi.fn() }),
+    });
+    await expect
+      .element(page.getByRole('radio', { name: /Flash firmware/u }))
+      .toBeChecked();
+
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await screen.rerender({ names: undefined });
+    await screen.rerender({ names: ['part.gcode'], onFlash: undefined });
+
+    await expect
+      .element(page.getByRole('radio', { name: /Print now/u }))
+      .toBeChecked();
+  });
+
+  it('starts over when one drop replaces another in the same update', async () => {
+    const screen = await render(DropChoice, {
+      props: props({ names: ['a.bgcode', 'b.bgcode'] }),
+    });
+    await page.getByRole('radio', { name: /Only copy/u }).click();
+
+    await screen.rerender({ names: ['c.bgcode', 'd.bgcode'] });
+
+    await expect
+      .element(page.getByRole('radio', { name: /Print one of them/u }))
+      .toBeChecked();
+  });
 });

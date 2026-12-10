@@ -43,12 +43,12 @@
   import type { DropChoiceProps } from './types';
 
   let {
-    names,
+    names: given,
     printer,
-    printTarget,
-    actions = [],
-    preset,
-    keep,
+    printTarget: givenTarget,
+    actions: givenActions = [],
+    preset: givenPreset,
+    keep: givenKeep,
     onConfirm,
     onFlash,
     onCancel,
@@ -56,6 +56,32 @@
 
   const keyOf = (action: { namespace: string; id: string }): string =>
     `action:${action.namespace}.${action.id}`;
+
+  // What the dialog was last opened with. The page clears `names` when the
+  // dialog closes, and the dialog stays in the page while it fades out, so
+  // what it shows is read from here and not from the props, which would draw
+  // "0 files" for the length of the fade.
+  let shown = $state.raw<
+    | {
+        names: readonly string[];
+        preset: DropChoiceProps['preset'];
+        keep: DropChoiceProps['keep'];
+        canFlash: boolean;
+        actions: NonNullable<DropChoiceProps['actions']>;
+        printTarget: DropChoiceProps['printTarget'];
+      }
+    | undefined
+  >(undefined);
+  const names = $derived(shown?.names);
+  const preset = $derived(shown?.preset);
+  const keep = $derived(shown?.keep);
+  // Whether the page offers the flash, the actions modules add and the
+  // printer to print on. They follow the page while the dialog is open and
+  // are kept as they were when the drop is cleared, which the page does
+  // together with clearing them.
+  const canFlash = $derived(shown?.canFlash ?? false);
+  const actions = $derived(shown?.actions ?? []);
+  const printTarget = $derived(shown?.printTarget);
 
   const count = $derived(names?.length ?? 0);
   const several = $derived(count > 1);
@@ -73,7 +99,7 @@
     (names ?? []).flatMap((name, at) => (isFirmwareName(name) ? [at] : [])),
   );
   const firmwareOne = $derived(firmwares.length === 1);
-  const flashable = $derived(firmwareOne && onFlash !== undefined);
+  const flashable = $derived(firmwareOne && canFlash);
 
   // Why Print now is not offered, said under it in place of what it does.
   const blocked = $derived.by((): string | undefined => {
@@ -94,8 +120,40 @@
   // greyed once the printer stops being able to flash, so the choices do not
   // vanish under the person.
   let offeredFlash = $state(false);
+  // Which of several files to print, by its place among the files dropped,
+  // so two files of the same name stay two. The first print file until the
+  // person picks another.
+  let chosen = $state<number | undefined>(undefined);
+  // The drop the pick was made for. A new drop, including one that replaces
+  // another in the same flush, is a new question and starts over.
+  let askedAbout: readonly string[] | undefined;
+  // The one $effect in this file that copies props into state, against the
+  // usual $derived. The page clears every prop when the dialog closes, and
+  // the dialog fades out afterwards, so what it shows must outlive the props
+  // going undefined, which a $derived cannot do.
   $effect.pre(() => {
-    if (names === undefined || picked !== undefined) return;
+    const dropped = given;
+    const preferred = givenPreset;
+    const kept = givenKeep;
+    const flashing = onFlash !== undefined;
+    const offered = givenActions;
+    const target = givenTarget;
+    if (dropped === undefined) {
+      askedAbout = undefined;
+
+      return;
+    }
+    shown = {
+      names: dropped,
+      preset: preferred,
+      keep: kept,
+      canFlash: flashing,
+      actions: offered,
+      printTarget: target,
+    };
+    if (askedAbout === dropped) return;
+    askedAbout = dropped;
+    chosen = undefined;
     picked = untrack(() => {
       if (preset !== undefined) return keyOf(preset);
 
@@ -108,11 +166,6 @@
     offeredFlash = untrack(() => flashable);
   });
   const choice = $derived(picked ?? 'copy');
-
-  // Which of several files to print, by its place among the files dropped,
-  // so two files of the same name stay two. The first print file until the
-  // person picks another.
-  let chosen = $state<number | undefined>(undefined);
   const printing = $derived(
     chosen !== undefined && printFiles.includes(chosen)
       ? chosen
@@ -147,28 +200,20 @@
   const confirm = (): void => {
     if (stale) return;
     if (choice === 'flash') {
-      picked = undefined;
-      offeredFlash = false;
       onFlash?.(firmwares[0] ?? 0);
 
       return;
     }
     const print = choice === 'print' ? printing : undefined;
     const action = actions.find((one) => keyOf(one) === choice);
-    picked = undefined;
-    chosen = undefined;
-    offeredFlash = false;
     onConfirm(print, action);
   };
 </script>
 
 <AlertDialog
-  open={names !== undefined}
+  open={given !== undefined}
   onOpenChange={(open: boolean) => {
     if (open) return;
-    picked = undefined;
-    chosen = undefined;
-    offeredFlash = false;
     onCancel();
   }}
 >
