@@ -3,9 +3,13 @@ package authz
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 )
 
 // A printer group is the object device_group with a name. The graph already
@@ -42,7 +46,27 @@ const (
 		WHERE (object_type = 'device_group' AND object_id = ?)
 		   OR (subject_type = 'device_group' AND subject_id = ?)`
 
-	selectDeviceGroupsSQL = `SELECT group_id, name FROM authz_device_group ORDER BY sort_key, group_id`
+	selectDeviceGroupsSQL = `SELECT g.group_id, g.name,
+			CASE WHEN EXISTS (
+				SELECT 1 FROM authz_device_group_default d WHERE d.group_id = g.group_id
+			) THEN 1 ELSE 0 END
+		FROM authz_device_group g
+		ORDER BY g.sort_key, g.group_id`
+
+	// The printers the directory holds. Only a printer joins the default
+	// group: a camera or a device of another kind is in no printer group by
+	// itself.
+	selectPrintersSQL = `SELECT device_id FROM authz_device WHERE kind = 'printer'`
+
+	selectDefaultGroupSQL = `SELECT group_id FROM authz_device_group_default WHERE org_id = ?`
+
+	// A choice that names the group already chosen changes nothing, so it does
+	// not move the epoch.
+	upsertDefaultGroupSQL = `INSERT INTO authz_device_group_default (org_id, group_id) VALUES (?, ?)
+		ON CONFLICT (org_id) DO UPDATE SET group_id = excluded.group_id
+		WHERE authz_device_group_default.group_id <> excluded.group_id`
+
+	deleteDefaultGroupSQL = `DELETE FROM authz_device_group_default WHERE org_id = ? AND group_id = ?`
 
 	// Which named group each device is directly in. The listing reads it once
 	// per page and keeps the rows of the devices it was already allowed to
@@ -71,6 +95,14 @@ type DeviceGroup struct {
 	// printers, so a page offers those controls only to somebody who may use
 	// them.
 	Administer bool
+
+	// Default says whether this is the group a new printer joins and a delete
+	// sends the printers it leaves in no group to.
+	Default bool
+
+	// Manage says whether the caller is the admin of the group's org, who
+	// alone renames it, deletes it and chooses the default.
+	Manage bool
 }
 
 // CreateDeviceGroup makes an empty group in this server's org and returns it.
@@ -113,7 +145,7 @@ func (s *Store) CreateDeviceGroup(ctx context.Context, who Subject, name string)
 		return DeviceGroup{}, err
 	}
 
-	return DeviceGroup{ID: group.id, Name: name, Administer: true}, nil
+	return DeviceGroup{ID: group.id, Name: name, Administer: true, Manage: true}, nil
 }
 
 // RenameDeviceGroup changes the name a group is shown by. The id the grants
@@ -176,20 +208,31 @@ func (s *Store) DeleteDeviceGroup(ctx context.Context, who Subject, id string) e
 			return 0, failed
 		}
 
+		before := indexTuples(tuples)
+
+		fallback, failed := s.fallbackOf(ctx, tx, before, group)
+		if failed != nil {
+			return 0, failed
+		}
+
 		remaining := slices.DeleteFunc(slices.Clone(tuples), func(t Tuple) bool {
 			return t.object == group || (t.subject.typ == TypeDeviceGroup && t.subject.id == group.id)
 		})
 
-		before, after := indexTuples(tuples), indexTuples(remaining)
+		after := indexTuples(append(remaining, fallback...))
 
-		for _, object := range objectsCarryingActions(tuples) {
-			if failed = mayRemove(who, object, before.accessOn(object), after.accessOn(object)); failed != nil {
-				return 0, failed
-			}
+		if failed = boundOnEveryPrinter(who, tuples, before, after); failed != nil {
+			return 0, failed
 		}
 
 		if _, failed = tx.ExecContext(ctx, s.q(deleteDeviceGroupTuplesSQL), group.id, group.id); failed != nil {
 			return 0, storeFailure("delete device group tuples", failed)
+		}
+
+		for _, tuple := range fallback {
+			if _, failed = tx.ExecContext(ctx, s.q(insertTupleSQL), tupleArgs(tuple)...); failed != nil {
+				return 0, storeFailure("insert default group membership", failed)
+			}
 		}
 
 		// The org edge was there, or the caller would have been refused, so this
@@ -201,6 +244,266 @@ func (s *Store) DeleteDeviceGroup(ctx context.Context, who Subject, id string) e
 
 		return 1, nil
 	})
+}
+
+// fallbackOf is the memberships a delete of this group writes: each printer it
+// leaves in no group joins its org's default group. It refuses a delete of the
+// default itself, because then there would be nowhere to send them.
+func (s *Store) fallbackOf(ctx context.Context, tx *sql.Tx, g *graph, group Object) ([]Tuple, error) {
+	var out []Tuple
+
+	printers, readErr := s.printerIDs(ctx, tx)
+	if readErr != nil {
+		return nil, readErr
+	}
+
+	for _, org := range g.groupOrgs(group.id) {
+		chosen, err := s.defaultGroupOf(ctx, tx, org)
+		if err != nil {
+			return nil, err
+		}
+
+		if chosen == group.id {
+			return nil, defaultGroupInUse.New("the default printer group cannot be deleted while it is the default").
+				With(paramObject(group))
+		}
+
+		if chosen == "" {
+			continue
+		}
+
+		for device, groups := range g.deviceGroup {
+			if !printers[device] || !slices.Contains(g.deviceOrg[device], org) ||
+				!slices.Equal(slices.Compact(slices.Sorted(slices.Values(groups))), []string{group.id}) {
+				continue
+			}
+
+			joined, tupleErr := NewTuple(Object{typ: TypeDevice, id: device}, RelGroup,
+				Subject{typ: TypeDeviceGroup, id: chosen})
+			if tupleErr != nil {
+				return nil, tupleErr
+			}
+
+			out = append(out, joined)
+		}
+	}
+
+	return out, nil
+}
+
+// defaultGroupOf is the id of an org's default group, or empty when it has none.
+func (s *Store) defaultGroupOf(ctx context.Context, q queryer, org string) (string, error) {
+	var group string
+
+	err := q.QueryRowContext(ctx, s.q(selectDefaultGroupSQL), org).Scan(&group)
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", storeFailure("read the default device group", err)
+	default:
+		return group, nil
+	}
+}
+
+// SetDefaultDeviceGroup makes a group the one new printers of its org join, and
+// the one a delete sends the printers it leaves in no group to. Only the org's
+// admin may: it decides where every printer admitted from now on lands.
+//
+// It moves no printer the org already has unless adopt is set. Then every
+// printer of the org that is in no group joins it in the same change, bounded
+// like any write that hands out access: it may confer nothing on a printer the
+// caller does not hold there. Adopting is a choice and not a side effect,
+// because it gives the group's roles on printers nobody looked at.
+func (s *Store) SetDefaultDeviceGroup(ctx context.Context, who Subject, id string, adopt bool) error {
+	group, err := NewObject(TypeDeviceGroup, id)
+	if err != nil {
+		return err
+	}
+
+	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
+		if refused := s.mayAdministerGroupOrg(ctx, tx, who, group); refused != nil {
+			return 0, refused
+		}
+
+		tuples, failed := loadTuples(ctx, tx, s.dialect)
+		if failed != nil {
+			return 0, failed
+		}
+
+		before := indexTuples(tuples)
+
+		changed, adopted, failed := s.chooseDefault(ctx, tx, before, group, adopt)
+		if failed != nil {
+			return 0, failed
+		}
+
+		if len(adopted) == 0 {
+			moved.movedNoProjection()
+
+			return changed, nil
+		}
+
+		after := indexTuples(append(slices.Clone(tuples), adopted...))
+
+		if failed = boundOnEveryPrinter(who, tuples, before, after); failed != nil {
+			return 0, failed
+		}
+
+		// Nothing is reported on the scope for the adoption, so the recompile
+		// is the whole graph: it reaches every printer that was in no group.
+		for _, tuple := range adopted {
+			written, insertErr := s.rowsAffected(ctx, tx, insertTupleSQL, "adopt a printer", tupleArgs(tuple)...)
+			if insertErr != nil {
+				return 0, insertErr
+			}
+
+			changed += written
+		}
+
+		return changed, nil
+	})
+}
+
+// chooseDefault writes the choice for each org the group is in, and answers
+// how many rows moved and, when adopt is set, the memberships the printers in
+// no group would take.
+func (s *Store) chooseDefault(
+	ctx context.Context, tx *sql.Tx, g *graph, group Object, adopt bool,
+) (int64, []Tuple, error) {
+	var (
+		changed int64
+		adopted []Tuple
+	)
+
+	printers, readErr := s.printerIDs(ctx, tx)
+	if readErr != nil {
+		return 0, nil, readErr
+	}
+
+	for _, org := range g.groupOrgs(group.id) {
+		written, err := s.rowsAffected(ctx, tx, upsertDefaultGroupSQL, "choose the default device group",
+			org, group.id)
+		if err != nil {
+			return 0, nil, err
+		}
+
+		changed += written
+
+		if adopt {
+			adopted = append(adopted, ungroupedOf(g, org, group, printers)...)
+		}
+	}
+
+	return changed, adopted, nil
+}
+
+// boundOnEveryPrinter is the bound a change to a group's printers meets on each
+// printer the graph names, the one authorizeAcross applies to an org or group
+// tuple: it may take nothing from a principal the caller does not outrank and
+// confer nothing the caller does not hold there.
+func boundOnEveryPrinter(who Subject, tuples []Tuple, before, after *graph) error {
+	for _, object := range objectsCarryingActions(tuples) {
+		held, gained := before.accessOn(object), after.accessOn(object)
+
+		if err := mayRemove(who, object, held, gained); err != nil {
+			return err
+		}
+
+		if err := mayConfer(who, object, held, gained); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// ungroupedOf is a membership of this group for every printer of the org that
+// is in no group.
+func ungroupedOf(g *graph, org string, group Object, printers map[string]bool) []Tuple {
+	var out []Tuple
+
+	for device, orgs := range g.deviceOrg {
+		if !printers[device] || !slices.Contains(orgs, org) || len(g.deviceGroup[device]) > 0 {
+			continue
+		}
+
+		out = append(out, Tuple{
+			object:   Object{typ: TypeDevice, id: device},
+			relation: RelGroup,
+			subject:  Subject{typ: TypeDeviceGroup, id: group.id},
+		})
+	}
+
+	slices.SortFunc(out, func(a, b Tuple) int { return strings.Compare(a.object.id, b.object.id) })
+
+	return out
+}
+
+// ClearDefaultDeviceGroup stops this group being the default, which leaves its
+// org with none. New printers then join no group, and a delete leaves its
+// printers in none. Naming a group that is not the default changes nothing.
+// It takes the admin role on the group's org, as choosing it did.
+func (s *Store) ClearDefaultDeviceGroup(ctx context.Context, who Subject, id string) error {
+	group, err := NewObject(TypeDeviceGroup, id)
+	if err != nil {
+		return err
+	}
+
+	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
+		if refused := s.mayAdministerGroupOrg(ctx, tx, who, group); refused != nil {
+			return 0, refused
+		}
+
+		tuples, failed := loadTuples(ctx, tx, s.dialect)
+		if failed != nil {
+			return 0, failed
+		}
+
+		moved.movedNoProjection()
+
+		var cleared int64
+
+		for _, org := range indexTuples(tuples).groupOrgs(group.id) {
+			written, deleteErr := s.rowsAffected(ctx, tx, deleteDefaultGroupSQL, "clear the default device group",
+				org, group.id)
+			if deleteErr != nil {
+				return 0, deleteErr
+			}
+
+			cleared += written
+		}
+
+		return cleared, nil
+	})
+}
+
+// printerIDs is every printer the directory holds, as a set.
+func (s *Store) printerIDs(ctx context.Context, q queryer) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, s.q(selectPrintersSQL))
+	if err != nil {
+		return nil, storeFailure("read the printers", err)
+	}
+
+	defer func() { _ = rows.Close() }() // the scan error below is the one worth reporting
+
+	out := make(map[string]bool)
+
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, storeFailure("scan a printer", err)
+		}
+
+		out[id] = true
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, storeFailure("read the printers", err)
+	}
+
+	return out, nil
 }
 
 // DeviceGroups lists the groups this caller may see, in name order. An
@@ -238,12 +541,19 @@ func (s *Store) DeviceGroups(ctx context.Context, who Subject) ([]DeviceGroup, e
 	out := []DeviceGroup{}
 
 	for rows.Next() {
-		var group DeviceGroup
-		if err = rows.Scan(&group.ID, &group.Name); err != nil {
+		var (
+			group     DeviceGroup
+			isDefault int
+		)
+		if err = rows.Scan(&group.ID, &group.Name, &isDefault); err != nil {
 			return nil, storeFailure("scan device group", err)
 		}
 
+		group.Default = isDefault == 1
 		group.Administer = administersDeviceGroup(g, who, group.ID)
+		group.Manage = slices.ContainsFunc(g.groupOrgs(group.ID), func(org string) bool {
+			return administersOrg(g, who, Object{typ: TypeOrg, id: org})
+		})
 
 		for _, device := range members[group.ID] {
 			if observed[device] {
@@ -479,4 +789,60 @@ func (s *Store) mayPlace(ctx context.Context, tx *sql.Tx, who Subject, grant Tup
 // group that does not exist reaches it by the same path.
 func deniedOnDeviceGroup(group Object) error {
 	return accessDenied.New("the subject does not administer this device group").With(paramObject(group))
+}
+
+// deviceKnown reports whether the directory already holds this id, read inside
+// the writing transaction.
+func (s *Store) deviceKnown(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+	var kind string
+
+	err := tx.QueryRowContext(ctx, s.q(selectDeviceKindSQL), id).Scan(&kind)
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, storeFailure("read the registered kind", err)
+	default:
+		return true, nil
+	}
+}
+
+// defaultMemberships puts a device registered for the first time into the
+// default group of each org it arrives in. Only the first registration does:
+// a printer somebody took out of the group stays out when it dials in again.
+func (s *Store) defaultMemberships(
+	ctx context.Context, tx *sql.Tx, device DeviceRow, structure []Tuple,
+) ([]Tuple, error) {
+	// The default is a printer group. A camera or a device of a kind an
+	// extension declared is placed by whoever declared it.
+	if device.kind() != ref.DeviceKindPrinter {
+		return nil, nil
+	}
+
+	var out []Tuple
+
+	for _, tuple := range structure {
+		if tuple.object.typ != TypeDevice || tuple.object.id != device.ID || tuple.relation != RelOrg {
+			continue
+		}
+
+		chosen, err := s.defaultGroupOf(ctx, tx, tuple.subject.id)
+		if err != nil {
+			return nil, err
+		}
+
+		if chosen == "" {
+			continue
+		}
+
+		joined, err := NewTuple(tuple.object, RelGroup, Subject{typ: TypeDeviceGroup, id: chosen})
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, joined)
+	}
+
+	return out, nil
 }

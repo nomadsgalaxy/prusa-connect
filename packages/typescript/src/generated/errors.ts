@@ -29,6 +29,7 @@ export type ErrorCode =
   | "core.auth/CROSS_ORIGIN_REFUSED"
   | "core.auth/DECLARATION_REFUSED"
   | "core.auth/DECLARED_GRANT_REFUSED"
+  | "core.auth/DEFAULT_GROUP_IN_USE"
   | "core.auth/DEVICE_KIND_CONFLICT"
   | "core.auth/GRAPH_UNAVAILABLE"
   | "core.auth/HOST_REFUSED"
@@ -242,6 +243,7 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.auth/CROSS_ORIGIN_REFUSED": { status: 403, retryable: false, params: ["method", "path"], summary: "A page on another origin sent a write", action: "Send it from a page this server serves, or add the page's origin under Settings, allowed origins. A client that is not a browser sends no Origin header and is not refused." },
   "core.auth/DECLARATION_REFUSED": { status: 400, retryable: false, params: ["object", "type", "name"], summary: "The extension may not declare a permission on that object", action: "Declare on a resource kind this extension contributes, which is resource_kind:<namespace>/<name>. A permission declared on a core object type is held by every administrator of every object of that type." },
   "core.auth/DECLARED_GRANT_REFUSED": { status: 400, retryable: false, params: ["object", "type", "name", "action", "kind"], summary: "The declared permission cannot be granted that way", action: "Grant a declared permission on a device whose kind an installed adapter declared it for. An org, a group and a device group span device kinds, a retired name is never reused, and a condition may not qualify a read action." },
+  "core.auth/DEFAULT_GROUP_IN_USE": { status: 409, retryable: false, params: ["object"], summary: "The default printer group cannot be deleted", action: "Make another group the default first. New printers join the default group, and a delete moves the printers it leaves in no group there, so one has to stay." },
   "core.auth/DEVICE_KIND_CONFLICT": { status: 409, retryable: false, params: ["id", "kind"], summary: "That identifier already names a device of another kind", action: "Give the device an identifier no other device uses. The directory is one identifier space, so a camera registered over a printer of the same identifier would carry that printer's grants." },
   "core.auth/GRAPH_UNAVAILABLE": { status: 500, retryable: true, params: [], summary: "The authorization graph could not be read", action: "Nothing the caller can do. Quote the trace id when reporting it." },
   "core.auth/HOST_REFUSED": { status: 403, retryable: false, params: ["name"], summary: "This server serves no request with no credential to a name it does not know", action: "Open the server by its IP address, then add this name under Settings, Server, Network, such as http://printers.example:8080. It can also go under core.api.allowed_origins in the configuration file. Until then the server refuses every client sent to this name, a browser or not, because a web page could have pointed the name at it." },

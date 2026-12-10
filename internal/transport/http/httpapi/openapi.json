@@ -2520,6 +2520,16 @@
         ],
         "type": "object"
       },
+      "DefaultGroupBody": {
+        "additionalProperties": false,
+        "properties": {
+          "adopt_ungrouped": {
+            "description": "Also put every printer of the org that is in no group into this group now. It gives the group's roles on those printers, so it is off unless asked for.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "DeleteStorageEntriesInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3122,6 +3132,10 @@
             "description": "Whether the caller administers the group: writes its roles and puts printers in it. The admin of the group's org and a manager of the group do. Creating, renaming and deleting a group takes the org admin.",
             "type": "boolean"
           },
+          "default": {
+            "description": "Whether this is the org's default group: a printer registered for the first time joins it, and deleting another group moves the printers that delete leaves in no group into it.",
+            "type": "boolean"
+          },
           "devices": {
             "description": "The printers in the group the caller may see, by device id. A printer the caller is blocked on is left out, administrator or not.",
             "items": {
@@ -3139,6 +3153,10 @@
             ],
             "type": "string"
           },
+          "manage": {
+            "description": "Whether the caller is the admin of the group's org, who alone renames the group, deletes it and chooses the default.",
+            "type": "boolean"
+          },
           "name": {
             "description": "What a person called the group.",
             "examples": [
@@ -3151,7 +3169,9 @@
           "id",
           "name",
           "devices",
-          "administer"
+          "administer",
+          "default",
+          "manage"
         ],
         "type": "object"
       },
@@ -17866,10 +17886,12 @@
                   "items": [
                     {
                       "administer": true,
+                      "default": true,
                       "devices": [
                         "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
                       ],
                       "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                      "manage": true,
                       "name": "Showroom"
                     }
                   ]
@@ -17939,8 +17961,10 @@
               "application/json": {
                 "example": {
                   "administer": true,
+                  "default": false,
                   "devices": [],
                   "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                  "manage": true,
                   "name": "Showroom"
                 },
                 "schema": {
@@ -17999,7 +18023,7 @@
     },
     "/api/v1/device-groups/{group_id}": {
       "delete": {
-        "description": "Removes the group with every grant written on it and every printer's place in it, in one change. The printers stay, and so does every grant written on a printer itself. Anybody who reached a printer only through the group loses it. It takes the admin role on the group's org, and it is refused if it would take access from somebody the caller does not outrank on a printer the group reached.",
+        "description": "Removes the group with every grant written on it and every printer's place in it, in one change. The printers stay, and so does every grant written on a printer itself. Anybody who reached a printer only through the group loses it. It takes the admin role on the group's org, and it is refused if it would take access from somebody the caller does not outrank on a printer the group reached. A printer the delete leaves in no group joins the org's default group, and the default itself is refused with 409 until another group is the default.",
         "operationId": "delete-device-group",
         "parameters": [
           {
@@ -18050,6 +18074,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -18167,6 +18201,177 @@
           "device-groups"
         ],
         "x-sample-excuse": "204. The name is what the caller sent, and the group listing is where a page reads it back"
+      }
+    },
+    "/api/v1/device-groups/{group_id}/default": {
+      "delete": {
+        "description": "Leaves the org with no default group, if this group is the default, and does nothing otherwise. New printers then join no group, and a delete leaves its printers in none. It takes the admin role on the org.",
+        "operationId": "clear-default-device-group",
+        "parameters": [
+          {
+            "description": "The group's id, as the listing reports it.",
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "description": "The group's id, as the listing reports it.",
+              "examples": [
+                "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stop a printer group being the default",
+        "tags": [
+          "device-groups"
+        ],
+        "x-sample-excuse": "204, for the same reason the resource delete is"
+      },
+      "put": {
+        "description": "Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.",
+        "operationId": "set-default-device-group",
+        "parameters": [
+          {
+            "description": "The group's id, as the listing reports it.",
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "description": "The group's id, as the listing reports it.",
+              "examples": [
+                "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultGroupBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make a printer group the default",
+        "tags": [
+          "device-groups"
+        ],
+        "x-sample-excuse": "204. The group listing marks the default, and is where a page reads it back"
       }
     },
     "/api/v1/devices": {

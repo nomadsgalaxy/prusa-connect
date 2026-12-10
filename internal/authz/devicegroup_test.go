@@ -1,10 +1,13 @@
 package authz
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 )
 
 // groupFixtureTuples is a server after its first run with four printers: one
@@ -337,8 +340,17 @@ func TestTheGroupListShowsWhatTheCallerMaySee(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, groups, 2)
 		require.Equal(t, "Annex", groups[0].Name, "the list is in name order, ignoring case")
-		require.Equal(t,
-			DeviceGroup{ID: floor.ID, Name: "Floor", Devices: []string{"p-one", "p-two"}, Administer: true}, groups[1])
+		require.Equal(
+			t,
+			DeviceGroup{
+				ID:         floor.ID,
+				Name:       "Floor",
+				Devices:    []string{"p-one", "p-two"},
+				Administer: true,
+				Manage:     true,
+			},
+			groups[1],
+		)
 
 		// An administrator blocked off a printer does not see it in the group.
 		_, err = store.WriteGrant(t.Context(), root, onGroup(t, floor.ID, "manager", "user:sam"))
@@ -416,5 +428,308 @@ func TestAGroupManagerCannotTakeAnythingFromTheOrgAdmin(t *testing.T) {
 
 		require.NoError(t, store.WithdrawGrant(t.Context(), root, onGroup(t, group.ID, "manager", "user:sam")))
 		require.NoError(t, store.DeleteDeviceGroup(t.Context(), root, group.ID))
+	})
+}
+
+// groupsOf is the groups one device is directly in, read off the tuples.
+func groupsOf(tb testing.TB, store *Store, device string) []string {
+	tb.Helper()
+
+	byDevice, err := store.GroupsByDevice(tb.Context())
+	require.NoError(tb, err)
+
+	var out []string
+	for _, group := range byDevice[device] {
+		out = append(out, group.Name)
+	}
+
+	return out
+}
+
+// TestANewPrinterJoinsTheDefaultGroup is the catch-all. A printer registered
+// for the first time lands in the org's default group, so the roles written
+// there reach it straight away. A printer the directory already holds is not
+// moved when it dials in again, because somebody may have taken it out.
+func TestANewPrinterJoinsTheDefaultGroup(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		_, err = store.WriteGrant(t.Context(), root, onGroup(t, pool.ID, "viewer", "user:mallory"))
+		require.NoError(t, err)
+
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, false))
+		require.Empty(t, groupsOf(t, store, "p-one"), "choosing a default moved a printer nobody asked to move")
+
+		arrive := func(id string) {
+			require.NoError(t, store.RegisterDevice(t.Context(), DeviceRow{ID: id, Name: id},
+				mustTuple(t, "device:"+id+"#org@org:local")))
+		}
+
+		arrive("p-new")
+		require.Equal(t, []string{"Pool"}, groupsOf(t, store, "p-new"))
+		requireScopedMatchesWhole(t, store)
+		requireCan(t, store, "user:mallory", ActionObserve, "p-new", true)
+
+		// Taken out by hand, it stays out when it dials in again.
+		require.NoError(t, store.WithdrawGrant(t.Context(), root, inGroup(t, "p-new", pool.ID)))
+		arrive("p-new")
+		require.Empty(t, groupsOf(t, store, "p-new"))
+
+		arrive("p-one")
+		require.Empty(t, groupsOf(t, store, "p-one"), "a printer already registered joined the default")
+
+		// A printer of another org does not join this org's default.
+		require.NoError(t, store.RegisterDevice(t.Context(), DeviceRow{ID: "p-far", Name: "far"},
+			mustTuple(t, "device:p-far#org@org:other")))
+		require.Empty(t, groupsOf(t, store, "p-far"))
+	})
+}
+
+// TestChoosingADefaultCanAdoptThePrintersInNoGroup is the migration for a
+// server that already has printers. It is opt-in, because adopting a printer
+// gives the group's roles on it, and that is somebody's decision to make.
+func TestChoosingADefaultCanAdoptThePrintersInNoGroup(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+
+		lab, err := store.CreateDeviceGroup(t.Context(), root, "Lab")
+		require.NoError(t, err)
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+
+		_, err = store.WriteGrant(t.Context(), root, inGroup(t, "p-one", lab.ID))
+		require.NoError(t, err)
+
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, true))
+
+		require.Equal(t, []string{"Lab"}, groupsOf(t, store, "p-one"), "a grouped printer was adopted")
+
+		for _, id := range []string{"p-two", "p-three", "p-four"} {
+			require.Equalf(t, []string{"Pool"}, groupsOf(t, store, id), "%s was not adopted", id)
+		}
+
+		require.Empty(t, groupsOf(t, store, "p-other"), "a printer of another org was adopted")
+		requireScopedMatchesWhole(t, store)
+	})
+}
+
+// TestTheDefaultGroupIsKeptAndCatchesWhatADeleteLeaves holds both halves of the
+// delete rule. The default itself cannot be deleted until another group is the
+// default. Deleting any other group sends each printer it leaves in no group
+// to the default, and a printer still in another group stays where it is.
+func TestTheDefaultGroupIsKeptAndCatchesWhatADeleteLeaves(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		showroom, err := store.CreateDeviceGroup(t.Context(), root, "Showroom")
+		require.NoError(t, err)
+		lab, err := store.CreateDeviceGroup(t.Context(), root, "Lab")
+		require.NoError(t, err)
+
+		for _, write := range []Tuple{
+			inGroup(t, "p-one", showroom.ID),
+			inGroup(t, "p-two", showroom.ID),
+			inGroup(t, "p-two", lab.ID),
+		} {
+			_, err = store.WriteGrant(t.Context(), root, write)
+			require.NoError(t, err)
+		}
+
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, false))
+
+		requireCode(t, store.DeleteDeviceGroup(t.Context(), root, pool.ID), CodeDefaultGroupInUse())
+
+		require.NoError(t, store.DeleteDeviceGroup(t.Context(), root, showroom.ID))
+		require.Equal(t, []string{"Pool"}, groupsOf(t, store, "p-one"))
+		require.Equal(t, []string{"Lab"}, groupsOf(t, store, "p-two"))
+		requireScopedMatchesWhole(t, store)
+
+		groups, err := store.DeviceGroups(t.Context(), root)
+		require.NoError(t, err)
+		require.True(t, groups[slices.IndexFunc(groups, func(g DeviceGroup) bool { return g.ID == pool.ID })].Default)
+		require.False(t, groups[slices.IndexFunc(groups, func(g DeviceGroup) bool { return g.ID == lab.ID })].Default)
+
+		// Once another group is the default, the old one may go.
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, lab.ID, false))
+		require.NoError(t, store.DeleteDeviceGroup(t.Context(), root, pool.ID))
+		require.Equal(t, []string{"Lab"}, groupsOf(t, store, "p-one"))
+
+		// With no default, a delete leaves its printers in no group.
+		requireCode(t, store.ClearDefaultDeviceGroup(t.Context(), root, showroom.ID), CodeAccessDenied())
+		requireCode(t, store.DeleteDeviceGroup(t.Context(), root, lab.ID), CodeDefaultGroupInUse())
+		require.NoError(t, store.ClearDefaultDeviceGroup(t.Context(), root, lab.ID))
+		require.NoError(t, store.DeleteDeviceGroup(t.Context(), root, lab.ID))
+		require.Empty(t, groupsOf(t, store, "p-one"))
+	})
+}
+
+// TestOnlyTheOrgAdminChoosesTheDefault keeps the catch-all an org decision. A
+// group's manager administers the group's roles and not which group every new
+// printer lands in, and a group that is not there is refused as one the caller
+// may not touch.
+func TestOnlyTheOrgAdminChoosesTheDefault(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+		sam := subjectOf(t, "user:sam")
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		_, err = store.WriteGrant(t.Context(), root, onGroup(t, pool.ID, "manager", "user:sam"))
+		require.NoError(t, err)
+
+		requireCode(t, store.SetDefaultDeviceGroup(t.Context(), sam, pool.ID, true), CodeAccessDenied())
+		requireCode(t, store.SetDefaultDeviceGroup(t.Context(), root, "no-such-group", false), CodeAccessDenied())
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, false))
+		requireCode(t, store.ClearDefaultDeviceGroup(t.Context(), sam, pool.ID), CodeAccessDenied())
+		require.Empty(t, groupsOf(t, store, "p-two"), "a refused choice adopted printers anyway")
+	})
+}
+
+// TestAdoptingConfersNothingTheAdminDoesNotHold is the bound on the migration.
+// An org admin blocked off one printer in no group may not hand the default
+// group's roles out on it by adopting it, the same bound an org grant meets.
+// Choosing the default without adopting still works.
+func TestAdoptingConfersNothingTheAdminDoesNotHold(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		_, err = store.WriteGrant(t.Context(), root, onGroup(t, pool.ID, "viewer", "user:mallory"))
+		require.NoError(t, err)
+		require.NoError(t, store.Write(t.Context(), mustTuple(t, "device:p-three#blocked@user:root")))
+
+		requireCode(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, true), CodeAccessDenied())
+		requireCan(t, store, "user:mallory", ActionObserve, "p-three", false)
+		require.Empty(t, groupsOf(t, store, "p-two"), "a refused adoption moved a printer anyway")
+
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, false))
+	})
+}
+
+// TestOnlyPrintersJoinTheDefaultGroup keeps the catch-all to what it is named
+// for. A camera standing on its own, or a device of a kind an extension
+// declared, carries an org edge and no group, and neither the adoption nor a
+// first registration puts it in the printer group.
+func TestOnlyPrintersJoinTheDefaultGroup(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+
+		require.NoError(t, store.RegisterDevice(t.Context(),
+			DeviceRow{ID: "cam-alone", Name: "Bench camera", Kind: ref.DeviceKindCamera},
+			mustTuple(t, "device:cam-alone#org@org:local")))
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, true))
+
+		require.Empty(t, groupsOf(t, store, "cam-alone"), "the adoption took a camera")
+		require.Equal(t, []string{"Pool"}, groupsOf(t, store, "p-two"))
+
+		require.NoError(t, store.RegisterDevice(t.Context(),
+			DeviceRow{ID: "cam-new", Name: "New camera", Kind: ref.DeviceKindCamera},
+			mustTuple(t, "device:cam-new#org@org:local")))
+		require.Empty(t, groupsOf(t, store, "cam-new"), "a first registration put a camera in the default")
+	})
+}
+
+// TestTheListSaysWhoManagesAGroup separates the two kinds of administrator, so
+// a page offers the org admin's controls (rename, delete, the default) only to
+// the org admin and not to a manager of the group.
+func TestTheListSaysWhoManagesAGroup(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		_, err = store.WriteGrant(t.Context(), root, onGroup(t, pool.ID, "manager", "user:sam"))
+		require.NoError(t, err)
+
+		groups, err := store.DeviceGroups(t.Context(), root)
+		require.NoError(t, err)
+		require.True(t, groups[0].Manage)
+
+		groups, err = store.DeviceGroups(t.Context(), subjectOf(t, "user:sam"))
+		require.NoError(t, err)
+		require.True(t, groups[0].Administer)
+		require.False(t, groups[0].Manage)
+	})
+}
+
+// TestClearingAGroupThatIsNotTheDefaultChangesNothing keeps the clear from
+// reaching past the group its path names.
+func TestClearingAGroupThatIsNotTheDefaultChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		lab, err := store.CreateDeviceGroup(t.Context(), root, "Lab")
+		require.NoError(t, err)
+
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, false))
+		require.NoError(t, store.ClearDefaultDeviceGroup(t.Context(), root, lab.ID))
+		requireCode(t, store.DeleteDeviceGroup(t.Context(), root, pool.ID), CodeDefaultGroupInUse())
+	})
+}
+
+// TestTheFallbackIsBoundedLikeTheDelete is the delete's bound read across the
+// printers it moves. An org admin blocked off a printer may not delete the
+// group that printer is in when the delete would hand the default group's
+// roles out on it, and the refused delete changes nothing.
+func TestTheFallbackIsBoundedLikeTheDelete(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		lab, err := store.CreateDeviceGroup(t.Context(), root, "Lab")
+		require.NoError(t, err)
+
+		for _, write := range []Tuple{
+			onGroup(t, pool.ID, "viewer", "user:mallory"),
+			inGroup(t, "p-three", lab.ID),
+		} {
+			_, err = store.WriteGrant(t.Context(), root, write)
+			require.NoError(t, err)
+		}
+
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, false))
+		require.NoError(t, store.Write(t.Context(), mustTuple(t, "device:p-three#blocked@user:root")))
+
+		requireCode(t, store.DeleteDeviceGroup(t.Context(), root, lab.ID), CodeAccessDenied())
+		require.Equal(t, []string{"Lab"}, groupsOf(t, store, "p-three"))
+		requireCan(t, store, "user:mallory", ActionObserve, "p-three", false)
 	})
 }

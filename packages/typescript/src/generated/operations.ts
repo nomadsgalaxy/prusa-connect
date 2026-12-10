@@ -16,6 +16,7 @@ export const operationTable = {
   "check-access": { id: "check-access", method: "POST", path: "/api/v1/access/check", body: "application/json", response: "json", anonymous: false },
   "check-setup-oidc": { id: "check-setup-oidc", method: "POST", path: "/api/v1/setup/oidc", body: "application/json", response: "json", anonymous: true },
   "check-setup-storage": { id: "check-setup-storage", method: "POST", path: "/api/v1/setup/storage", body: "application/json", response: "json", anonymous: true },
+  "clear-default-device-group": { id: "clear-default-device-group", method: "DELETE", path: "/api/v1/device-groups/{group_id}/default", response: "none", anonymous: false },
   "collect-app-pairing": { id: "collect-app-pairing", method: "POST", path: "/api/v1/auth/app-pairings/token", body: "application/json", response: "json", anonymous: true },
   "complete-login": { id: "complete-login", method: "GET", path: "/api/v1/auth/callback", response: "none", anonymous: true },
   "create-account": { id: "create-account", method: "POST", path: "/api/v1/auth/accounts", body: "application/json", response: "json", anonymous: false },
@@ -179,6 +180,7 @@ export const operationTable = {
   "set-account-role": { id: "set-account-role", method: "PUT", path: "/api/v1/auth/accounts/{account}/role", body: "application/json", response: "none", anonymous: false },
   "set-allowed-origins": { id: "set-allowed-origins", method: "PUT", path: "/api/v1/allowed-origins", body: "application/json", response: "json", anonymous: false },
   "set-default-dashboard": { id: "set-default-dashboard", method: "PUT", path: "/api/v1/dashboards/default", body: "application/json", response: "json", anonymous: false },
+  "set-default-device-group": { id: "set-default-device-group", method: "PUT", path: "/api/v1/device-groups/{group_id}/default", body: "application/json", response: "none", anonymous: false },
   "set-device-labels": { id: "set-device-labels", method: "PUT", path: "/api/v1/devices/{device_id}/labels", body: "application/json", response: "json", anonymous: false },
   "set-device-name": { id: "set-device-name", method: "PUT", path: "/api/v1/devices/{device_id}/name", body: "application/json", response: "json", anonymous: false },
   "set-device-tags": { id: "set-device-tags", method: "PUT", path: "/api/v1/devices/{device_id}/tags", body: "application/json", response: "json", anonymous: false },
@@ -330,6 +332,18 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<operations["check-setup-storage"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * DELETE /api/v1/device-groups/{group_id}/default
+   *
+   * Stop a printer group being the default
+   */
+  clearDefaultDeviceGroup(
+    request: {
+      path: operations["clear-default-device-group"]["parameters"]["path"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
 
   /**
    * POST /api/v1/auth/app-pairings/token
@@ -2280,6 +2294,19 @@ export interface Operations {
   ): Promise<operations["set-default-dashboard"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * PUT /api/v1/device-groups/{group_id}/default
+   *
+   * Make a printer group the default
+   */
+  setDefaultDeviceGroup(
+    request: {
+      path: operations["set-default-device-group"]["parameters"]["path"];
+      body?: NonNullable<operations["set-default-device-group"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
    * PUT /api/v1/devices/{device_id}/labels
    *
    * Replace the tags on a device, spelled as labels (deprecated)
@@ -2574,6 +2601,7 @@ export function bindOperations(transport: Transport): Operations {
     checkAccess: (request, signal) => transport.call(operationTable["check-access"], request, signal),
     checkSetupOidc: (request, signal) => transport.call(operationTable["check-setup-oidc"], request, signal),
     checkSetupStorage: (request, signal) => transport.call(operationTable["check-setup-storage"], request, signal),
+    clearDefaultDeviceGroup: (request, signal) => transport.call(operationTable["clear-default-device-group"], request, signal),
     collectAppPairing: (request, signal) => transport.call(operationTable["collect-app-pairing"], request, signal),
     completeLogin: (request = {}, signal) => transport.call(operationTable["complete-login"], request, signal),
     createAccount: (request, signal) => transport.call(operationTable["create-account"], request, signal),
@@ -2737,6 +2765,7 @@ export function bindOperations(transport: Transport): Operations {
     setAccountRole: (request, signal) => transport.call(operationTable["set-account-role"], request, signal),
     setAllowedOrigins: (request, signal) => transport.call(operationTable["set-allowed-origins"], request, signal),
     setDefaultDashboard: (request, signal) => transport.call(operationTable["set-default-dashboard"], request, signal),
+    setDefaultDeviceGroup: (request, signal) => transport.call(operationTable["set-default-device-group"], request, signal),
     setDeviceLabels: (request, signal) => transport.call(operationTable["set-device-labels"], request, signal),
     setDeviceName: (request, signal) => transport.call(operationTable["set-device-name"], request, signal),
     setDeviceTags: (request, signal) => transport.call(operationTable["set-device-tags"], request, signal),

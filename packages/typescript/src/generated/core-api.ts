@@ -842,9 +842,33 @@ export interface paths {
         post?: never;
         /**
          * Delete a printer group
-         * @description Removes the group with every grant written on it and every printer's place in it, in one change. The printers stay, and so does every grant written on a printer itself. Anybody who reached a printer only through the group loses it. It takes the admin role on the group's org, and it is refused if it would take access from somebody the caller does not outrank on a printer the group reached.
+         * @description Removes the group with every grant written on it and every printer's place in it, in one change. The printers stay, and so does every grant written on a printer itself. Anybody who reached a printer only through the group loses it. It takes the admin role on the group's org, and it is refused if it would take access from somebody the caller does not outrank on a printer the group reached. A printer the delete leaves in no group joins the org's default group, and the default itself is refused with 409 until another group is the default.
          */
         delete: operations["delete-device-group"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/device-groups/{group_id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Make a printer group the default
+         * @description Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.
+         */
+        put: operations["set-default-device-group"];
+        post?: never;
+        /**
+         * Stop a printer group being the default
+         * @description Leaves the org with no default group, if this group is the default, and does nothing otherwise. New printers then join no group, and a delete leaves its printers in none. It takes the admin role on the org.
+         */
+        delete: operations["clear-default-device-group"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4496,6 +4520,10 @@ export interface components {
              */
             id: number | null;
         };
+        DefaultGroupBody: {
+            /** @description Also put every printer of the org that is in no group into this group now. It gives the group's roles on those printers, so it is off unless asked for. */
+            adopt_ungrouped?: boolean;
+        };
         DeleteStorageEntriesInputBody: {
             /** @description The entries to remove, each relative to the storage root. A folder is removed with everything under it. */
             paths: string[];
@@ -4757,6 +4785,8 @@ export interface components {
         DeviceGroup: {
             /** @description Whether the caller administers the group: writes its roles and puts printers in it. The admin of the group's org and a manager of the group do. Creating, renaming and deleting a group takes the org admin. */
             administer: boolean;
+            /** @description Whether this is the org's default group: a printer registered for the first time joins it, and deleting another group moves the printers that delete leaves in no group into it. */
+            default: boolean;
             /** @description The printers in the group the caller may see, by device id. A printer the caller is blocked on is left out, administrator or not. */
             devices: string[] | null;
             /**
@@ -4764,6 +4794,8 @@ export interface components {
              * @example 0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e
              */
             id: string;
+            /** @description Whether the caller is the admin of the group's org, who alone renames the group, deletes it and chooses the default. */
+            manage: boolean;
             /**
              * @description What a person called the group.
              * @example Showroom
@@ -12725,10 +12757,12 @@ export interface operations {
                      *       "items": [
                      *         {
                      *           "administer": true,
+                     *           "default": true,
                      *           "devices": [
                      *             "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
                      *           ],
                      *           "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                     *           "manage": true,
                      *           "name": "Showroom"
                      *         }
                      *       ]
@@ -12793,8 +12827,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "administer": true,
+                     *       "default": false,
                      *       "devices": [],
                      *       "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                     *       "manage": true,
                      *       "name": "Showroom"
                      *     }
                      */
@@ -12910,6 +12946,151 @@ export interface operations {
         };
     };
     "delete-device-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The group's id, as the listing reports it. */
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-default-device-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The group's id, as the listing reports it. */
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DefaultGroupBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "clear-default-device-group": {
         parameters: {
             query?: never;
             header?: never;

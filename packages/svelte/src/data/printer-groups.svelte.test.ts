@@ -41,6 +41,8 @@ const stubServer = (
         name: request.body.name,
         devices: [],
         administer: true,
+        default: false,
+        manage: true,
       };
       groups.push(made);
       grants.push({
@@ -56,6 +58,18 @@ const stubServer = (
       const group = groups.find((one) => one.id === request.path.group_id);
       if (group !== undefined) group.name = request.body.name;
       writes.push(`rename ${request.path.group_id} ${request.body.name}`);
+
+      return Promise.resolve();
+    },
+    setDefaultDeviceGroup: (request) => {
+      writes.push(
+        `default ${request.path.group_id} ${String(request.body?.adopt_ungrouped)}`,
+      );
+
+      return Promise.resolve();
+    },
+    clearDefaultDeviceGroup: (request) => {
+      writes.push(`clear ${request.path.group_id}`);
 
       return Promise.resolve();
     },
@@ -119,7 +133,14 @@ describe('PrinterGroups', () => {
 
     expect(groups.loaded).toBe(true);
     expect(groups.items).toEqual([
-      { id: 'g-1', name: 'Showroom', devices: [], administer: true },
+      {
+        id: 'g-1',
+        name: 'Showroom',
+        devices: [],
+        administer: true,
+        default: false,
+        manage: true,
+      },
     ]);
     expect(groups.roles('g-1')).toEqual([]);
   });
@@ -191,6 +212,19 @@ describe('PrinterGroups', () => {
 
     expect(groups.error?.code).toBe('ACCESS_DENIED');
     expect(groups.writing).toBe(false);
+  });
+
+  it('makes a group the default and says whether to adopt', async () => {
+    const { client, writes } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Pool');
+
+    await groups.setDefault('g-1', true);
+
+    expect(writes).toContain('default g-1 true');
+
+    await groups.clearDefault('g-1');
+    expect(writes).toContain('clear g-1');
   });
 
   it('renames and deletes a group', async () => {

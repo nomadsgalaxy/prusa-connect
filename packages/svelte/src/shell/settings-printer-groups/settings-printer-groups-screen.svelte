@@ -16,9 +16,11 @@
     CardContent,
     CardHeader,
     CardTitle,
+    Checkbox,
     ConfirmDialog,
     EmptyState,
     FaultAlert,
+    Label,
     ListingSkeleton,
     PromptDialog,
   } from '../../primitives';
@@ -38,6 +40,9 @@
   let naming = $state<{ group?: PrinterGroup } | undefined>(undefined);
   let name = $state('');
   let deleting = $state<PrinterGroup | undefined>(undefined);
+  let defaulting = $state<PrinterGroup | undefined>(undefined);
+  // Off unless the admin asks: adopting gives the group's roles on printers.
+  let adopt = $state(false);
 
   const isEmpty = $derived(groups.loaded && groups.items.length === 0);
   const waiting = $derived(groups.loading && !groups.loaded);
@@ -147,6 +152,10 @@
       onDelete={() => {
         deleting = group;
       }}
+      onMakeDefault={() => {
+        adopt = false;
+        defaulting = group;
+      }}
     />
   {/each}
 </div>
@@ -167,6 +176,31 @@
     confirmLabel={t('printerGroups.name.save')}
     onConfirm={saveName}
   />
+{/if}
+
+{#if defaulting !== undefined}
+  <ConfirmDialog
+    open
+    variant="confirm"
+    onOpenChange={(open: boolean) => {
+      if (!open) defaulting = undefined;
+    }}
+    title={t('printerGroups.makeDefault.title', { name: defaulting.name })}
+    description={t('printerGroups.makeDefault.note')}
+    confirmLabel={t('printerGroups.makeDefault')}
+    onConfirm={() => {
+      if (defaulting !== undefined)
+        void groups.setDefault(defaulting.id, adopt);
+      defaulting = undefined;
+    }}
+  >
+    <div class="flex items-center gap-2">
+      <Checkbox id="printer-groups-adopt" bind:checked={adopt} />
+      <Label for="printer-groups-adopt" variant="option">
+        {t('printerGroups.makeDefault.adopt')}
+      </Label>
+    </div>
+  </ConfirmDialog>
 {/if}
 
 {#if deleting !== undefined}

@@ -177,7 +177,8 @@ sequenceDiagram
    Putting a printer in one also takes administering the group
    (`internal/authz/devicegroup.go`). A role on a group counts as written on
    the printer and not as tenancy, so a group's manager never outranks the org
-   admin.
+   admin. `RegisterDevice` puts a printer it has never seen into the org's
+   default group, if one is chosen in `authz_device_group_default`.
    `WriteGrant` first refuses a module instance given manager or owner on a
    device or manager on a resource kind (ADR-20261201-qc4).
 4. `reprojectScope` in `internal/authz/scope.go` rebuilds the rows of the

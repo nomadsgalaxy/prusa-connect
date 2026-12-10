@@ -1,11 +1,13 @@
 <!-- One printer group: its printers, and who holds which role on it. -->
 <script lang="ts">
+  import InboxIcon from '@lucide/svelte/icons/inbox';
   import PencilIcon from '@lucide/svelte/icons/pencil';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
   import type { GroupRole, PrinterGroup } from '../../data';
   import { t } from '../../i18n';
   import {
+    Badge,
     Button,
     Card,
     CardAction,
@@ -29,6 +31,7 @@
     people,
     onRename,
     onDelete,
+    onMakeDefault,
   }: {
     group: PrinterGroup;
     groups: PrinterGroupsSource;
@@ -36,6 +39,7 @@
     people: readonly GroupPerson[];
     onRename: () => void;
     onDelete: () => void;
+    onMakeDefault: () => void;
   } = $props();
 
   const NO_ROLE = '';
@@ -77,11 +81,38 @@
 
 <Card data-settings-panel>
   <CardHeader>
-    <CardTitle>
+    <CardTitle class="flex items-center gap-2">
       <h3 class="contents">{group.name}</h3>
+      {#if group.default}
+        <Badge variant="secondary">{t('printerGroups.default')}</Badge>
+      {/if}
     </CardTitle>
-    {#if group.administer}
+    <!-- Renaming, deleting and the default are the org admin's, not a group manager's. -->
+    {#if group.manage}
       <CardAction class="flex flex-wrap gap-2">
+        {#if group.default}
+          <Button
+            variant="secondary"
+            size="md"
+            disabled={groups.writing}
+            onclick={() => {
+              void groups.clearDefault(group.id);
+            }}
+          >
+            <InboxIcon aria-hidden="true" />
+            {t('printerGroups.clearDefault')}
+          </Button>
+        {:else}
+          <Button
+            variant="secondary"
+            size="md"
+            disabled={groups.writing}
+            onclick={onMakeDefault}
+          >
+            <InboxIcon aria-hidden="true" />
+            {t('printerGroups.makeDefault')}
+          </Button>
+        {/if}
         <Button
           variant="secondary"
           size="md"
@@ -91,20 +122,28 @@
           <PencilIcon aria-hidden="true" />
           {t('printerGroups.rename')}
         </Button>
-        <Button
-          variant="secondary"
-          size="md"
-          disabled={groups.writing}
-          onclick={onDelete}
-        >
-          <Trash2Icon aria-hidden="true" />
-          {t('printerGroups.delete')}
-        </Button>
+        {#if !group.default}
+          <Button
+            variant="secondary"
+            size="md"
+            disabled={groups.writing}
+            onclick={onDelete}
+          >
+            <Trash2Icon aria-hidden="true" />
+            {t('printerGroups.delete')}
+          </Button>
+        {/if}
       </CardAction>
     {/if}
   </CardHeader>
 
   <CardContent class="grid gap-6 @3xl/app-shell:grid-cols-2">
+    {#if group.default && group.manage}
+      <!-- Why this group has no Delete: a printer needs somewhere to land. -->
+      <p class="col-span-full text-sm text-muted-foreground">
+        {t('printerGroups.default.note')}
+      </p>
+    {/if}
     <section class="flex flex-col gap-2">
       <h4 class="text-sm font-medium">{t('printerGroups.printers')}</h4>
       {#if !group.administer}

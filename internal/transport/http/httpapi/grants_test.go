@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -497,7 +498,7 @@ func (g *fakeGrantStore) CreateDeviceGroup(
 	g.callers = append(g.callers, who)
 	g.groupNames = append(g.groupNames, name)
 
-	return authz.DeviceGroup{ID: "g-1", Name: name, Administer: true}, nil
+	return authz.DeviceGroup{ID: "g-1", Name: name, Administer: true, Manage: true}, nil
 }
 
 func (g *fakeGrantStore) RenameDeviceGroup(_ context.Context, who authz.Subject, id, name string) error {
@@ -506,6 +507,14 @@ func (g *fakeGrantStore) RenameDeviceGroup(_ context.Context, who authz.Subject,
 
 func (g *fakeGrantStore) DeleteDeviceGroup(_ context.Context, who authz.Subject, id string) error {
 	return g.changeGroup(who, "delete "+id)
+}
+
+func (g *fakeGrantStore) SetDefaultDeviceGroup(_ context.Context, who authz.Subject, id string, adopt bool) error {
+	return g.changeGroup(who, "default "+id+" "+strconv.FormatBool(adopt))
+}
+
+func (g *fakeGrantStore) ClearDefaultDeviceGroup(_ context.Context, who authz.Subject, id string) error {
+	return g.changeGroup(who, "clear "+id)
 }
 
 func (g *fakeGrantStore) changeGroup(who authz.Subject, change string) error {
