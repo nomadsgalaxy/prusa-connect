@@ -19,6 +19,7 @@ import (
 func (d *devices) deliver(
 	ctx context.Context, principal string, entry *device, id string, upload httpapi.DeviceUpload,
 	content connectorapi.Content, opened func(httpapi.DeviceTransfer), reuse bool,
+	send func(context.Context, connectorapi.Upload) error,
 ) (httpapi.DeviceTransfer, error) {
 	// Only asked here. A replace deletes the printer's file below, once every
 	// check that can still refuse the send has passed.
@@ -82,7 +83,7 @@ func (d *devices) deliver(
 	}
 
 	if err == nil {
-		err = entry.session.Send(sending, connectorapi.Upload{
+		err = send(sending, connectorapi.Upload{
 			Path:     upload.Path,
 			Content:  content,
 			Progress: d.reportProgress(ctx, record),

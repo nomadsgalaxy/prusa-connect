@@ -270,7 +270,7 @@ error-code gate has to answer the same question.
 | `sdk/connectorapi` | a printer dialect: baseline, direction, session, capability set, storage, files |
 | `sdk/deviceapi` | how a module reads the fleet and drives one device |
 | `sdk/storageapi` | a storage backend, its confinement rules and its staged-write handles |
-| `sdk/transferapi` | the record of a file this host moved from a storage onto a device |
+| `sdk/transferapi` | the record of a file this host moved onto a device |
 | `sdk/eventsapi` | an event sink and the domain facts it consumes |
 | `sdk/historyapi` | a store for the measurements and events the hub has forgotten |
 | `sdk/cameraapi` | a camera source and the frames it hands over |

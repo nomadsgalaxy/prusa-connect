@@ -48,7 +48,8 @@ const (
 	// any of them moves over a slow link, and a stream cut at it costs its
 	// reader one reconnection.
 	DefaultStreamTimeout = 6 * time.Hour
-	// DefaultMaxUploadSize is the largest file the storage upload routes take.
+	// DefaultMaxUploadSize is the largest file one upload to a storage or a
+	// printer may be.
 	// A reverse proxy in front of the server has a body limit of its own, so
 	// a deployment that raises this raises the proxy's too.
 	DefaultMaxUploadSize = 200 << 20
@@ -387,8 +388,8 @@ type Listener struct {
 	// It must be at least RequestTimeout.
 	StreamTimeout time.Duration `yaml:"stream_timeout"`
 	// MaxUploadSize is the largest file, in bytes, the storage upload routes
-	// take. It is a key because what a print farm sends depends on its
-	// printers and models.
+	// and the upload straight to a printer take. It is a key because what a
+	// print farm sends depends on its printers and models.
 	MaxUploadSize int64 `yaml:"max_upload_size"`
 }
 

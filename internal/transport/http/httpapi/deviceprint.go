@@ -161,18 +161,19 @@ func ValidatePrint(body DevicePrint) error {
 			"keep_both sends a file from a storage, so name the storage and the source too")
 	}
 
-	return validKeepBoth(body.Replace, body.KeepBoth)
+	return validKeepBoth("body.keep_both", body.Replace, body.KeepBoth)
 }
 
 // ValidateUpload holds one send to the rules its fields carry together.
 func ValidateUpload(body DeviceUpload) error {
-	return validKeepBoth(body.Replace, body.KeepBoth)
+	return validKeepBoth("body.keep_both", body.Replace, body.KeepBoth)
 }
 
 // validKeepBoth refuses asking for both answers to a name the printer holds.
-func validKeepBoth(replace, keepBoth bool) error {
+// location names keep_both where the request carries it.
+func validKeepBoth(location string, replace, keepBoth bool) error {
 	if replace && keepBoth {
-		return httpfault.RequestInvalid("body.keep_both", "one answer to a name the printer holds",
+		return httpfault.RequestInvalid(location, "one answer to a name the printer holds",
 			"replace deletes the printer's file and keep_both keeps it, so send one of the two")
 	}
 

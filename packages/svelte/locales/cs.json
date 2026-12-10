@@ -3506,6 +3506,8 @@
   "error.core.validation/FRAME_NOT_AN_IMAGE.action": "Pošli snímek jako image/jpeg, s kódovaným obrázkem jako celým tělem. Nic se tu nepřevádí, takže kamera, která neumí kódovat JPEG, tuto cestu použít nemůže.",
   "error.core.validation/GCODE_MALFORMED": "Obsah není jeden příkaz G-code",
   "error.core.validation/GCODE_MALFORMED.action": "Pošli jeden příkaz: G, M nebo T, hned za ním jeho číslo, pak jeho parametry, v tisknutelném ASCII a na jednom řádku. Několik příkazů je sekvence, ne jeden obsah, takže je rozděl a pošli jako samostatné kroky.",
+  "error.core.validation/LENGTH_REQUIRED": "Nahrávání neuvádí délku souboru",
+  "error.core.validation/LENGTH_REQUIRED.action": "Pošli soubor s hlavičkou Content-Length. Tiskárna, která bere soubor rovnou z požadavku, potřebuje znát jeho délku dřív, než dostane první bajt.",
   "error.core.validation/METHOD_NOT_ALLOWED": "Cesta existuje, ale pro tuto metodu nezveřejňuje žádnou operaci",
   "error.core.validation/METHOD_NOT_ALLOWED.action": "Použij jednu z metod, které dokument OpenAPI pro tuto cestu uvádí.",
   "error.core.validation/MODULE_DIGEST_MISMATCH": "Stažené vydání není to, které uvádí požadavek nebo tržiště",

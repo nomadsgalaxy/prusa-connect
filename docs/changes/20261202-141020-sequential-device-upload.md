@@ -1,6 +1,11 @@
 ### Added
 
 - [sdk] `connectorapi.VerbFileUploadSequential` is the key `core.feature.file_upload_sequential`, which a driver declares when it reads a file once, from its first byte, after making room for it. A second open of such a file fails the transfer, and `connectorapitest.SequentialContent` counts the opens in a driver's tests.
+- `PUT /api/v1/devices/{device_id}/files/content` sends the request body straight to a printer whose driver declares `core.feature.file_upload_sequential`, and stores no copy on the server. It takes `operate` on the printer and `write_storage` on the storage kind, and a request without a `Content-Length` is refused with `core.validation/LENGTH_REQUIRED`.
+
+### Changed
+
+- [sdk] A file sent straight to a printer is a transfer with no storage and no source, in `GET /api/v1/devices/{device_id}/transfers`, in the `com.prusa.connect.device.transfer.started` event and in `event.TransferStarted`. A reader that took both as always set sees them empty.
 
 ### Fixed
 

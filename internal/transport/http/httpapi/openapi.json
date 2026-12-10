@@ -465,7 +465,7 @@
             "type": "boolean"
           },
           "max_upload_bytes": {
-            "description": "The largest file, in bytes, this server's storages take in one upload. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.",
+            "description": "The largest file, in bytes, this server takes in one upload, to a storage or straight to a printer. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.",
             "format": "int64",
             "readOnly": true,
             "type": "integer"
@@ -4241,7 +4241,7 @@
             "type": "string"
           },
           "source": {
-            "description": "The file's path inside that storage.",
+            "description": "The file's path inside that storage. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "started_at": {
@@ -4254,7 +4254,7 @@
             "type": "string"
           },
           "storage": {
-            "description": "The storage resource the file came from.",
+            "description": "The storage resource the file came from. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "transfer_id": {
@@ -11247,7 +11247,7 @@
             "type": "string"
           },
           "source": {
-            "description": "The file's path inside that storage.",
+            "description": "The file's path inside that storage. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "started_at": {
@@ -11264,7 +11264,7 @@
             "type": "string"
           },
           "storage": {
-            "description": "The storage resource the file came from.",
+            "description": "The storage resource the file came from. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "transfer_id": {
@@ -19949,6 +19949,205 @@
           "devices"
         ],
         "x-long-running": true
+      }
+    },
+    "/api/v1/devices/{device_id}/files/content": {
+      "put": {
+        "description": "Sends the request body to the printer as a file, and stores no copy on this server. Only a printer whose capabilities carry core.feature.file_upload and core.feature.file_upload_sequential takes it: its driver reads the file once, from its first byte. Any other printer is refused with core.printer/CAPABILITY_NOT_SUPPORTED before the body is read. The request states the file's length in Content-Length. A request without it is refused with core.validation/LENGTH_REQUIRED, and a length over core.api.max_upload_size with core.validation/UPLOAD_TOO_LARGE, both before the body is read. The first 4 KiB of a file whose `path` has a print extension (.gcode, .bgcode, .gco, .g) are checked. If they are not G-code, the file is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and `replace` and `keep_both` answer it as they do on send-device-file. A printer with no room for the file refuses it with core.printer/TRANSFER_REFUSED. These three refusals come before more of the body is read than those first 4 KiB. After any of them, the rest of the body is read for at most 10 seconds, and the connection is closed after the answer. It returns when the printer reports the file arrived. A client that goes away before the last byte ends the transfer. The transfer is listed with an empty storage and source. It takes operate on the printer, and write_storage on the storage kind, which a new file also needs on its way through a storage.",
+        "operationId": "upload-device-file",
+        "parameters": [
+          {
+            "description": "The device's identity, as the listing reports it.",
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "description": "The device's identity, as the listing reports it.",
+              "examples": [
+                "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode.",
+              "examples": [
+                "usb/bracket.bgcode"
+              ],
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN.",
+            "explode": false,
+            "in": "query",
+            "name": "replace",
+            "schema": {
+              "description": "Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN.",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace.",
+            "explode": false,
+            "in": "query",
+            "name": "keep_both",
+            "schema": {
+              "description": "Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "example": "M104 S215\nM140 S60\nG28\n",
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The file's bytes, streamed. Nothing on this path holds the file.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "path": "usb/models/warmup.gcode",
+                  "transfer": {
+                    "bytes_sent": 23,
+                    "bytes_total": 23,
+                    "ended_at": "2025-08-26T09:15:12Z",
+                    "path": "usb/models/warmup.gcode",
+                    "source": "",
+                    "started_at": "2025-08-26T09:14:05Z",
+                    "state": "done",
+                    "storage": "",
+                    "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SendFileOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "411": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Length Required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Upload a file straight to a printer",
+        "tags": [
+          "devices"
+        ],
+        "x-long-running": true,
+        "x-sample-query": "path=usb/models/warmup.gcode"
       }
     },
     "/api/v1/devices/{device_id}/files/thumbnail": {

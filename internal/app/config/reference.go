@@ -94,8 +94,8 @@ var Keys = map[string]Key{
 			"It may not be shorter than request_timeout.",
 	},
 	"core.api.max_upload_size": {
-		Doc: "The largest file, in bytes, one upload to a storage may be, from 1 MiB to just under 4 GiB. " +
-			"A reverse proxy in front has its own limit.",
+		Doc: "The largest file, in bytes, one upload to a storage or a printer may be, " +
+			"from 1 MiB to just under 4 GiB. A reverse proxy has its own limit.",
 	},
 	"core.log.level": {
 		Doc:     "How much the process writes to its log: debug, info, warn or error.",

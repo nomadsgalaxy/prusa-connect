@@ -735,7 +735,7 @@ func operationExamples() map[string]operationExample {
 	maps.Copy(examples, linkExamples())
 	maps.Copy(examples, discoveryExamples())
 	maps.Copy(examples, admissionExamples())
-	maps.Copy(examples, storageObjectExamples())
+	maps.Copy(examples, uploadExamples())
 	maps.Copy(examples, moduleInstallExamples())
 	maps.Copy(examples, dashboardExamples())
 	maps.Copy(examples, maintenanceExamples())

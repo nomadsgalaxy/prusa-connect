@@ -535,6 +535,7 @@ func TestOnlyTheUploadRoutesCarryTheUploadBound(t *testing.T) {
 		http.MethodPost + " " + storageContentPath,
 		http.MethodPost + " " + upgradeStaged,
 		http.MethodPost + " " + upgradeBundle,
+		http.MethodPut + " " + deviceFileContentPath,
 	}
 
 	var (

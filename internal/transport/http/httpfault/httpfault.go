@@ -91,6 +91,16 @@ var (
 			paramNameLimit,
 		))
 
+	// lengthRequired refuses an upload to a printer that states no length. A
+	// printer that takes a file in one pass makes room for it first.
+	lengthRequired = fault.Register(
+		fault.DomainValidation(), "LENGTH_REQUIRED", http.StatusLengthRequired, fault.Document(
+			"The upload does not state the file's length",
+			"Send the file with a Content-Length header. A printer that takes the file straight from the request needs its length before the first byte.",
+			fault.RetryNever,
+			fault.ShowDetail,
+		))
+
 	routeNotFound = fault.Register(
 		fault.DomainValidation(), "ROUTE_NOT_FOUND", http.StatusNotFound, fault.Document(
 			"No operation is published at that path",
@@ -529,6 +539,11 @@ func UploadTooLarge(limit int64) *fault.Fault {
 	return uploadTooLarge.New("file over the upload limit").With(fault.IntParam(paramNameLimit, limit))
 }
 
+// LengthRequired reports an upload to a printer with no Content-Length.
+func LengthRequired() *fault.Fault {
+	return lengthRequired.New("the upload states no length")
+}
+
 // RequestTimedOut reports a request that outlived the budget this server gives
 // one, naming the budget it outlived.
 //
@@ -806,6 +821,9 @@ func CodeBodyTooLarge() fault.Code { return bodyTooLarge.Code() }
 
 // CodeUploadTooLarge names a file over the storage upload bound.
 func CodeUploadTooLarge() fault.Code { return uploadTooLarge.Code() }
+
+// CodeLengthRequired names an upload to a printer that states no length.
+func CodeLengthRequired() fault.Code { return lengthRequired.Code() }
 
 // CodeRouteNotFound names a path with no published operation.
 func CodeRouteNotFound() fault.Code { return routeNotFound.Code() }

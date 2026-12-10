@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
 
@@ -113,6 +114,21 @@ type DeviceFleet interface {
 	// It returns when the printer reports the file arrived, so ctx bounds the
 	// whole transfer, and it answers with the transfer as it ended.
 	Send(ctx context.Context, principal string, id string, upload DeviceUpload) (DeviceTransfer, error)
+
+	// SendBody puts the file body carries onto a printer whose driver reads a
+	// file once, from its first byte. It takes the action Send takes on the
+	// printer and write_storage on the storage kind, the grants a new file
+	// needs on its way through a storage, although no storage is read or
+	// written. A refusal before the driver opens body reads no more of it than
+	// the head of a file under a print name. It returns when the printer
+	// reports the file arrived.
+	SendBody(
+		ctx context.Context,
+		principal string,
+		id string,
+		upload DeviceFileBody,
+		body io.Reader,
+	) (DeviceTransfer, error)
 
 	// Transfers is every file this server has sent this printer and is sending
 	// it, newest first. It takes the action a telemetry read takes: it reports

@@ -150,40 +150,40 @@ page leaves before the last byte, so a file on its way may never land.
 
 | rule | gate | state |
 |---|---|---|
-| 1, 4 | `TestASequentialDriverGetsTheBodyOnce` in `internal/app` | owed |
-| 2 | `TestARefusalBeforeTheOpenReadsNoMoreThanTheHead` in `internal/app` | owed |
+| 1, 4 | `TestASequentialDriverGetsTheBodyOnce` in `internal/app` | exists |
+| 2 | `TestARefusalBeforeTheOpenReadsNoMoreThanTheHead` in `internal/app` | exists |
 | 3 | none in the core, and `connectorapitest.SequentialContent` cannot fail part way | none |
-| 4 | `TestASecondOpenFailsTheTransfer` in `internal/app` | owed |
-| 4, 15 | `TestABodyOpensOnceFromItsStartAndNotAfterItsTransfer` in `internal/app` | owed |
-| 5 | `TestADriverThatReadsPartOfTheFileFailsTheTransfer` in `internal/app` | owed |
-| 6 | `TestTheHostMintsNoSequentialUpload` in `internal/printer/profile` | owed |
+| 4 | `TestASecondOpenFailsTheTransfer` in `internal/app` | exists |
+| 4, 15 | `TestABodyOpensOnceFromItsStartAndNotAfterItsTransfer` in `internal/app` | exists |
+| 5 | `TestADriverThatReadsPartOfTheFileFailsTheTransfer` in `internal/app` | exists |
+| 6 | `TestTheHostMintsNoSequentialUpload` in `internal/printer/profile` | exists |
 | 7 | `TestASequentialContentCrossesTheWireForward` in `sdk/driverwire` | exists |
 | 7 | `TestAContentThatFailsPartWayIsAnErrorOnTheWire` in `sdk/driverwire` | exists |
-| 8 | `TestNothingLandsInAStorageOnTheWay` in `internal/app` | owed |
-| 9 | `TestADeviceUploadWithNoLengthIsRefusedUnread` in `httpapi` | owed |
-| 9 | `TestADeviceUploadWithNoLengthHeaderIsRefused` in `httpapi` | owed |
-| 10 | `TestADeviceUploadDeclaredOverTheBoundIsRefusedUnread` in `httpapi` | owed |
-| 10 | `TestOnlyTheUploadRoutesCarryTheUploadBound` in `httpapi` | owed |
-| 11 | `TestAnUploadToAPrinterTakesOperateAndWriteStorage` in `internal/app` | owed |
-| 12 | `TestAPrinterWithoutTheKeyIsRefusedUnread` in `internal/app` | owed |
-| 12 | `TestARefusalBeforeTheOpenReadsNoBody` in `httpapi` | owed |
-| 12 | `TestASequentialSendTakesBothKeys` in `internal/printer/capability` | owed |
-| 13 | `TestATakenNameIsRefusedAfterTheHeadAndKeepBothLandsAtAFreeName` in `internal/app` | owed |
-| 13 | `TestAFileThatIsNotAPrintIsRefusedBeforeThePrinterIsAsked` in `internal/app` | owed |
-| 13 | `TestAFileReachesThePrinterWholeOnceItsHeadIsChecked` in `internal/app` | owed |
-| 13 | `TestAnEarlyRefusalReachesAClientStillSendingAFileStraight` in `httpapi` | owed |
-| 13 | `TestAnEarlyRefusalOfAFileSentStraightIsAnsweredOverBothProtocols` in `httpapi` | owed |
-| 13 | `TestOnlyARefusalOfTheFileItselfDrainsAFileSentStraight` in `httpapi` | owed |
-| 13 | `TestReplaceLandsTheBodyWhereThePrintersFileWas` in `internal/app` | owed |
-| 13 | `TestADeviceUploadWithReplaceAndKeepBothIsRefused` in `httpapi` | owed |
-| 14 | `TestTheStopRouteEndsAnUploadToAPrinter` in `internal/app` | owed |
-| 14 | `TestADriverThatPanicsOnABodyFreesThePrinter` in `internal/app` | owed |
-| 15 | `TestAClientLeavingMidBodyFailsTheTransfer` in `internal/app` | owed |
-| 15 | `TestAShortBodyFailsTheTransfer` in `internal/app` | owed |
-| 15 | `TestATransferWhoseLastByteArrivedOutlivesItsClient` in `internal/app` | owed |
-| 15 | `TestABodyIsClosedOnceItsTransferReturns` in `internal/app` | owed |
-| 15 | `TestAFailedDeviceUploadLiftsTheWriteDeadline` in `httpapi` | owed |
-| 15 | `TestASlowPrinterIsAnsweredOverBothProtocols` in `httpapi` | owed |
+| 8 | `TestNothingLandsInAStorageOnTheWay` in `internal/app` | exists |
+| 9 | `TestADeviceUploadWithNoLengthIsRefusedUnread` in `httpapi` | exists |
+| 9 | `TestADeviceUploadWithNoLengthHeaderIsRefused` in `httpapi` | exists |
+| 10 | `TestADeviceUploadDeclaredOverTheBoundIsRefusedUnread` in `httpapi` | exists |
+| 10 | `TestOnlyTheUploadRoutesCarryTheUploadBound` in `httpapi` | exists |
+| 11 | `TestAnUploadToAPrinterTakesOperateAndWriteStorage` in `internal/app` | exists |
+| 12 | `TestAPrinterWithoutTheKeyIsRefusedUnread` in `internal/app` | exists |
+| 12 | `TestARefusalBeforeTheOpenReadsNoBody` in `httpapi` | exists |
+| 12 | `TestASequentialSendTakesBothKeys` in `internal/printer/capability` | exists |
+| 13 | `TestATakenNameIsRefusedAfterTheHeadAndKeepBothLandsAtAFreeName` in `internal/app` | exists |
+| 13 | `TestAFileThatIsNotAPrintIsRefusedBeforeThePrinterIsAsked` in `internal/app` | exists |
+| 13 | `TestAFileReachesThePrinterWholeOnceItsHeadIsChecked` in `internal/app` | exists |
+| 13 | `TestAnEarlyRefusalReachesAClientStillSendingAFileStraight` in `httpapi` | exists |
+| 13 | `TestAnEarlyRefusalOfAFileSentStraightIsAnsweredOverBothProtocols` in `httpapi` | exists |
+| 13 | `TestOnlyARefusalOfTheFileItselfDrainsAFileSentStraight` in `httpapi` | exists |
+| 13 | `TestReplaceLandsTheBodyWhereThePrintersFileWas` in `internal/app` | exists |
+| 13 | `TestADeviceUploadWithReplaceAndKeepBothIsRefused` in `httpapi` | exists |
+| 14 | `TestTheStopRouteEndsAnUploadToAPrinter` in `internal/app` | exists |
+| 14 | `TestADriverThatPanicsOnABodyFreesThePrinter` in `internal/app` | exists |
+| 15 | `TestAClientLeavingMidBodyFailsTheTransfer` in `internal/app` | exists |
+| 15 | `TestAShortBodyFailsTheTransfer` in `internal/app` | exists |
+| 15 | `TestATransferWhoseLastByteArrivedOutlivesItsClient` in `internal/app` | exists |
+| 15 | `TestABodyIsClosedOnceItsTransferReturns` in `internal/app` | exists |
+| 15 | `TestAFailedDeviceUploadLiftsTheWriteDeadline` in `httpapi` | exists |
+| 15 | `TestASlowPrinterIsAnsweredOverBothProtocols` in `httpapi` | exists |
 | 16 | none. `SendBody` has one caller, the HTTP route | none |
 | 17, 18 | the upload tests in `frontend/src/lib/stores/sends.svelte.test.ts` | owed |
 | 17 | the upload tests in `packages/svelte/src/data/transfers.svelte.test.ts` | owed |

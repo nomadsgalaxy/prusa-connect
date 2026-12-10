@@ -351,6 +351,8 @@
   "error.core.validation/FRAME_NOT_AN_IMAGE.action": "Send the frame as image/jpeg, with the encoded image as the whole body. Nothing is converted here, so a camera that cannot encode JPEG cannot use this path.",
   "error.core.validation/GCODE_MALFORMED": "The payload is not one gcode command",
   "error.core.validation/GCODE_MALFORMED.action": "Send one command: a G, M or T followed immediately by its number, then its parameters, in printable ASCII and on one line. Several commands are a sequence, not a payload, so split them and send them as separate steps.",
+  "error.core.validation/LENGTH_REQUIRED": "The upload does not state the file's length",
+  "error.core.validation/LENGTH_REQUIRED.action": "Send the file with a Content-Length header. A printer that takes the file straight from the request needs its length before the first byte.",
   "error.core.validation/METHOD_NOT_ALLOWED": "The path exists but publishes no operation for that method",
   "error.core.validation/METHOD_NOT_ALLOWED.action": "Use one of the methods the OpenAPI document lists for this path.",
   "error.core.validation/MODULE_DIGEST_MISMATCH": "The downloaded release is not the one this server's catalogue lists",

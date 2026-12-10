@@ -64,6 +64,12 @@ func (noPrinters) Send(
 	return DeviceTransfer{}, noSuchPrinter(id)
 }
 
+func (noPrinters) SendBody(
+	_ context.Context, _ string, id string, _ DeviceFileBody, _ io.Reader,
+) (DeviceTransfer, error) {
+	return DeviceTransfer{}, noSuchPrinter(id)
+}
+
 func (noPrinters) Transfers(_ context.Context, _ string, id string) ([]DeviceTransfer, error) {
 	return nil, noSuchPrinter(id)
 }
@@ -154,6 +160,7 @@ type fakeFleet struct {
 	listed   []string
 	picture  StorageThumbnail
 	sent     []DeviceUpload
+	bodies   []sentBody
 	created  []string
 	removed  []string
 
@@ -273,6 +280,31 @@ func (f *fakeFleet) Send(
 
 	return DeviceTransfer{TransferID: "01TRANSFER", Storage: upload.Storage,
 		Source: upload.Source, Path: upload.Path, State: "done"}, nil
+}
+
+// SendBody refuses before it reads any of the body, and otherwise records the
+// upload and what the body held.
+func (f *fakeFleet) SendBody(
+	_ context.Context, _ string, id string, upload DeviceFileBody, body io.Reader,
+) (DeviceTransfer, error) {
+	if id != f.printer.ID {
+		return DeviceTransfer{}, fault.PrinterNotFound.New("no connected printer answers to that id").
+			With(fault.StringParam("device_id", id))
+	}
+
+	if f.refuse != nil {
+		return DeviceTransfer{}, f.refuse
+	}
+
+	got, err := io.ReadAll(body)
+	if err != nil {
+		return DeviceTransfer{}, err
+	}
+
+	f.record(func() { f.bodies = append(f.bodies, sentBody{upload: upload, body: string(got)}) })
+
+	return DeviceTransfer{TransferID: "01TRANSFER", Path: upload.Path, BytesTotal: upload.Size,
+		BytesSent: int64(len(got)), State: "done"}, nil
 }
 
 func (f *fakeFleet) Transfers(_ context.Context, _ string, id string) ([]DeviceTransfer, error) {
@@ -831,4 +863,10 @@ func (noStorages) Move(context.Context, string, string, string, string, bool) er
 
 func noSuchStorageHere() error {
 	return fault.StorageNotFound.New("no storage of that name is serving")
+}
+
+// sentBody is one upload straight to a printer, as the fake fleet took it.
+type sentBody struct {
+	upload DeviceFileBody
+	body   string
 }

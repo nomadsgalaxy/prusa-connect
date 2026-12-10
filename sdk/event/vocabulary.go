@@ -125,9 +125,8 @@ const (
 	// TypeCameraSnapshotCaptured reports one still image a camera produced and
 	// this host stored.
 	TypeCameraSnapshotCaptured = CoreNamespace + "camera.snapshot.captured"
-	// TypeDeviceTransferStarted reports a file this host has begun moving from
-	// one of its storages onto a device. It is the first of the three
-	// transfer events.
+	// TypeDeviceTransferStarted reports a file this host has begun moving onto
+	// a device. It is the first of the three transfer events.
 	TypeDeviceTransferStarted = CoreNamespace + "device.transfer.started"
 	// TypeDeviceTransferProgressed reports how far a transfer has got. It is
 	// telemetry: superseded by the next one and never stored.
@@ -523,12 +522,14 @@ var typeDocs = []TypeDoc{
 	{
 		Type:    TypeDeviceTransferStarted,
 		Class:   ClassState,
-		Summary: "This host began moving a file from one of its storages onto a device.",
+		Summary: "This host began moving a file onto a device.",
 		Description: "Carries the transfer_id, the storage and path the bytes come from, where the file " +
 			"lands on the device, and the file's length as the host measured it before the first byte " +
-			"left. The bytes move through this host: the device is never handed a URL to fetch, so " +
-			"this frame is the record that the file left a storage this deployment holds. It is a " +
-			"state event, because a reader that missed it holds a transfer it can never account for.",
+			"left. The storage and path the bytes come from are empty for a file an upload request " +
+			"carried straight to the device. " +
+			"The bytes move through this host: the device is never handed a URL to fetch, so this " +
+			"frame is the record that the file left this deployment. It is a state event, because a " +
+			"reader that missed it holds a transfer it can never account for.",
 	},
 	{
 		Type:    TypeDeviceTransferProgressed,

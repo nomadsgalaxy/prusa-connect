@@ -416,6 +416,10 @@ func carriesAFile(r *http.Request) bool {
 		return true
 	}
 
+	if carriesADeviceFile(r) {
+		return true
+	}
+
 	// The prefix has to end a segment. Without the separator every path that
 	// only begins with those bytes would take the upload bound.
 	if !strings.HasPrefix(r.URL.Path, storagesPathPrefix+"/") {
@@ -434,6 +438,24 @@ func carriesAFile(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// carriesADeviceFile reports whether the request is an upload straight to a
+// printer, PUT /api/v1/devices/{device_id}/files/content. It is the one route
+// under the devices prefix that carries a file.
+func carriesADeviceFile(r *http.Request) bool {
+	if r.Method != http.MethodPut {
+		return false
+	}
+
+	rest, under := strings.CutPrefix(r.URL.Path, devicesPath+"/")
+	if !under {
+		return false
+	}
+
+	device, tail, found := strings.Cut(rest, "/")
+
+	return found && device != "" && tail == "files/content"
 }
 
 // carriesAnUpgrade reports whether this request's body is an upgrade bundle,

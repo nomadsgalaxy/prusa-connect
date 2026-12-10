@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +58,25 @@ type stickSession struct {
 	// fail, when set, is the machine reason every command is taken and then
 	// fails with.
 	fail string
+	// room, when set, is the most a send may carry. A larger file is refused
+	// before its content is opened.
+	room int64
+	// reopen makes a send open its content a second time once it has read it.
+	reopen bool
+	// landed, when set, keeps a send open after its last byte until it is
+	// closed.
+	landed chan struct{}
+	// read is what the sends read, in order.
+	read []string
+	// readOnly, when set, makes a send read that many bytes and return as if
+	// the file landed.
+	readOnly int
+	// panics makes a send panic once it has opened the content.
+	panics bool
+	// kept is the reader of the last send, kept after the send returned.
+	kept io.Reader
+	// asked counts the questions about a path.
+	asked int
 }
 
 func newStickSession(serial string) *stickSession {
@@ -81,6 +102,8 @@ func newStickSession(serial string) *stickSession {
 func (s *stickSession) List(_ context.Context, path string) (connectorapi.Listing, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.asked++
 
 	file, found := s.files[path]
 	if !found || s.mute {
@@ -117,16 +140,62 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 		}
 	}
 
+	s.mu.Lock()
+	room, reopen, landed, readOnly, panics := s.room, s.reopen, s.landed, s.readOnly, s.panics
+	s.mu.Unlock()
+
+	if room > 0 && up.Content.Size() > room {
+		return connectorapi.TransferRefused.New("the printer would not take the file").
+			With(fault.StringParam("machine_reason", "NO_SPACE")).
+			Wrap(connectorapi.ErrTransferRefused)
+	}
+
 	reader, err := up.Content.Open(ctx, 0)
 	if err != nil {
 		return err
 	}
 
-	_, _ = io.Copy(io.Discard, reader)
+	if panics {
+		panic("the driver broke")
+	}
+
+	source := io.Reader(reader)
+	if readOnly > 0 {
+		source = io.LimitReader(reader, int64(readOnly))
+	}
+
+	got, err := io.ReadAll(source)
 	_ = reader.Close()
 
 	s.mu.Lock()
+	s.kept = reader
+	s.mu.Unlock()
+
+	if err != nil {
+		return fmt.Errorf("read the file: %w", err)
+	}
+
+	if reopen {
+		again, openErr := up.Content.Open(ctx, 0)
+		if openErr != nil {
+			return openErr
+		}
+
+		_ = again.Close()
+	}
+
+	if landed != nil {
+		select {
+		case <-landed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.read = append(s.read, string(got))
 
 	if _, taken := s.files[up.Path]; taken {
 		return connectorapi.TransferRefused.New("the printer would not take the file").
@@ -229,6 +298,13 @@ type stickRig struct {
 func newStickRig(t *testing.T) stickRig {
 	t.Helper()
 
+	return newStickRigWith(t, nil)
+}
+
+// newStickRigWith is newStickRig whose printer also declares extra.
+func newStickRigWith(t *testing.T, extra connectorapi.Set) stickRig {
+	t.Helper()
+
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "part.gcode"), heldGCode(), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "other.gcode"), heldGCode(), 0o600))
@@ -244,6 +320,7 @@ func newStickRig(t *testing.T) stickRig {
 		connectorapi.Capability(httpapi.StartPrintVerb):           {Flag: true},
 		connectorapi.Capability(httpapi.StartPrintVerb + "#path"): {Flag: true, Kind: connectorapi.KindString},
 	}
+	maps.Copy(baseline, extra)
 
 	host := plane.Arrivals("test", baseline, capability.NewResolver(profile.Registry{}, discard()), "")
 

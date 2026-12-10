@@ -170,8 +170,9 @@ counted under the proxy's own address, so one person getting a password wrong
 slows down everybody.
 
 `core.api.max_upload_size` is the largest file, in bytes, one upload to a
-storage may be. The default is 200 MiB. The Storage page and the Parts page
-read the number from the server and refuse a larger file before sending it.
+storage or straight to a printer may be. The default is 200 MiB. The Storage
+page, the Parts page and a printer's page read the number from the server and
+refuse a larger file before sending it.
 The server refuses one that declares a larger size before reading it. An
 offline upgrade bundle keeps its own bound of 200 MiB, so lowering the key
 never blocks an upgrade. A reverse proxy in front of the server has a body

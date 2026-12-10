@@ -328,7 +328,7 @@ A listing is the only thing that says which printers there are.
 
 ## Configuration is invalid
 
-`Core.Validate` (`internal/app/config/config.go:796`) runs before anything is
+`Core.Validate` (`internal/app/config/config.go:797`) runs before anything is
 constructed, so a rejected configuration binds no port, writes no file and
 starts no goroutine. It reports the first key it will not start on, and the
 message names the key and the value.

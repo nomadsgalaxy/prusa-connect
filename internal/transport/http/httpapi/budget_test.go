@@ -129,6 +129,7 @@ func TestTheStreamingRoutesCarryTheLongerBudget(t *testing.T) {
 		http.MethodGet + " " + EventsPath,
 		http.MethodGet + " " + cameraStreamPath,
 		http.MethodPost + " " + deviceFilesPath,
+		http.MethodPut + " " + deviceFileContentPath,
 		http.MethodPost + " " + devicePrintPath,
 		http.MethodGet + " " + storageContentPath,
 		http.MethodPut + " " + storageContentPath,

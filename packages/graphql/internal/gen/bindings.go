@@ -171,7 +171,7 @@ var unboundGroups = []struct {
 		"get-printer-authority", "get-storage-thumbnail", "post-storage-object",
 		"put-camera-snapshot",
 		"run-printer-gcode-preset", "send-device-file", "send-printer-gcode",
-		"stage-server-upgrade-bundle", "upload-storage-object",
+		"stage-server-upgrade-bundle", "upload-device-file", "upload-storage-object",
 	}},
 	{reasonStream, []string{
 		"get-developer-view", "get-metrics", "stream-camera", "stream-events", "watch-camera",

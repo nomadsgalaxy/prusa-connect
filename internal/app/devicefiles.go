@@ -786,7 +786,7 @@ func (d *devices) relay(
 		return httpapi.DeviceTransfer{}, err
 	}
 
-	return d.deliver(ctx, principal, entry, id, upload, content, opened, reuse)
+	return d.deliver(ctx, principal, entry, id, upload, content, opened, reuse, entry.session.Send)
 }
 
 // CreateFolder makes one folder on a printer's storage.

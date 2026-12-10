@@ -7,6 +7,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
@@ -17,6 +19,7 @@ import (
 const (
 	deviceStoragesPath     = "/api/v1/devices/{device_id}/storages"
 	deviceFilesPath        = "/api/v1/devices/{device_id}/files"
+	deviceFileContentPath  = deviceFilesPath + "/content"
 	deviceThumbnailPath    = deviceFilesPath + "/thumbnail"
 	deviceFoldersPath      = "/api/v1/devices/{device_id}/folders"
 	deviceTransfersPath    = "/api/v1/devices/{device_id}/transfers"
@@ -26,13 +29,14 @@ const (
 // DeviceTransfer is one file this server moved, or is moving, onto a printer.
 //
 // The bytes go through this server: the printer is never handed a URL to fetch,
-// so every row here is a file that left one of this deployment's storages and
-// was relayed by the core. BytesSent is what this server put on the wire. The
-// server cannot know how many bytes the printer stored.
+// so every row here is a file that left one of this deployment's storages, or
+// the body of an upload to the printer, and was relayed by the core. BytesSent
+// is what this server put on the wire. The server cannot know how many bytes
+// the printer stored.
 type DeviceTransfer struct {
 	TransferID string     `json:"transfer_id"        doc:"The id this server gave the transfer. It is what the stop route and the event stream name it by."`
-	Storage    string     `json:"storage"            doc:"The storage resource the file came from."`
-	Source     string     `json:"source"             doc:"The file's path inside that storage."`
+	Storage    string     `json:"storage"            doc:"The storage resource the file came from. Empty for a file an upload to the printer carried."`
+	Source     string     `json:"source"             doc:"The file's path inside that storage. Empty for a file an upload to the printer carried."`
 	Path       string     `json:"path"               doc:"Where the file lands on the printer, storage-prefixed."`
 	BytesTotal int64      `json:"bytes_total"        doc:"The file's length as this server measured it before the first byte left."`
 	BytesSent  int64      `json:"bytes_sent"         doc:"How many of the file's bytes this server has put on the wire. A byte the printer asks for again counts once."`
@@ -148,6 +152,27 @@ type DeviceUpload struct {
 	KeepBoth bool `json:"keep_both,omitempty" doc:"Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. The transfer names the path the file lands at. Refused together with replace."`
 }
 
+// DeviceFileBody is where a file the request carries lands on the printer, and
+// the length the request stated for it.
+type DeviceFileBody struct {
+	Path     string
+	Size     int64
+	Replace  bool
+	KeepBoth bool
+}
+
+// uploadDeviceFileInput is where the file in the request body lands.
+//
+// It spells the path out rather than embedding requiredPathInput, because the
+// check for unknown query parameters reads one level of embedding and no more.
+type uploadDeviceFileInput struct {
+	DeviceRef
+
+	Path     string `query:"path"      required:"true" doc:"Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode."                                                                  maxLength:"1024" example:"usb/bracket.bgcode"`
+	Replace  bool   `query:"replace"                   doc:"Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN."                                  example:"false"`
+	KeepBoth bool   `query:"keep_both"                 doc:"Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace."                  example:"true"`
+}
+
 type sendFileInput struct {
 	DeviceRef
 
@@ -191,6 +216,7 @@ func registerDeviceFiles(api huma.API, fleet DeviceFleet) {
 	registerListFiles(api, fleet)
 	registerDeviceThumbnail(api, fleet)
 	registerSendFile(api, fleet)
+	registerUploadDeviceFile(api, fleet)
 	registerPrintFile(api, fleet)
 	registerListTransfers(api, fleet)
 	registerStopTransfer(api, fleet)
@@ -329,6 +355,102 @@ func registerSendFile(api huma.API, fleet DeviceFleet) {
 
 		out := &sendFileOutput{}
 		out.Body.Path = in.Body.Path
+		out.Body.Transfer = transfer
+
+		return out, nil
+	})
+}
+
+// refusedBeforeSending reports the refusals that are about the file itself
+// and come before the printer reads it. They are a file that is not a print, a
+// name the printer holds, and a printer with no room for the file. A browser
+// sends the whole body before it reads the answer, so these drain the rest of
+// it. A refusal about the caller, such as a missing permission, or about the
+// printer, such as one without the key, is answered at once, as a storage
+// upload answers one.
+func refusedBeforeSending(err error) bool {
+	return fault.HasCode(err, fault.StorageNotAPrintFile.Code()) ||
+		fault.HasCode(err, fault.PrinterFileNameTaken.Code()) ||
+		fault.HasCode(err, connectorapi.TransferRefused.Code())
+}
+
+// uploadDeviceFileErrors adds to the send refusals a request that states no
+// length and one over the upload bound.
+var uploadDeviceFileErrors = append(
+	[]int{http.StatusLengthRequired, http.StatusRequestEntityTooLarge}, fileErrors...)
+
+// registerUploadDeviceFile publishes sending the request body to a printer
+// whose driver reads a file once, from its first byte.
+//
+// Nothing is stored on this server on the way. Every refusal that does not
+// need the printer to read the file comes before the server reads more of the
+// body than its first 4 KiB. After a file that is not a print, a taken name or
+// a printer with no room, the rest of the body is drained, as a storage upload
+// drains it (ADR-20261113-4ds rule 10).
+func registerUploadDeviceFile(api huma.API, fleet DeviceFleet) {
+	register(api, huma.Operation{
+		OperationID: "upload-device-file",
+		Method:      http.MethodPut,
+		Path:        deviceFileContentPath,
+		Summary:     "Upload a file straight to a printer",
+		Description: "Sends the request body to the printer as a file, and stores no copy on this " +
+			"server. Only a printer whose capabilities carry core.feature.file_upload and " +
+			"core.feature.file_upload_sequential takes it: its driver reads the file once, from its " +
+			"first byte. Any other printer is refused with " +
+			"core.printer/CAPABILITY_NOT_SUPPORTED before the body is read. The request states the " +
+			"file's length in Content-Length. A request without it is refused with " +
+			"core.validation/LENGTH_REQUIRED, and a length over core.api.max_upload_size with " +
+			"core.validation/UPLOAD_TOO_LARGE, both before the body is read. The first 4 KiB of a file " +
+			"whose `path` has a print extension (.gcode, .bgcode, .gco, .g) are checked. If they are not " +
+			"G-code, the file is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is " +
+			"asked anything. A file the printer " +
+			"already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and `replace` and " +
+			"`keep_both` answer it as they do on send-device-file. A printer with no room for the file " +
+			"refuses it with core.printer/TRANSFER_REFUSED. These three refusals come before more of " +
+			"the body is read than those first 4 KiB. After any of them, the rest of the body is read for " +
+			"at most 10 seconds, and the connection is closed after the answer. " +
+			"It returns when the printer reports the file arrived. A client that goes away before the " +
+			"last byte ends the transfer. The transfer is listed with an empty storage and source. It " +
+			"takes operate on the printer, and write_storage on the storage kind, which a new file also " +
+			"needs on its way through a storage.",
+		Tags:        []string{"devices"},
+		Errors:      uploadDeviceFileErrors,
+		RequestBody: objectRequestBody(),
+		Metadata:    streams(),
+	}, func(ctx context.Context, in *uploadDeviceFileInput) (*sendFileOutput, error) {
+		request := requestFrom(ctx)
+		if request == nil {
+			return nil, ErrNoConnectionControl
+		}
+
+		// A request with neither a length nor a body has no stated length,
+		// although net/http reads its length as 0.
+		if request.ContentLength < 0 || (request.ContentLength == 0 && request.Header.Get("Content-Length") == "") {
+			return nil, httpfault.LengthRequired()
+		}
+
+		if err := validKeepBoth("query.keep_both", in.Replace, in.KeepBoth); err != nil {
+			return nil, err
+		}
+
+		body, err := uploadBody(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		transfer, err := fleet.SendBody(ctx, principalFrom(ctx), in.DeviceID, DeviceFileBody{
+			Path: in.Path, Size: request.ContentLength, Replace: in.Replace, KeepBoth: in.KeepBoth,
+		}, body)
+		if err != nil {
+			if refusedBeforeSending(err) {
+				discardRefusedBody(ctx, drainWindow)
+			}
+
+			return nil, err
+		}
+
+		out := &sendFileOutput{}
+		out.Body.Path = transfer.Path
 		out.Body.Transfer = transfer
 
 		return out, nil

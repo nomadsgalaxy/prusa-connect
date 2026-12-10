@@ -281,11 +281,11 @@ Carries the camera, the printer it watches, the storage instance and the path th
 
 ### `com.prusa.connect.device.transfer.started` {#com-prusa-connect-device-transfer-started}
 
-This host began moving a file from one of its storages onto a device.
+This host began moving a file onto a device.
 
 - **class** `state`
 
-Carries the transfer_id, the storage and path the bytes come from, where the file lands on the device, and the file's length as the host measured it before the first byte left. The bytes move through this host: the device is never handed a URL to fetch, so this frame is the record that the file left a storage this deployment holds. It is a state event, because a reader that missed it holds a transfer it can never account for.
+Carries the transfer_id, the storage and path the bytes come from, where the file lands on the device, and the file's length as the host measured it before the first byte left. The storage and path the bytes come from are empty for a file an upload request carried straight to the device. The bytes move through this host: the device is never handed a URL to fetch, so this frame is the record that the file left this deployment. It is a state event, because a reader that missed it holds a transfer it can never account for.
 
 ### `com.prusa.connect.device.transfer.progressed` {#com-prusa-connect-device-transfer-progressed}
 

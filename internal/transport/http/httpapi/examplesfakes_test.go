@@ -232,7 +232,8 @@ func exampleFleetOf(t *testing.T) exampleFleet {
 			fleetJobs: exampleJobPage(),
 			result:    sampled[PrinterResult](t, "send-device-command", ""),
 		},
-		sent: sampled[DeviceTransfer](t, "send-device-file", "transfer"),
+		sent:     sampled[DeviceTransfer](t, "send-device-file", "transfer"),
+		uploaded: sampled[DeviceTransfer](t, "upload-device-file", "transfer"),
 	}
 }
 
@@ -241,7 +242,8 @@ func exampleFleetOf(t *testing.T) exampleFleet {
 type exampleFleet struct {
 	*fakeFleet
 
-	sent DeviceTransfer
+	sent     DeviceTransfer
+	uploaded DeviceTransfer
 }
 
 func (f exampleFleet) Send(_ context.Context, _ string, id string, upload DeviceUpload) (DeviceTransfer, error) {
@@ -252,6 +254,22 @@ func (f exampleFleet) Send(_ context.Context, _ string, id string, upload Device
 	f.record(func() { f.fakeFleet.sent = append(f.fakeFleet.sent, upload) })
 
 	return f.sent, nil
+}
+
+// SendBody answers with the transfer the upload-device-file sample carries,
+// once the whole body arrived.
+func (f exampleFleet) SendBody(
+	_ context.Context, _ string, id string, _ DeviceFileBody, body io.Reader,
+) (DeviceTransfer, error) {
+	if id != f.printer.ID {
+		return DeviceTransfer{}, noSuchPrinter(id)
+	}
+
+	if _, err := io.Copy(io.Discard, body); err != nil {
+		return DeviceTransfer{}, err
+	}
+
+	return f.uploaded, nil
 }
 
 // Print composes this fake's own Send and Command, so the published sample

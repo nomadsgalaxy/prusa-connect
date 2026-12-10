@@ -1,5 +1,5 @@
 // Package transferapi is the contract for reading back the record of a file
-// this host moved from one of its storages onto a device.
+// this host moved onto a device.
 //
 // This package has no way to write a record. A history adapter builds the
 // records from the transfer events of sdk/event. Records is optional: an
@@ -40,7 +40,8 @@ type Record struct {
 	TransferID string `json:"transfer_id"`
 	// Device is the rendered reference of the device the file went to.
 	Device string `json:"device"`
-	// Storage and Source are where the bytes came from.
+	// Storage and Source are where the bytes came from. Both are empty for a
+	// file an upload straight to the device carried.
 	Storage string `json:"storage"`
 	Source  string `json:"source"`
 	// Destination is where the file lands on the device.

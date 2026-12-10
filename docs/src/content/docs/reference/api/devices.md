@@ -43,6 +43,7 @@ document whose `code` names the missing action, and the
 | start, pause, cancel, home, or set a temperature | [`send-device-command`](#send-device-command), with a verb from the capability set |
 | browse a printer's storage | [`list-device-storages`](#list-device-storages), then [`list-device-files`](#list-device-files) |
 | put a file on the printer, or take one off | [`send-device-file`](#send-device-file), [`delete-device-file`](#delete-device-file) |
+| send a file straight from the client to a printer that reads it once | [`upload-device-file`](#upload-device-file) |
 | make or remove a folder | [`create-device-folder`](#create-device-folder), [`delete-device-folder`](#delete-device-folder) |
 | watch or stop a file the server is sending | [`list-device-transfers`](#list-device-transfers), [`stop-device-transfer`](#stop-device-transfer) |
 | tag a machine in your own words | [`set-device-tags`](#set-device-tags) |
@@ -2400,5 +2401,62 @@ Tells the printer to abandon the transfer and closes the record as cancelled. A 
 - errors: `400`, `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
 
 This operation has no sample: 204. Stopping a transfer is the whole answer, and the transfer's own record says how it ended.
+
+### `upload-device-file` {#upload-device-file}
+
+`PUT /api/v1/devices/{device_id}/files/content`. Upload a file straight to a printer.
+
+Sends the request body to the printer as a file, and stores no copy on this server. Only a printer whose capabilities carry core.feature.file_upload and core.feature.file_upload_sequential takes it: its driver reads the file once, from its first byte. Any other printer is refused with core.printer/CAPABILITY_NOT_SUPPORTED before the body is read. The request states the file's length in Content-Length. A request without it is refused with core.validation/LENGTH_REQUIRED, and a length over core.api.max_upload_size with core.validation/UPLOAD_TOO_LARGE, both before the body is read. The first 4 KiB of a file whose `path` has a print extension (.gcode, .bgcode, .gco, .g) are checked. If they are not G-code, the file is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and `replace` and `keep_both` answer it as they do on send-device-file. A printer with no room for the file refuses it with core.printer/TRANSFER_REFUSED. These three refusals come before more of the body is read than those first 4 KiB. After any of them, the rest of the body is read for at most 10 seconds, and the connection is closed after the answer. It returns when the printer reports the file arrived. A client that goes away before the last byte ends the transfer. The transfer is listed with an empty storage and source. It takes operate on the printer, and write_storage on the storage kind, which a new file also needs on its way through a storage.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
+| `path` | query | `string` | yes | Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. |
+| `replace` | query | `boolean` | no | Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN. |
+| `keep_both` | query | `boolean` | no | Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace. |
+
+- credential: bearer token. The client method is `uploadDeviceFile`
+- request body: `application/octet-stream` (`binary`), required
+- response `200`: OK, `application/json` (`SendFileOutputBody`)
+- errors: `400`, `401`, `403`, `404`, `409`, `411`, `413`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-upload-device-file}
+
+```sh
+curl -X PUT "http://127.0.0.1:8080/api/v1/devices/9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93/files/content?path=usb/models/warmup.gcode" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @warmup.gcode
+```
+
+```ts
+await client.uploadDeviceFile({
+  path: { device_id: "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93" },
+  query: { path: "usb/models/warmup.gcode" },
+  body: `M104 S215
+M140 S60
+G28
+`,
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "path": "usb/models/warmup.gcode",
+  "transfer": {
+    "bytes_sent": 23,
+    "bytes_total": 23,
+    "ended_at": "2025-08-26T09:15:12Z",
+    "path": "usb/models/warmup.gcode",
+    "source": "",
+    "started_at": "2025-08-26T09:14:05Z",
+    "state": "done",
+    "storage": "",
+    "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+  }
+}
+```
 
 <!-- end generated -->

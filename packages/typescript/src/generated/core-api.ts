@@ -930,6 +930,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/{device_id}/files/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload a file straight to a printer
+         * @description Sends the request body to the printer as a file, and stores no copy on this server. Only a printer whose capabilities carry core.feature.file_upload and core.feature.file_upload_sequential takes it: its driver reads the file once, from its first byte. Any other printer is refused with core.printer/CAPABILITY_NOT_SUPPORTED before the body is read. The request states the file's length in Content-Length. A request without it is refused with core.validation/LENGTH_REQUIRED, and a length over core.api.max_upload_size with core.validation/UPLOAD_TOO_LARGE, both before the body is read. The first 4 KiB of a file whose `path` has a print extension (.gcode, .bgcode, .gco, .g) are checked. If they are not G-code, the file is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and `replace` and `keep_both` answer it as they do on send-device-file. A printer with no room for the file refuses it with core.printer/TRANSFER_REFUSED. These three refusals come before more of the body is read than those first 4 KiB. After any of them, the rest of the body is read for at most 10 seconds, and the connection is closed after the answer. It returns when the printer reports the file arrived. A client that goes away before the last byte ends the transfer. The transfer is listed with an empty storage and source. It takes operate on the printer, and write_storage on the storage kind, which a new file also needs on its way through a storage.
+         */
+        put: operations["upload-device-file"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/{device_id}/files/thumbnail": {
         parameters: {
             query?: never;
@@ -3581,7 +3601,7 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int64
-             * @description The largest file, in bytes, this server's storages take in one upload. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.
+             * @description The largest file, in bytes, this server takes in one upload, to a storage or straight to a printer. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.
              */
             readonly max_upload_bytes: number;
             /** @description Whether this server installs modules and runs the ones it installed. False where the operator set core.modules_enabled to false, and in safe mode, where safe_mode says so; then the app shows no catalogue, no marketplace and no install. */
@@ -5149,7 +5169,7 @@ export interface components {
             path: string;
             /** @description Why it ended that way. Empty for a transfer that finished. */
             reason?: string;
-            /** @description The file's path inside that storage. */
+            /** @description The file's path inside that storage. Empty for a file an upload to the printer carried. */
             source: string;
             /**
              * Format: date-time
@@ -5158,7 +5178,7 @@ export interface components {
             started_at: string;
             /** @description One of queued, sending, done, failed, cancelled or interrupted. Interrupted is a transfer that was running when this server stopped. */
             state: string;
-            /** @description The storage resource the file came from. */
+            /** @description The storage resource the file came from. Empty for a file an upload to the printer carried. */
             storage: string;
             /** @description The id this server gave the transfer. It is what the stop route and the event stream name it by. */
             transfer_id: string;
@@ -7992,7 +8012,7 @@ export interface components {
             printer_name: string;
             /** @description Why it ended that way. Empty for a transfer that finished. */
             reason?: string;
-            /** @description The file's path inside that storage. */
+            /** @description The file's path inside that storage. Empty for a file an upload to the printer carried. */
             source: string;
             /**
              * Format: date-time
@@ -8003,7 +8023,7 @@ export interface components {
             started_by?: string;
             /** @description One of queued, sending, done, failed, cancelled or interrupted. Interrupted is a transfer that was running when this server stopped. */
             state: string;
-            /** @description The storage resource the file came from. */
+            /** @description The storage resource the file came from. Empty for a file an upload to the printer carried. */
             storage: string;
             /** @description The id this server gave the transfer. It is what the stop route and the event stream name it by. */
             transfer_id: string;
@@ -14303,6 +14323,143 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "upload-device-file": {
+        parameters: {
+            query: {
+                /** @description Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. */
+                path: string;
+                /** @description Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN. */
+                replace?: boolean;
+                /** @description Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace. */
+                keep_both?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The device's identity, as the listing reports it. */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The file's bytes, streamed. Nothing on this path holds the file. */
+        requestBody: {
+            content: {
+                /**
+                 * @example M104 S215
+                 *     M140 S60
+                 *     G28
+                 */
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "path": "usb/models/warmup.gcode",
+                     *       "transfer": {
+                     *         "bytes_sent": 23,
+                     *         "bytes_total": 23,
+                     *         "ended_at": "2025-08-26T09:15:12Z",
+                     *         "path": "usb/models/warmup.gcode",
+                     *         "source": "",
+                     *         "started_at": "2025-08-26T09:14:05Z",
+                     *         "state": "done",
+                     *         "storage": "",
+                     *         "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SendFileOutputBody"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Length Required */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

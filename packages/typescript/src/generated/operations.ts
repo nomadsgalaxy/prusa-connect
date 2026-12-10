@@ -190,6 +190,7 @@ export const operationTable = {
   "stream-camera": { id: "stream-camera", method: "GET", path: "/api/v1/cameras/{camera}/stream", response: "raw", anonymous: false, longRunning: true },
   "stream-events": { id: "stream-events", method: "GET", path: "/api/v1/events", response: "raw", anonymous: false, longRunning: true },
   "uninstall-module": { id: "uninstall-module", method: "DELETE", path: "/api/v1/modules/{namespace}", response: "none", anonymous: false },
+  "upload-device-file": { id: "upload-device-file", method: "PUT", path: "/api/v1/devices/{device_id}/files/content", body: "application/octet-stream", response: "json", anonymous: false, longRunning: true },
   "upload-storage-object": { id: "upload-storage-object", method: "PUT", path: "/api/v1/storages/{storage}/content", body: "application/octet-stream", response: "json", anonymous: false, longRunning: true },
   "watch-camera": { id: "watch-camera", method: "POST", path: "/api/v1/cameras/{camera}/webrtc", body: "application/sdp", response: "text", anonymous: false },
   "withdraw-device-verb-grant": { id: "withdraw-device-verb-grant", method: "DELETE", path: "/api/v1/grants/device/{object_id}/verbs", response: "none", anonymous: false },
@@ -2414,6 +2415,21 @@ export interface Operations {
   ): Promise<void>;
 
   /**
+   * PUT /api/v1/devices/{device_id}/files/content
+   *
+   * Upload a file straight to a printer
+   */
+  uploadDeviceFile(
+    request: {
+      path: operations["upload-device-file"]["parameters"]["path"];
+      query: operations["upload-device-file"]["parameters"]["query"];
+      body: RequestInit["body"];
+      onProgress?: (sent: number, total: number) => void;
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["upload-device-file"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * PUT /api/v1/storages/{storage}/content
    *
    * Upload a file into a storage
@@ -2681,6 +2697,7 @@ export function bindOperations(transport: Transport): Operations {
     streamCamera: (request, signal) => transport.call(operationTable["stream-camera"], request, signal),
     streamEvents: (request = {}, signal) => transport.call(operationTable["stream-events"], request, signal),
     uninstallModule: (request, signal) => transport.call(operationTable["uninstall-module"], request, signal),
+    uploadDeviceFile: (request, signal) => transport.call(operationTable["upload-device-file"], request, signal),
     uploadStorageObject: (request, signal) => transport.call(operationTable["upload-storage-object"], request, signal),
     watchCamera: (request, signal) => transport.call(operationTable["watch-camera"], request, signal),
     withdrawDeviceVerbGrant: (request, signal) => transport.call(operationTable["withdraw-device-verb-grant"], request, signal),

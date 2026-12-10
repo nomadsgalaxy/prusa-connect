@@ -1802,6 +1802,16 @@ The payload is not one gcode command.
 - **parameters** `gcode`, `command_id`
 - **what to do** Send one command: a G, M or T followed immediately by its number, then its parameters, in printable ASCII and on one line. Several commands are a sequence, not a payload, so split them and send them as separate steps.
 
+### `core.validation/LENGTH_REQUIRED` {#core-validation-length-required}
+
+The upload does not state the file's length.
+
+- **status** `411`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** none
+- **what to do** Send the file with a Content-Length header. A printer that takes the file straight from the request needs its length before the first byte.
+
 ### `core.validation/METHOD_NOT_ALLOWED` {#core-validation-method-not-allowed}
 
 The path exists but publishes no operation for that method.
