@@ -65,7 +65,14 @@ const isSortField = (value: string | undefined): value is SortField =>
   value !== undefined && Object.hasOwn(SORT_FIELDS, value);
 
 const DEFAULT_DEBOUNCE_MS = 300;
-const MULTI_FILTERS = ['state', 'model', 'severity', 'tag', 'source'] as const;
+const MULTI_FILTERS = [
+  'state',
+  'model',
+  'severity',
+  'tag',
+  'source',
+  'group',
+] as const;
 
 /** The value of the server filter that selects the printers of this server. */
 export const LOCAL_SOURCE = 'local';

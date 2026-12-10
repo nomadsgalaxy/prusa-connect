@@ -165,6 +165,12 @@ export {
 } from './nearby-printers';
 export { SettingsPeopleScreen } from './settings-people';
 export {
+  type GroupPerson,
+  type GroupPrinter,
+  type PrinterGroupsSource,
+  SettingsPrinterGroupsScreen,
+} from './settings-printer-groups';
+export {
   type AccessGrantsSource,
   type AccessPeopleSource,
   PersonAccessScreen,
