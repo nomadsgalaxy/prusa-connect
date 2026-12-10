@@ -65,12 +65,14 @@ func withCaller(ctx context.Context, caller Caller) context.Context {
 
 // principalKey is the context key the resolved principal is carried under.
 // requestKey carries the raw request and writerKey its response writer.
+// uploadWindowKey carries Config.UploadIdleWindow.
 // headKey is the mark headMiddleware leaves on a request it rewrote.
 type (
-	principalKey struct{}
-	requestKey   struct{}
-	writerKey    struct{}
-	headKey      struct{}
+	principalKey    struct{}
+	requestKey      struct{}
+	writerKey       struct{}
+	uploadWindowKey struct{}
+	headKey         struct{}
 )
 
 // principalFrom returns the principal the middleware resolved, empty when the
@@ -111,15 +113,28 @@ func writerFrom(ctx context.Context) http.ResponseWriter {
 	return writer
 }
 
+// uploadWindowFrom returns how long an upload's body may go without a byte, the
+// default when the operation did not pass through requestMiddleware.
+func uploadWindowFrom(ctx context.Context) time.Duration {
+	if window, ok := ctx.Value(uploadWindowKey{}).(time.Duration); ok && window > 0 {
+		return window
+	}
+
+	return transferIdleWindow
+}
+
 // requestMiddleware carries the raw request and its response writer into a
 // handler's context. Two things need them. Logout revokes the credential the
 // caller presented, and only the Sessions implementation knows which header or
 // cookie carries it. A file transfer moves the connection's deadlines as it
-// makes progress.
-func requestMiddleware(ctx huma.Context, next func(huma.Context)) {
-	request, writer := humachi.Unwrap(ctx)
+// makes progress, and uploadWindow is the window an upload moves them by.
+func requestMiddleware(uploadWindow time.Duration) func(huma.Context, func(huma.Context)) {
+	return func(ctx huma.Context, next func(huma.Context)) {
+		request, writer := humachi.Unwrap(ctx)
 
-	next(huma.WithValue(huma.WithValue(ctx, requestKey{}, request), writerKey{}, writer))
+		ctx = huma.WithValue(huma.WithValue(ctx, requestKey{}, request), writerKey{}, writer)
+		next(huma.WithValue(ctx, uploadWindowKey{}, uploadWindow))
+	}
 }
 
 // headMiddleware answers HEAD from the GET handler. RFC 9110 §9.3.2 requires

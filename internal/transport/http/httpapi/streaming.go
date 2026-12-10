@@ -18,7 +18,8 @@ import (
 // every flush (events.go).
 //
 // The window is per chunk and not per request, so a transfer of any length is
-// served and a peer that says nothing for this long is still cut off.
+// served and a peer that says nothing for this long is still cut off. An upload
+// takes Config.UploadIdleWindow instead, which is this when it is not set.
 const transferIdleWindow = 60 * time.Second
 
 // drainWindow bounds how long a refused upload's body is read: enough for the
@@ -26,22 +27,36 @@ const transferIdleWindow = 60 * time.Second
 // that trickles bytes to hold a handler.
 const drainWindow = 10 * time.Second
 
+// http2Major is the major version of HTTP/2, the first whose deadlines are
+// timers on a stream rather than checks made when the connection is read.
+const http2Major = 2
+
 // ErrNoConnectionControl reports a handler that cannot reach the connection's
 // deadlines, which is a server this package did not build.
 var ErrNoConnectionControl = errors.New("httpapi: the handler cannot reach the connection")
 
-// uploadBody is the request body, bounded and with both connection deadlines
-// moved as the bytes arrive.
+// uploadBody is the request body, bounded, with the read deadline moved as the
+// bytes arrive and the write deadline lifted.
 //
 // The bound is still the middleware's: this reads what MaxBytesReader already
 // wrapped, so a body over the limit is refused with the limit in the refusal
 // wherever it is read. What this adds is time, which the middleware cannot
 // give.
 //
-// Both deadlines are moved, and not the read one alone. The server's
-// WriteTimeout is armed when the request arrives, so an upload longer than it
-// would land on disk and then fail to answer. The client would read a reset
-// where the upload succeeded.
+// The write deadline is lifted for the whole request. The answer is written
+// once the handler's work is done, and a printer may confirm a file long after
+// its last byte. Over HTTP/2 the write deadline is a timer on the stream, and
+// when it expires the server resets the stream, even while nothing is written.
+// The request's budget bounds the work instead.
+//
+// The read deadline cuts off a client that stops sending. Over HTTP/1.1 it is
+// moved one window ahead at once, because the server reads the rest of a small
+// body before it writes a refusal the handler gave early. Over HTTP/2 it is
+// lifted until the first read. The work before it, such as asking a printer
+// for its files, may take longer than a window, and the timer would close the
+// body before it is opened. An early refusal that is not drained ends the
+// stream over HTTP/2 and reads nothing more. A refusal that discardRefusedBody
+// drains sets a read deadline of its own.
 func uploadBody(ctx context.Context) (io.Reader, error) {
 	request := requestFrom(ctx)
 	if request == nil {
@@ -54,48 +69,59 @@ func uploadBody(ctx context.Context) (io.Reader, error) {
 	}
 
 	control := http.NewResponseController(writer)
-
-	// Cleared, not lengthened: the per-chunk deadlines below replace them, and
-	// a deadline left in place would still cut the request at whatever the
-	// server configured.
-	if err := control.SetReadDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return nil, fmt.Errorf("lift the read deadline: %w", err)
-	}
+	window := uploadWindowFrom(ctx)
 
 	if err := control.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return nil, fmt.Errorf("lift the write deadline: %w", err)
 	}
 
-	return &progressReader{inner: request.Body, control: control}, nil
+	readBy := time.Time{}
+	if request.ProtoMajor < http2Major {
+		readBy = time.Now().Add(window)
+	}
+
+	if err := control.SetReadDeadline(readBy); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return nil, fmt.Errorf("move the read deadline: %w", err)
+	}
+
+	return &progressReader{
+		inner: request.Body, control: control, window: window, timer: request.ProtoMajor >= http2Major,
+	}, nil
 }
 
-// progressReader moves both connection deadlines forward on every chunk that
-// arrives.
-//
-// The write deadline moves with the read one because the response is written
-// after the last chunk. An upload of any real size takes longer than a window
-// measured from the start of the request.
+// progressReader moves the read deadline forward on every chunk that arrives.
 type progressReader struct {
 	inner   io.Reader
 	control *http.ResponseController
+	window  time.Duration
+	// timer is set over HTTP/2, where the read deadline is a timer on the
+	// stream that runs on once a read has returned.
+	timer bool
 }
 
 func (r *progressReader) Read(out []byte) (int, error) {
 	// Armed before the read and not after it, so the window bounds waiting for
 	// the next chunk and not the gap between two that already arrived.
-	window := time.Now().Add(transferIdleWindow)
-
-	if err := r.control.SetReadDeadline(window); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	err := r.control.SetReadDeadline(time.Now().Add(r.window))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return 0, fmt.Errorf("arm the read deadline: %w", err)
-	}
-
-	if err := r.control.SetWriteDeadline(window); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return 0, fmt.Errorf("arm the write deadline: %w", err)
 	}
 
 	read, err := r.inner.Read(out)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return read, fmt.Errorf("read the request body: %w", err)
+	}
+
+	// Over HTTP/2 the timer is lifted again once the read returns. A driver may
+	// take longer than a window before its next read, and flow control holds
+	// the client meanwhile, so the timer would close the body of a client that
+	// is still sending. Over HTTP/1.1 the deadline stays: it is what bounds the
+	// read of an unread rest after an early refusal.
+	if r.timer {
+		lift := r.control.SetReadDeadline(time.Time{})
+		if lift != nil && !errors.Is(lift, http.ErrNotSupported) {
+			return read, fmt.Errorf("lift the read deadline: %w", lift)
+		}
 	}
 
 	return read, err //nolint:wrapcheck // io.EOF reaches the caller as itself.

@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +15,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/prusa3d/prusa-connect/sdk/fault"
 )
 
 // deadlineWriter records what a handler did to the connection's deadlines.
@@ -85,14 +89,12 @@ func armed(set []time.Time) bool {
 	return false
 }
 
-// An upload lifts both connection deadlines and re-arms both as the bytes
-// arrive.
-//
-// The write deadline is the half that was missing: the server arms WriteTimeout
-// when the request arrives, so an upload that took longer than it landed on
-// disk and then failed to answer, which the client sees as a reset rather than
-// as the success it was.
-func TestAnUploadMovesBothConnectionDeadlines(t *testing.T) {
+// An upload over HTTP/1.1 moves the read deadline one window ahead and re-arms
+// it as the bytes arrive, so a client that stops sending is cut off even when
+// the handler refuses before it reads. The write deadline is lifted and never
+// armed again: the answer comes once the handler's work is done, whenever that
+// is.
+func TestAnUploadArmsTheReadDeadlineAndLiftsTheWriteDeadline(t *testing.T) {
 	t.Parallel()
 
 	stores := &fakeStorages{}
@@ -106,13 +108,211 @@ func TestAnUploadMovesBothConnectionDeadlines(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, "G28\nG1 X10\n", string(stores.saved))
 
-	require.True(t, cleared(writer.reads), "the read deadline was never lifted")
+	require.False(t, cleared(writer.reads), "the read deadline was cleared, so a stalled client is never cut off")
 	require.True(t, armed(writer.reads), "the read deadline was never re-armed per chunk")
 	require.True(t, cleared(writer.writes), "the write deadline was never lifted")
-	require.True(t, armed(writer.writes), "the write deadline was never re-armed per chunk")
+	require.False(t, armed(writer.writes), "the write deadline was armed, so a slow answer is cut off")
 
 	t.Logf("observed: %d read deadlines and %d write deadlines moved over one upload",
 		len(writer.reads), len(writer.writes))
+}
+
+// Over HTTP/2 the read deadline is lifted until the body is first read, and
+// armed per chunk from then on. A deadline there is a timer on the stream, so
+// one armed before the handler reads would close the body during the work
+// that comes first.
+func TestAnUploadOverHTTP2ArmsTheReadDeadlineOnlyAtItsFirstRead(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStorages{}
+	handler := serverWithStores(t, stores).Handler()
+
+	req := httptest.NewRequest(http.MethodPut,
+		storagesPathPrefix+"/bench/content?path=part.gcode", strings.NewReader("G28\n"))
+	req.Proto, req.ProtoMajor, req.ProtoMinor = "HTTP/2.0", 2, 0
+
+	writer, rec := serveRecordingDeadlines(handler, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotEmpty(t, writer.reads)
+	require.True(t, writer.reads[0].IsZero(), "the read deadline was armed before the first read: %v", writer.reads)
+	require.True(t, armed(writer.reads), "the read deadline was never armed per chunk")
+	require.False(t, armed(writer.writes), "the write deadline was armed: %v", writer.writes)
+}
+
+// slowStorages takes longer than the upload window before it reads the body,
+// between its first read and the rest, and after its last byte. A handler that
+// asks a printer first, a driver that waits for its device after a chunk, and
+// a printer that confirms the file late all do so.
+type slowStorages struct {
+	*fakeStorages
+
+	pause time.Duration
+}
+
+func (s slowStorages) Save(
+	ctx context.Context, principal string, storage string, path string, body io.Reader, replace bool,
+) (SaveResult, error) {
+	time.Sleep(s.pause)
+
+	head, err := readHead(body)
+	if err != nil {
+		return SaveResult{}, err
+	}
+
+	time.Sleep(s.pause)
+
+	saved, err := s.fakeStorages.Save(
+		ctx, principal, storage, path, io.MultiReader(bytes.NewReader(head), body), replace,
+	)
+
+	time.Sleep(s.pause)
+
+	return saved, err
+}
+
+// readHead reads the first chunk of a body, as a driver reads before it waits
+// for its device.
+func readHead(body io.Reader) ([]byte, error) {
+	head := make([]byte, 32<<10)
+
+	read, err := io.ReadFull(body, head)
+	if err != nil {
+		return nil, fmt.Errorf("read the first chunk: %w", err)
+	}
+
+	return head[:read], nil
+}
+
+// bigBody is larger than an HTTP/2 stream's flow-control window, so a client
+// that sent it is still sending while the handler waits, and an expired read
+// timer has a body to close.
+func bigBody() string { return strings.Repeat("G1 X10\n", 600_000) }
+
+// serverWithUploadWindow is serverWithStores with a short upload window, so a
+// test sees a deadline expire.
+func serverWithUploadWindow(t *testing.T, stores Storages, devices DeviceFleet, window time.Duration) *Server {
+	t.Helper()
+
+	server, err := New(Config{
+		Version:          "test",
+		Principals:       fixedPrincipal("user:operator"),
+		Resources:        seededStore(),
+		Presets:          seededPresets(),
+		Endpoints:        seededEndpoints(),
+		Grants:           &fakeGrantStore{},
+		Sessions:         newFakeSessions(),
+		Accounts:         &fakeAccounts{},
+		Readiness:        &fakeReadiness{report: readyReport()},
+		Devices:          devices,
+		Stores:           stores,
+		Events:           noEvents{},
+		UploadIdleWindow: window,
+	})
+	require.NoError(t, err)
+
+	return server
+}
+
+// putOverTLS sends one PUT to handler over a real TLS listener, over HTTP/2
+// when h2 is set and over HTTP/1.1 otherwise, and returns the status. A reset
+// stream is an error here, which is what an expired write deadline does to the
+// answer over HTTP/2.
+func putOverTLS(t *testing.T, handler http.Handler, h2 bool, target string, body string) (int, error) {
+	t.Helper()
+
+	listener := httptest.NewUnstartedServer(handler)
+	listener.EnableHTTP2 = h2
+	listener.StartTLS()
+	t.Cleanup(listener.Close)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, listener.URL+target, strings.NewReader(body))
+	require.NoError(t, err)
+
+	res, err := listener.Client().Do(req)
+	if err != nil {
+		return 0, err //nolint:wrapcheck // the client's own error is what the test reads.
+	}
+
+	defer func() { _ = res.Body.Close() }()
+
+	_, _ = io.Copy(io.Discard, res.Body)
+
+	want := 1
+	if h2 {
+		want = 2
+	}
+
+	require.Equal(t, want, res.ProtoMajor, "the request did not go over the protocol the case names")
+
+	return res.StatusCode, nil
+}
+
+// An upload whose handler takes longer than the window before it reads the
+// body, between two reads, and after the last byte, is answered over HTTP/1.1
+// and over HTTP/2 alike. Over HTTP/2 the deadlines are timers on the stream: a
+// read timer that runs while nothing reads closes the body, and a write timer
+// left armed resets the stream.
+func TestAnUploadSlowerThanTheWindowIsAnsweredOverBothProtocols(t *testing.T) {
+	t.Parallel()
+
+	const window = 200 * time.Millisecond
+
+	for _, h2 := range []bool{false, true} {
+		t.Run("h2="+strconv.FormatBool(h2), func(t *testing.T) {
+			t.Parallel()
+
+			stores := slowStorages{fakeStorages: &fakeStorages{}, pause: 3 * window}
+			handler := serverWithUploadWindow(t, stores, noPrinters{}, window).Handler()
+
+			body := bigBody()
+
+			status, err := putOverTLS(t, handler, h2, storagesPathPrefix+"/bench/content?path=part.gcode", body)
+			require.NoError(t, err, "the upload was cut off")
+			require.Equal(t, http.StatusOK, status)
+			require.Len(t, stores.saved, len(body))
+		})
+	}
+}
+
+// refusingStorages refuses every upload before it reads a byte of the body, as
+// a handler does that refuses early.
+type refusingStorages struct {
+	*fakeStorages
+}
+
+func (refusingStorages) Save(context.Context, string, string, string, io.Reader, bool) (SaveResult, error) {
+	return SaveResult{}, fault.StorageNotFound.New("no storage of that name")
+}
+
+// A client that states a length and stops sending is cut off within the window
+// when the handler refuses before it reads. Over HTTP/1.1 the server reads the
+// rest of a small body before it writes the refusal, and with no read deadline
+// that read waits for the client forever.
+func TestAClientThatStopsSendingIsCutOffWhenTheHandlerRefusesFirst(t *testing.T) {
+	t.Parallel()
+
+	const window = 200 * time.Millisecond
+
+	handler := serverWithUploadWindow(t, refusingStorages{&fakeStorages{}}, noPrinters{}, window).Handler()
+
+	listener := httptest.NewServer(handler)
+	t.Cleanup(listener.Close)
+
+	conn, err := net.Dial("tcp", listener.Listener.Addr().String())
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = io.WriteString(conn, "PUT "+storagesPathPrefix+"/bench/content?path=part.gcode HTTP/1.1\r\n"+
+		"Host: printer\r\nContent-Length: 1000\r\n\r\nG28\n")
+	require.NoError(t, err)
+
+	// Well past the window and far short of forever.
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(20*window)))
+
+	_, err = io.Copy(io.Discard, conn)
+	require.NoError(t, err, "the server still held the connection of a client that stopped sending")
 }
 
 // Sending a file to a printer lifts the write deadline before the transfer

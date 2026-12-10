@@ -334,6 +334,10 @@ type Config struct {
 	// so this is the ceiling over the whole response rather than what notices a
 	// peer that stopped.
 	StreamBudget time.Duration
+	// UploadIdleWindow is how long the body of a file upload may go without a
+	// byte before the server stops reading it. Zero is one minute. A test
+	// shortens it to see a deadline expire.
+	UploadIdleWindow time.Duration
 	// MaxBodyBytes bounds a request body. Nothing here allocates in proportion
 	// to a body; this stops a client trying to make it.
 	MaxBodyBytes int64
@@ -540,7 +544,7 @@ func New(cfg Config) (*Server, error) {
 	// The first run comes before identity. On an install that has recorded no
 	// decision there is no answer to who the caller is, because that is the
 	// decision nobody has taken yet.
-	api.UseMiddleware(requestMiddleware,
+	api.UseMiddleware(requestMiddleware(cfg.UploadIdleWindow),
 		setupMiddleware(api, cfg.Setup),
 		principalMiddleware(api, cfg.Principals, cfg.Logger))
 
