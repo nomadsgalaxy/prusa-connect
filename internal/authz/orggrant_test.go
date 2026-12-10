@@ -249,10 +249,9 @@ func TestAnOrgGrantReachesTheResourceKindsTheOrgHolds(t *testing.T) {
 // TestAdministrableTypesAreTheOnesThisSurfaceCanDecide holds the boundary in
 // one place. A type is administrable when this surface can say who owns an
 // object of it, which is either the manager action the vocabulary defines on it
-// or, for an org, the admin role written on the org itself. Nothing else has
-// one: a group has no owning level at all, and a device group has one that
-// nothing in the product writes, because nothing places an admitted printer in
-// a group.
+// or, for an org, the admin role written on the org itself, or, for a device
+// group, the admin of its org and its own manager. Nothing else has one: a
+// group has no owning level at all.
 func TestAdministrableTypesAreTheOnesThisSurfaceCanDecide(t *testing.T) {
 	t.Parallel()
 
@@ -264,7 +263,7 @@ func TestAdministrableTypesAreTheOnesThisSurfaceCanDecide(t *testing.T) {
 		}
 	}
 
-	require.Equal(t, []string{"org", "device", "resource_kind"}, administrable)
+	require.Equal(t, []string{"org", "device_group", "device", "resource_kind"}, administrable)
 
 	for _, typ := range Types() {
 		if _, ok := AdministerAction(typ); ok {

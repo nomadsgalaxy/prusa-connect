@@ -19,6 +19,8 @@ var bodylessOperations = map[string]string{
 	"delete-dashboard":           "204, for the same reason the resource delete is",
 	"delete-connector-endpoint":  "204, for the same reason the resource delete is",
 	"withdraw-grant":             "204, for the same reason the resource delete is",
+	"rename-device-group":        "204. The name is what the caller sent, and the group listing is where a page reads it back",
+	"delete-device-group":        "204, for the same reason the resource delete is",
 	"withdraw-device-verb-grant": "204, for the same reason withdrawing a tuple is",
 	"restart-resource":           "204. The instance comes back as the configuration in force declares it, and the answer says only that it was restarted",
 	"get-printer-authority":      "one DER certificate. A worked example of binary bytes is the file, and it does not belong in a contract document",

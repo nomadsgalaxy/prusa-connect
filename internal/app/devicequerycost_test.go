@@ -59,9 +59,10 @@ func TestTheFleetListingCostsNoStatementPerPrinter(t *testing.T) {
 			// The window is what bounds the walk: one statement per window, and
 			// one more for the window that comes back short. A page's worth of
 			// rows is one statement whatever the page is. The verbs a grant
-			// gives the caller are one more, read once for every row.
+			// gives the caller are one more, read once for every row, and the
+			// printer groups each row is in are one more again.
 			windows := fleet/fleetScanWindow + 1
-			bound := windows + 1
+			bound := windows + 2
 
 			for _, probe := range []struct {
 				name  string
