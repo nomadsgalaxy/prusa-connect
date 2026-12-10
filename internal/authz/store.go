@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -290,9 +291,23 @@ func (s *Store) RegisterDevice(ctx context.Context, device DeviceRow, structure 
 	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
 		moved.movedDevice(device.ID)
 
+		known, err := s.deviceKnown(ctx, tx, device.ID)
+		if err != nil {
+			return 0, err
+		}
+
 		changed, err := s.registerDevice(ctx, tx, device)
 		if err != nil {
 			return 0, err
+		}
+
+		if !known {
+			joined, joinErr := s.defaultMemberships(ctx, tx, device, structure)
+			if joinErr != nil {
+				return 0, joinErr
+			}
+
+			structure = append(slices.Clone(structure), joined...)
 		}
 
 		for _, tuple := range structure {

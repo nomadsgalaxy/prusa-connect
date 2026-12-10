@@ -6,6 +6,7 @@ import type { PrinterGroups } from '../../data';
  */
 export type PrinterGroupsSource = Pick<
   PrinterGroups,
+  | 'clearDefault'
   | 'create'
   | 'error'
   | 'items'
@@ -16,6 +17,7 @@ export type PrinterGroupsSource = Pick<
   | 'rename'
   | 'roleNames'
   | 'roles'
+  | 'setDefault'
   | 'setRole'
   | 'writing'
 >;
