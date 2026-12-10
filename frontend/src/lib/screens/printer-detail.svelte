@@ -27,6 +27,7 @@
   import {
     projectCommand,
     STATE_PATH,
+    takesFileStraight,
     textAt,
     uploadBlockOf,
     writableStorageOf,
@@ -443,9 +444,14 @@
   // Exactly two printers is the one shape with a peer.
   const intake = $derived(storage.writable[0]?.name);
 
-  // Whether a dropped file is kept on this server, and where. Off, it goes
-  // up as a temporary copy the server deletes once it is on the printer. The
-  // choice lasts while the page is open, on every tab of it.
+  // A printer that reads a file once from its start takes a file straight
+  // from this browser, and then this server needs no storage for it.
+  const straight = $derived(takesFileStraight(device?.capabilities));
+
+  // Whether a dropped file is kept on this server, and where. Off, it goes up
+  // as a temporary copy the server deletes once it is on the printer, or
+  // straight to a printer that reads a file once. The choice lasts while the
+  // page is open, on every tab of it.
   let keep = $state(false);
   let keptIn = $state<string>();
   let keptFolder = $state('');
@@ -462,6 +468,7 @@
           onKeepChange: (next: boolean) => {
             keep = next;
           },
+          straight,
           storages: storage.writable.map((row) => ({
             name: row.name,
             label: row.display_name,
@@ -500,7 +507,7 @@
   >(undefined);
 
   const onUpload = $derived(
-    intake === undefined
+    intake === undefined && !straight
       ? undefined
       : (files: File[], directory: string, directories?: string[]) => {
           dropped = {
@@ -620,16 +627,20 @@
   const dropPicks = new Map<string, DropAction>();
   const pickKey = (id: string, path: string): string => `${id}\u0000${path}`;
 
-  // Sends what was dropped, and prints the file at `print` once it lands.
-  // That file goes first, so the print starts before the copies. With
-  // `action`, each file is copied to the printer as any other, and a
-  // module's action runs on it as soon as the copy is on its way, such as a
-  // queue that takes the file before it has landed. A name the printer holds
-  // asks first, and the action runs once the person's answer sends the file.
+  // Sends what was dropped, and prints the file at `print` once it lands. That
+  // file goes first, so the print starts before the copies. A file not kept
+  // goes straight to a printer that reads a file once. With `action`, each file
+  // is copied to the printer as any other. A module's action runs on a stored
+  // copy as soon as it is on its way, such as a queue that takes the file
+  // before it has landed. On a file sent straight it runs once the file has
+  // landed, because that transfer fails when the page leaves before the last
+  // byte. A name the printer holds asks first. The action then runs once the
+  // person's answer sends a stored copy, or once a file sent straight on that
+  // answer has landed.
   const deliver = (print: number | undefined, action?: DropAction): void => {
     const held = dropped;
     dropped = undefined;
-    if (held === undefined || intake === undefined) return;
+    if (held === undefined || (intake === undefined && !straight)) return;
     const id = deviceId;
     const kept = keep && keptStorage !== undefined;
     const placed = held.files.map((file, at) => ({
@@ -645,13 +656,19 @@
           one.file.file,
           id,
           printerName,
-          kept ? keptStorage : intake,
+          kept ? keptStorage : (intake ?? ''),
           one.file.directory,
           {
             keep: kept ? keptFolder : undefined,
             print: one.print,
+            stream: straight,
             onRefused: (ended) => {
               landings.notPrinted(one.file.file.name, ended);
+            },
+            // A file sent straight can fail before the server lists a
+            // transfer for it, so its answer says why.
+            onFailed: (fault) => {
+              landings.notSent(one.file.file.name, fault);
             },
             onItsWay:
               action === undefined
@@ -734,7 +751,11 @@
     const held = dropped;
     dropped = undefined;
     const file = held?.files[at];
-    if (held === undefined || file === undefined || intake === undefined) {
+    if (
+      held === undefined ||
+      file === undefined ||
+      (intake === undefined && !straight)
+    ) {
       return;
     }
     const id = deviceId;
@@ -751,9 +772,16 @@
         one,
         id,
         printerName,
-        kept ? keptStorage : intake,
+        kept ? keptStorage : (intake ?? ''),
         directory,
-        { keep: kept ? keptFolder : undefined, ...options },
+        {
+          keep: kept ? keptFolder : undefined,
+          stream: straight,
+          onFailed: (fault) => {
+            landings.notSent(one.name, fault);
+          },
+          ...options,
+        },
       );
     };
     const directory = held.directories[at] ?? '';
@@ -799,6 +827,7 @@
       ? uploadBlockOf(
           { storages: detail.storages, error: detail.storagesError },
           intake,
+          straight,
         )
       : undefined,
   );
@@ -874,6 +903,10 @@
     const waiting = store.taken;
     // Read now: the flash goes only when the question offered it.
     const flash = takenFlash ? commands : undefined;
+    // A file sent straight from this browser names no stored file the
+    // running transfers could run the module's choice on, so it runs once the
+    // server says where the file landed.
+    const action = waiting?.body === undefined ? undefined : takenAction;
     const seen = new Set(store.rows.map((row) => row.transferId));
     void answer().then((ended) => {
       const moved = store.rows.some((row) => !seen.has(row.transferId));
@@ -881,6 +914,14 @@
       // Only a file the server says landed is flashed, at the path it says.
       if (ended?.landed !== undefined && flash !== undefined) {
         flashAt(flash, id, ended.landed);
+      }
+      if (ended?.landed !== undefined && action !== undefined) {
+        void runSlotAction(
+          slots,
+          'device-upload-action',
+          action,
+          printerFileRefOf(id, ended.landed),
+        );
       }
 
       if (ended?.answer !== undefined) {

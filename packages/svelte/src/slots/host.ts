@@ -144,7 +144,8 @@ export interface ModuleHost {
    * dropped on that printer's page is sent: the page asks whether to keep a
    * copy in a storage of this server, with the module's own entry of the
    * device-upload-action slot picked, and that entry runs on each file while
-   * it is on its way. `action` is the id of that entry. It works while the
+   * it is on its way, or once it has landed when the printer takes it
+   * straight. `action` is the id of that entry. It works while the
    * printer's page is open, such as from a tab of it. A core without it
    * leaves it out, so a module checks for it.
    */

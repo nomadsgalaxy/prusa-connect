@@ -1,6 +1,7 @@
 import type { StreamEvent } from '@prusa/connect';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { DeviceEntry } from './services/device';
 import type { Transfer, TransfersClient } from './services/transfers';
 import {
   fakeEvents,
@@ -62,6 +63,8 @@ const stubClient = (
 
       return Promise.resolve({ path: request.body.path, transfer: made });
     },
+    uploadDeviceFile: () => Promise.reject(new Error('nothing goes straight')),
+    listDeviceFiles: () => Promise.reject(new Error('no folder is read')),
     printDeviceFile: (request) => {
       if (refuse) throw refuse;
       calls.sent.push(request.body.source ?? '');
@@ -1004,5 +1007,543 @@ describe('Transfers for one person', () => {
     stop();
 
     expect(asked).toEqual([expect.objectContaining({ principal: 'user:ada' })]);
+  });
+});
+
+// A file sent from the browser straight to a printer that reads it once.
+describe('Transfers.upload', () => {
+  interface Sent {
+    readonly query: { path: string; replace?: boolean; keep_both?: boolean };
+    readonly body: unknown;
+    readonly signal: AbortSignal | undefined;
+    progress(sent: number): void;
+    answer(path?: string): void;
+    refuse(thrown: unknown): void;
+  }
+
+  const entry = (name: string, over: Partial<DeviceEntry> = {}) => ({
+    folder: false,
+    name,
+    path: `usb/${name}`,
+    read_only: false,
+    size: 7,
+    ...over,
+  });
+
+  // A network failure as the SDK throws one: no answer arrived.
+  const lost = (): Error =>
+    Object.assign(new Error('the request failed'), { name: 'NetworkError' });
+
+  const straight = (held: DeviceEntry[] = []) => {
+    const base = stubClient([]);
+    const sent: Sent[] = [];
+    const listed: string[] = [];
+    const refreshed: boolean[] = [];
+    const printed: { path: string; source?: string | undefined }[] = [];
+    let entries = held;
+    // A read of the printer still running: that many listings answer with
+    // what the server held, marked as reading, and then the folder holds
+    // `next`.
+    let reading: { left: number; next: DeviceEntry[] } | undefined;
+    const client: TransfersClient = {
+      ...base.client,
+      listDeviceFiles: (request) => {
+        listed.push(request.query?.path ?? '');
+        refreshed.push(request.query?.refresh === true);
+        const directory = entry('usb', { folder: true, path: 'usb', size: 0 });
+        if (reading !== undefined && reading.left > 0) {
+          reading.left -= 1;
+
+          return Promise.resolve({ directory, items: entries, reading: true });
+        }
+        if (reading !== undefined) {
+          entries = reading.next;
+          reading = undefined;
+        }
+
+        return Promise.resolve({ directory, items: entries });
+      },
+      uploadDeviceFile: (request, signal) =>
+        new Promise((resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(lost());
+          });
+          const size = request.body instanceof Blob ? request.body.size : 0;
+          sent.push({
+            query: request.query,
+            body: request.body,
+            signal,
+            progress: (bytes) => request.onProgress?.(bytes, size),
+            answer: (path = request.query.path) => {
+              resolve({
+                path,
+                transfer: {
+                  ...transferOf('t-up', 'done', size),
+                  bytes_total: size,
+                  storage: '',
+                  source: '',
+                  path,
+                },
+              });
+            },
+            refuse: reject,
+          });
+        }),
+      printDeviceFile: (request) => {
+        printed.push({ path: request.body.path, source: request.body.source });
+
+        return Promise.resolve({
+          path: request.body.path,
+          command: { command_id: 'c-1', ok: true },
+        });
+      },
+    };
+
+    return {
+      client,
+      calls: base.calls,
+      sent,
+      listed,
+      refreshed,
+      printed,
+      hold: (next: DeviceEntry[]) => {
+        entries = next;
+      },
+      readsThen: (left: number, next: DeviceEntry[]) => {
+        reading = { left, next };
+      },
+    };
+  };
+
+  // A clock whose waits end at once.
+  const now = {
+    set: (task: () => void) => {
+      queueMicrotask(task);
+
+      return 1;
+    },
+    clear: () => undefined,
+  };
+
+  const file = new File(['1234567'], 'cube.bgcode');
+
+  // Lets every answer already given reach the store.
+  const drain = (): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('reads the folder for the name first, then sends the file with its progress', async () => {
+    const f = straight([entry('other.bgcode')]);
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    expect(store.uploads).toEqual([
+      { path: 'usb/cube.bgcode', step: 'checking', sent: 0, total: 7 },
+    ]);
+    await drain();
+    expect(f.listed).toEqual(['usb']);
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0]?.query).toEqual({ path: 'usb/cube.bgcode' });
+    expect(f.sent[0]?.body).toBe(file);
+
+    f.sent[0]?.progress(3);
+    expect(store.uploads).toEqual([
+      { path: 'usb/cube.bgcode', step: 'sending', sent: 3, total: 7 },
+    ]);
+
+    f.sent[0]?.answer();
+    const answer = await ended;
+    expect(answer.kind).toBe('done');
+    expect(store.uploads).toEqual([]);
+    // The transfer is held as any other, with no storage and no source.
+    expect(store.rows[0]).toMatchObject({
+      transferId: 't-up',
+      storage: '',
+      source: '',
+      state: 'done',
+    });
+  });
+
+  // FAT finds a name without regard to case, by its long name or its short one.
+  it('asks about a name the printer holds and sends no byte', async () => {
+    const f = straight([
+      entry('CUBE~1.BGC', {
+        display_name: 'Cube.BGCODE',
+        path: 'usb/Cube.BGCODE',
+      }),
+    ]);
+    const store = createTransfers(f.client, 'printer-1');
+
+    const answer = await store.upload(file, 'usb/cube.bgcode', { print: true });
+
+    expect(answer).toEqual({ kind: 'taken' });
+    expect(f.sent).toEqual([]);
+    expect(store.uploads).toEqual([]);
+    expect(store.taken).toEqual({
+      storage: '',
+      source: '',
+      path: 'usb/cube.bgcode',
+      print: true,
+      flash: undefined,
+      body: file,
+      readOnly: false,
+    });
+  });
+
+  it('cannot replace a file the printer keeps read-only, nor a folder', async () => {
+    const f = straight([entry('cube.bgcode', { read_only: true })]);
+    const store = createTransfers(f.client, 'printer-1');
+    await store.upload(file, 'usb/cube.bgcode');
+    expect(store.taken?.readOnly).toBe(true);
+
+    f.hold([entry('cube.bgcode', { folder: true })]);
+    store.keepTaken();
+    await store.upload(file, 'usb/cube.bgcode');
+    expect(store.taken?.readOnly).toBe(true);
+  });
+
+  it('sends the file again on a replace, with no second read of the folder', async () => {
+    const f = straight([entry('cube.bgcode')]);
+    const store = createTransfers(f.client, 'printer-1');
+    await store.upload(file, 'usb/cube.bgcode');
+
+    const replaced = store.replaceTaken();
+    await drain();
+    expect(store.taken).toBeUndefined();
+    expect(f.listed).toEqual(['usb']);
+    expect(f.sent[0]?.query).toEqual({
+      path: 'usb/cube.bgcode',
+      replace: true,
+    });
+    expect(f.sent[0]?.body).toBe(file);
+    f.sent[0]?.answer();
+
+    expect(await replaced).toEqual({ landed: 'usb/cube.bgcode' });
+  });
+
+  it('keeps both under the name the server answers', async () => {
+    const f = straight([entry('cube.bgcode')]);
+    const store = createTransfers(f.client, 'printer-1');
+    await store.upload(file, 'usb/cube.bgcode');
+
+    const both = store.bothTaken();
+    await drain();
+    expect(f.sent[0]?.query).toEqual({
+      path: 'usb/cube.bgcode',
+      keep_both: true,
+    });
+    f.sent[0]?.answer('usb/cube[1].bgcode');
+
+    expect(await both).toEqual({ landed: 'usb/cube[1].bgcode' });
+  });
+
+  it('asks about a name the server says the printer holds', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.sent[0]?.refuse(
+      new StubApiError('core.printer/FILE_NAME_TAKEN', 409, {
+        read_only: true,
+      }),
+    );
+
+    expect(await ended).toEqual({ kind: 'taken' });
+    expect(store.taken?.readOnly).toBe(true);
+    expect(store.error).toBeUndefined();
+  });
+
+  // The server refuses a taken name before it reads the body, and a browser
+  // still sending may see no answer at all.
+  it('reads the folder again after a request that got no answer, and asks about a name held by then', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.sent[0]?.progress(2);
+    f.hold([entry('cube.bgcode')]);
+    f.sent[0]?.refuse(lost());
+
+    expect(await ended).toEqual({ kind: 'taken' });
+    expect(f.listed).toEqual(['usb', 'usb']);
+    expect(store.taken?.path).toBe('usb/cube.bgcode');
+  });
+
+  // Another client may write to the printer's storage, and the listing this
+  // server holds does not show what it wrote.
+  it('has the printer read the folder again after a request that got no answer, and waits for that read', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1', { timers: now });
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.sent[0]?.progress(2);
+    f.readsThen(2, [entry('cube.bgcode')]);
+    f.sent[0]?.refuse(lost());
+
+    expect(await ended).toEqual({ kind: 'taken' });
+    expect(f.refreshed).toEqual([false, true, false, false]);
+    expect(store.taken?.path).toBe('usb/cube.bgcode');
+  });
+
+  it('stops waiting for a read of the printer that does not land, and fails with the network fault', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1', { timers: now });
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.readsThen(1000, [entry('cube.bgcode')]);
+    f.sent[0]?.refuse(lost());
+
+    const answer = await ended;
+    expect(answer.kind).toBe('failed');
+    expect(store.error?.code).toBe('ui.data/NETWORK');
+    // The check before the send, the read that asks the printer, and one
+    // read every quarter second for five seconds.
+    expect(f.listed).toHaveLength(22);
+  });
+
+  it('ends as cancelled when the person stops it while the printer reads the folder again', async () => {
+    const f = straight();
+    const waits: (() => void)[] = [];
+    const later = {
+      set: (task: () => void) => waits.push(task),
+      clear: () => undefined,
+    };
+    const store = createTransfers(f.client, 'printer-1', { timers: later });
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.readsThen(1, [entry('cube.bgcode')]);
+    f.sent[0]?.refuse(lost());
+    await drain();
+    expect(store.uploads[0]?.step).toBe('checking');
+
+    store.cancelUpload('usb/cube.bgcode');
+
+    expect(await ended).toEqual({ kind: 'cancelled' });
+    expect(store.taken).toBeUndefined();
+    expect(store.error).toBeUndefined();
+  });
+
+  it('ends as cancelled when the person stops its running transfer while the printer reads the folder again', async () => {
+    const f = straight();
+    const waits: (() => void)[] = [];
+    const later = {
+      set: (task: () => void) => waits.push(task),
+      clear: () => undefined,
+    };
+    const store = createTransfers(f.client, 'printer-1', { timers: later });
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.readsThen(1, [entry('cube.bgcode')]);
+    f.sent[0]?.refuse(lost());
+    await drain();
+
+    store.cancelUpload('usb/cube.bgcode', 't-up');
+    for (const wait of waits.splice(0)) wait();
+
+    expect(await ended).toEqual({ kind: 'cancelled' });
+    expect(f.calls.stopped).toEqual(['t-up']);
+    expect(store.taken).toBeUndefined();
+  });
+
+  it('fails with the network fault when the folder holds no such name', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    f.sent[0]?.refuse(lost());
+
+    const answer = await ended;
+    expect(answer.kind).toBe('failed');
+    expect(store.error?.code).toBe('ui.data/NETWORK');
+    expect(store.taken).toBeUndefined();
+  });
+
+  it('refuses a file over the bound without a request', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1', {
+      uploadLimit: () => 5,
+    });
+
+    const answer = await store.upload(file, 'usb/cube.bgcode');
+
+    expect(answer).toMatchObject({
+      kind: 'failed',
+      fault: {
+        code: 'core.validation/UPLOAD_TOO_LARGE',
+        params: { limit_bytes: 5 },
+      },
+    });
+    expect(f.listed).toEqual([]);
+    expect(f.sent).toEqual([]);
+    expect(store.uploads).toEqual([]);
+  });
+
+  it('aborts a file whose transfer is not listed yet, and it ends cancelled', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    store.cancelUpload('usb/cube.bgcode');
+
+    expect(await ended).toEqual({ kind: 'cancelled' });
+    expect(f.sent[0]?.signal?.aborted).toBe(true);
+    expect(f.calls.stopped).toEqual([]);
+    expect(store.error).toBeUndefined();
+    expect(store.uploads).toEqual([]);
+  });
+
+  it('stops the transfer the server runs, and the failure that follows is a cancel', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    store.cancelUpload('usb/cube.bgcode', 't-up');
+    f.sent[0]?.refuse(lost());
+
+    expect(await ended).toEqual({ kind: 'cancelled' });
+    expect(f.calls.stopped).toEqual(['t-up']);
+    expect(f.sent[0]?.signal?.aborted).toBe(false);
+    expect(store.error).toBeUndefined();
+  });
+
+  it('reads a stop of its transfer on this page as a cancel', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+    await store.apply(
+      hubEvent(
+        'com.prusa.connect.device.transfer.started',
+        {
+          transfer_id: 't-up',
+          destination: 'usb/cube.bgcode',
+          bytes_total: 7,
+        },
+        'device:printer-1',
+      ),
+    );
+
+    await store.stop('t-up');
+    f.sent[0]?.refuse(
+      new StubApiError('core.transfer/FAILED', 502, { event: 'stopped' }),
+    );
+
+    expect(await ended).toEqual({ kind: 'cancelled' });
+  });
+
+  // After "Keep both" the transfer lands under a free name, and the stop
+  // still finds the upload. The browser may see only a dropped connection.
+  it('reads a stop of a file kept beside the printer’s as a cancel', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+    const ended = store.upload(file, 'usb/cube.bgcode', { keepBoth: true });
+    await drain();
+    await store.apply(
+      hubEvent(
+        'com.prusa.connect.device.transfer.started',
+        {
+          transfer_id: 't-up',
+          destination: 'usb/cube[1].bgcode',
+          bytes_total: 7,
+        },
+        'device:printer-1',
+      ),
+    );
+
+    await store.stop('t-up');
+    f.sent[0]?.refuse(lost());
+
+    expect(await ended).toEqual({ kind: 'cancelled' });
+    expect(store.error).toBeUndefined();
+  });
+
+  it('stops a file it lists the transfer of through the stop route, after "Keep both" too', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+    const ended = store.upload(file, 'usb/cube.bgcode', { keepBoth: true });
+    await drain();
+    await store.apply(
+      hubEvent(
+        'com.prusa.connect.device.transfer.started',
+        {
+          transfer_id: 't-up',
+          destination: 'usb/cube[1].bgcode',
+          bytes_total: 7,
+        },
+        'device:printer-1',
+      ),
+    );
+
+    store.cancelUpload('usb/cube.bgcode');
+    await drain();
+    f.sent[0]?.refuse(lost());
+
+    expect(await ended).toEqual({ kind: 'cancelled' });
+    expect(f.calls.stopped).toEqual(['t-up']);
+    expect(f.sent[0]?.signal?.aborted).toBe(false);
+  });
+
+  // Another client's file may run on the printer while this upload waits to
+  // be refused. Stopping this upload must not end that transfer.
+  it('never stops another client’s transfer for an upload that kept both', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+    const ended = store.upload(file, 'usb/cube.bgcode', { keepBoth: true });
+    await drain();
+    await store.apply(
+      hubEvent(
+        'com.prusa.connect.device.transfer.started',
+        {
+          transfer_id: 't-other',
+          destination: 'usb/benchy.bgcode',
+          bytes_total: 9,
+        },
+        'device:printer-1',
+      ),
+    );
+
+    store.cancelUpload('usb/cube.bgcode');
+    await drain();
+
+    expect(f.calls.stopped).toEqual([]);
+    expect(f.sent[0]?.signal?.aborted).toBe(true);
+    await ended;
+  });
+
+  it('prints the file by its path once it has landed', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+
+    const ended = store.upload(file, 'usb/cube.bgcode', { print: true });
+    await drain();
+    f.sent[0]?.answer();
+    const answer = await ended;
+
+    expect(f.printed).toEqual([{ path: 'usb/cube.bgcode', source: undefined }]);
+    expect(answer).toMatchObject({
+      kind: 'done',
+      printed: { answer: { ok: true } },
+    });
+  });
+
+  it('a reset stops a file on its way', async () => {
+    const f = straight();
+    const store = createTransfers(f.client, 'printer-1');
+    const ended = store.upload(file, 'usb/cube.bgcode');
+    await drain();
+
+    store.reset();
+
+    expect(await ended).toEqual({ kind: 'cancelled' });
+    expect(f.sent[0]?.signal?.aborted).toBe(true);
+    expect(store.uploads).toEqual([]);
   });
 });

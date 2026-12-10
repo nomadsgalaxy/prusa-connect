@@ -7406,7 +7406,7 @@ export interface components {
             device_section?: components["schemas"]["ResourceSection"][] | null;
             /** @description A tab of the module's own on a printer's page, after the core's tabs. */
             device_tab?: components["schemas"]["ResourceSection"][] | null;
-            /** @description A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way. */
+            /** @description A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands. */
             device_upload_action?: components["schemas"]["ResourceAction"][] | null;
             /** @description An item in a file's menu, in the listing and on its page. A primary one is a button on the page. */
             file_action?: components["schemas"]["ResourceAction"][] | null;

@@ -37,6 +37,37 @@ describe('SaveToStorage', () => {
     ).toHaveLength(0);
   });
 
+  it('off, says a printer that takes the file straight leaves no copy here', async () => {
+    await render(SaveToStorage, props({ straight: true }));
+
+    await expect
+      .element(
+        page.getByText(
+          'The file goes straight to the printer, and this server keeps no copy.',
+        ),
+      )
+      .toBeVisible();
+    expect(
+      page
+        .getByText(
+          'The file goes to the printer and is then deleted from this server.',
+        )
+        .elements(),
+    ).toHaveLength(0);
+  });
+
+  it('on, says the same of a kept file whether or not the printer takes it straight', async () => {
+    await render(SaveToStorage, props({ keep: true, straight: true }));
+
+    await expect
+      .element(
+        page.getByText(
+          'The file stays in this folder after it reaches the printer.',
+        ),
+      )
+      .toBeVisible();
+  });
+
   it('asks the host to turn it on by click and by Space', async () => {
     const onKeepChange = vi.fn();
     await render(SaveToStorage, props({ onKeepChange }));

@@ -391,6 +391,7 @@ export {
   type RunningTransferPage,
   type RunningTransfersClient,
   type SentFile,
+  fromStoredFile,
   TRANSFER_EVENTS,
   TRANSFER_DONE,
   TRANSFER_RUNNING,
@@ -447,11 +448,14 @@ export {
 export {
   createTransfers,
   Transfers,
+  type BrowserUpload,
   type LandedListener,
   type SendHow,
   type PrintEnd,
   type TakenName,
   type TransfersOptions,
+  type UploadEnd,
+  type UploadHow,
 } from './transfers.svelte';
 export {
   DashboardEditor,

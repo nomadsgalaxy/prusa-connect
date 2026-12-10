@@ -185,9 +185,9 @@ page leaves before the last byte, so a file on its way may never land.
 | 15 | `TestAFailedDeviceUploadLiftsTheWriteDeadline` in `httpapi` | exists |
 | 15 | `TestASlowPrinterIsAnsweredOverBothProtocols` in `httpapi` | exists |
 | 16 | none. `SendBody` has one caller, the HTTP route | none |
-| 17, 18 | the upload tests in `frontend/src/lib/stores/sends.svelte.test.ts` | owed |
-| 17 | the upload tests in `packages/svelte/src/data/transfers.svelte.test.ts` | owed |
-| 19 | the tests of a module's choice on a file sent straight in `frontend/src/lib/stores/sends.svelte.test.ts` | owed |
+| 17, 18 | the upload tests in `frontend/src/lib/stores/sends.svelte.test.ts` | exists |
+| 17 | the upload tests in `packages/svelte/src/data/transfers.svelte.test.ts` | exists |
+| 19 | the tests of a module's choice on a file sent straight in `frontend/src/lib/stores/sends.svelte.test.ts` | exists |
 
 ## consequences
 

@@ -2,7 +2,9 @@
 // this server first, then sent from there to the printer, and printed there
 // when the person asked for that. A file the person
 // keeps is saved into a storage folder they chose. Any other file goes up as
-// a temporary copy, which the server deletes once it is sent.
+// a temporary copy, which the server deletes once it is sent, or straight to
+// a printer that reads a file once from its start, and then the server
+// stores nothing.
 //
 // Beside them it draws every other file the server is sending to a printer
 // the person may read, whoever started it and from whichever browser, so two
@@ -12,6 +14,8 @@
 // when the person moves to another page, and the shell can draw every file
 // on its way wherever the person is.
 import type {
+  BrowserUpload,
+  DataFault,
   RunningTransferRow,
   RunningTransfers,
   PrintEnd,
@@ -31,7 +35,7 @@ export type SendsStorage = Pick<
 /** What this store reads of one printer's Transfers store. */
 export type SendsTransfers = Pick<
   Transfers,
-  'send' | 'print' | 'error' | 'waiting'
+  'send' | 'print' | 'error' | 'waiting' | 'upload' | 'uploads' | 'cancelUpload'
 >;
 
 /** What this store reads of the store of every running transfer. */
@@ -56,7 +60,8 @@ export type SendsRunning = Pick<
  * server while it asks the printer about the name or deletes the printer's
  * file to replace it, or on its way from this server to the printer. A row
  * is `'checking'` or `'replacing'` while its job is sending and no transfer
- * for it is listed yet.
+ * for it is listed yet. A file sent straight is also `'checking'` while the
+ * page reads the printer's folder again after a send that got no answer.
  */
 export type SendStep =
   'uploading' | 'waiting' | 'asking' | 'checking' | 'replacing' | 'sending';
@@ -122,6 +127,17 @@ interface Job {
   readonly source: string;
   /** Whether the file is saved in the storage, or only a temporary copy. */
   readonly kept: boolean;
+  /**
+   * True when the file goes from this browser straight to the printer. It
+   * names no storage and no source, as its transfer does.
+   */
+  readonly streamed?: boolean;
+  /**
+   * True when the page itself has work once a file sent straight lands: a
+   * print to start, a firmware image to flash, or a module's choice to run.
+   * Each waits for the server's answer, which a closed page never reads.
+   */
+  readonly followUp?: boolean;
   readonly destination: string;
   /** True when the printer starts the file once it lands. */
   readonly print: boolean;
@@ -311,6 +327,7 @@ export class Sends {
     const own = this.#jobs.map((job): SendRow => {
       const relay = job.step === 'sending' ? this.#transferOf(job) : undefined;
       if (relay !== undefined) claimed.add(relay.transferId);
+      if (job.streamed === true) return this.#streamedRow(job, relay);
       // Sending, and no transfer opened yet: the server is asking the printer
       // about the name, or deleting the printer's file to replace it.
       const opening =
@@ -366,11 +383,25 @@ export class Sends {
   /**
    * True while the browser still holds a file's bytes, or a file waits here
    * for its printer. Closing the tab then loses the file, which is what the
-   * shell asks the person about.
+   * shell asks the person about. A file going straight to the printer is lost
+   * until its last byte has gone. One the page then starts, or hands to a
+   * module's choice, is lost until the server has answered and the page has
+   * done so.
    */
   get uploading(): boolean {
-    return this.#jobs.some((job) => job.step !== 'sending');
+    return this.#uploading;
   }
+
+  // Derived, so a reader is told when the answer changes and not on every
+  // step of a file's progress.
+  readonly #uploading: boolean = $derived(
+    this.#jobs.some(
+      (job) =>
+        job.step !== 'sending' ||
+        (job.streamed === true &&
+          (job.followUp === true || this.#holdsBytes(job))),
+    ),
+  );
 
   /**
    * Uploads one file into `storage`, then sends it to the printer at
@@ -393,19 +424,34 @@ export class Sends {
    * again: this send waits for that upload, then sends to its own printer. A
    * file is the same when its name, size and last change time match.
    *
-   * `print` starts the file once it lands. The server sends it and starts it
-   * in one request, so the print goes on when the page is closed. A start
-   * the printer refuses answers `'refused'` and hands how it ended, with the
-   * printer's fault, to `onRefused`.
+   * `print` starts the file once it lands. For a file that goes up to this
+   * server, the server sends it and starts it in one request, so the print
+   * goes on when the page is closed. A file sent straight is started by the
+   * page once the server says it landed, so it counts as `uploading` until
+   * the start is answered. A start the printer refuses answers `'refused'`
+   * and hands how it ended, with the printer's fault, to `onRefused`.
    *
    * `flash` marks a firmware image to be flashed once it lands, so the
    * question about a name the printer holds offers the flash. The caller
-   * sends the flash.
+   * sends the flash. A file sent straight counts as `uploading` until it has
+   * landed, because the flash waits for that answer.
+   *
+   * `stream` sends a file that is not kept from this browser straight to the
+   * printer, which then has to read a file once from its start. The server
+   * stores nothing. The file goes once its turn has come: the printer's
+   * listing is read for the name, a name the printer holds is asked about
+   * before any byte goes, and the bytes go with their progress. A file still
+   * going up is lost when the page is left.
    *
    * `onItsWay` runs once this server is sending the file to the printer,
    * with the path it lands at, which is another name when the person kept
    * both files. It does not wait for the landing, and a send that never
-   * starts never runs it.
+   * starts never runs it. A file sent straight runs it once the server says
+   * where the file landed, and counts as `uploading` until then.
+   *
+   * `onFailed` is called with the fault of a file sent straight that ended
+   * `'failed'`. One the printer refused before the server listed a transfer
+   * for it has no row, so the caller says why it was not sent.
    */
   async send(
     file: File,
@@ -417,32 +463,44 @@ export class Sends {
       keep,
       print = false,
       flash = false,
+      stream = false,
       onRefused,
       onItsWay,
+      onFailed,
     }: {
       keep?: string | undefined;
       print?: boolean;
       flash?: boolean;
+      stream?: boolean;
       onRefused?: (ended: PrintEnd) => void;
       onItsWay?: ((path: string) => void) | undefined;
+      onFailed?: ((fault: DataFault) => void) | undefined;
     } = {},
   ): Promise<SendOutcome> {
     const resets = this.#resets;
     this.#next += 1;
     const kept = keep !== undefined;
+    const streamed = stream && !kept;
     const queued = this.#lanes.has(deviceId) || this.#busy(deviceId);
+    // A file not kept waits for its turn before anything goes. One sent
+    // straight then goes to the printer, and any other up to this server.
+    let step: SendStep = 'uploading';
+    if (queued && !kept) step = 'waiting';
+    else if (streamed) step = 'sending';
     let job: Job = {
       id: this.#next,
       deviceId,
       printerName,
-      storage,
+      storage: streamed ? '' : storage,
       name: file.name,
       source: kept ? joinPath(keep, file.name) : '',
       kept,
+      streamed,
+      followUp: streamed && (print || flash || onItsWay !== undefined),
       destination: `${directory}/${file.name}`,
       print,
       flash,
-      step: queued && !kept ? 'waiting' : 'uploading',
+      step,
       sent: 0,
       total: file.size,
     };
@@ -475,6 +533,13 @@ export class Sends {
       this.#end(job.id);
 
       return 'cancelled';
+    }
+    if (streamed) {
+      return this.#stream(job, file, transfers, resets, handOn, {
+        onRefused,
+        onItsWay,
+        onFailed,
+      });
     }
     job = { ...job, step: 'uploading' };
     this.#put(job);
@@ -600,6 +665,56 @@ export class Sends {
         if (handOn !== undefined) handOn();
         else if (turn instanceof Promise) void turn.then((late) => late?.());
       }
+    }
+  }
+
+  // Sends a file from this browser straight to the printer, once its turn has
+  // come. The turn is handed on however it ends, unless the question about a
+  // name the printer holds keeps it.
+  async #stream(
+    job: Job,
+    file: File,
+    transfers: SendsTransfers,
+    resets: number,
+    handOn: () => void,
+    {
+      onRefused,
+      onItsWay,
+      onFailed,
+    }: {
+      onRefused: ((ended: PrintEnd) => void) | undefined;
+      onItsWay: ((path: string) => void) | undefined;
+      onFailed: ((fault: DataFault) => void) | undefined;
+    },
+  ): Promise<SendOutcome> {
+    let held = false;
+    try {
+      this.#put({ ...job, step: 'sending' });
+      const ended = await transfers.upload(file, job.destination, {
+        print: job.print,
+        flash: job.flash,
+      });
+      if (resets !== this.#resets) return 'cancelled';
+      // The module's choice is handed the file before the job ends, so the
+      // page counts as busy until then.
+      if (ended.kind === 'done') onItsWay?.(ended.sent.path);
+      this.#end(job.id);
+      if (ended.kind === 'taken') {
+        this.#hold(job, transfers, handOn);
+        held = true;
+
+        return 'taken';
+      }
+      if (ended.kind === 'failed') onFailed?.(ended.fault);
+      if (ended.kind !== 'done') return ended.kind;
+
+      const printed = ended.printed;
+      if (printed === undefined || printed.answer?.ok === true) return 'done';
+      onRefused?.(printed);
+
+      return 'refused';
+    } finally {
+      if (!held) handOn();
     }
   }
 
@@ -813,6 +928,16 @@ export class Sends {
 
       return;
     }
+    // A transfer the server already runs is stopped there, so it ends even
+    // once every byte went. Before that the request is aborted.
+    if (job.streamed === true && job.step === 'sending') {
+      this.#transfers(job.deviceId).cancelUpload(
+        job.destination,
+        this.#transferOf(job)?.transferId,
+      );
+
+      return;
+    }
     if (job.step === 'sending') {
       const relay = this.#transferOf(job);
       if (relay !== undefined) void this.#running.stop(relay.transferId);
@@ -834,6 +959,11 @@ export class Sends {
     const asking = this.#asking;
     this.#asking = [];
     for (const asked of asking) asked.answer(false);
+    for (const job of this.#jobs) {
+      if (job.streamed === true && job.step === 'sending') {
+        this.#transfers(job.deviceId).cancelUpload(job.destination);
+      }
+    }
     this.#jobs = [];
     this.#flights.clear();
     for (const flight of this.#aborts.values()) flight.abort();
@@ -1017,6 +1147,67 @@ export class Sends {
       source: job.source,
       path: job.destination,
     });
+  }
+
+  // The upload of a file going straight to the printer, while it goes.
+  #streamOf(job: Job): BrowserUpload | undefined {
+    return this.#transfers(job.deviceId).uploads.find(
+      (row) => row.path === job.destination,
+    );
+  }
+
+  // Whether the browser still has bytes of a file going straight to the
+  // printer to send.
+  #holdsBytes(job: Job): boolean {
+    const stream = this.#streamOf(job);
+
+    return stream !== undefined && stream.sent < stream.total;
+  }
+
+  // A file going straight to the printer, as its row is drawn. Its step and
+  // its progress come from the upload while the browser sends it, and from
+  // the transfer once only the server's answer is left.
+  #streamedRow(job: Job, relay: RunningTransferRow | undefined): SendRow {
+    const stream = job.step === 'sending' ? this.#streamOf(job) : undefined;
+    const checking = stream?.step === 'checking';
+    // A replace deletes the printer's file while the server opens the
+    // transfer. Until the transfer is listed the row says so and offers no
+    // stop, as the row of a stored copy does: a stop then could leave the
+    // printer with neither file.
+    const replacing =
+      job.step === 'sending' && job.replacing === true && relay === undefined;
+    let step: SendStep = job.step;
+    if (checking) step = 'checking';
+    else if (replacing) step = 'replacing';
+    let progress: number | null = null;
+    if (stream !== undefined && !checking && !replacing && stream.total > 0) {
+      progress = Math.min(stream.sent / stream.total, 1);
+    } else if (stream === undefined && relay !== undefined) {
+      progress = this.#running.progress(relay.transferId);
+    }
+    let canCancel = job.step === 'waiting';
+    if (job.step === 'sending') {
+      canCancel =
+        relay === undefined
+          ? !replacing && this.#holdsBytes(job)
+          : relay.canStop;
+    }
+
+    return {
+      id: `job:${String(job.id)}`,
+      deviceId: job.deviceId,
+      printerName: job.printerName,
+      // A file that keeps both lands under a free name, so its row says that
+      // name once its transfer runs.
+      name: relay === undefined ? job.name : nameOf(relay.path),
+      path: relay?.path ?? job.destination,
+      step,
+      progress,
+      mine: true,
+      startedBy: undefined,
+      canCancel,
+      stopping: relay !== undefined && this.#running.stopping(relay.transferId),
+    };
   }
 
   #put(job: Job): void {

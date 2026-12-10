@@ -32,7 +32,9 @@ export { isPrintFile, newestFirst } from './print-file';
 export {
   type DeviceStorage,
   type DeviceStorages,
+  FILE_UPLOAD_SEQUENTIAL,
   type PrinterStoragesRead,
+  takesFileStraight,
   type UploadBlock,
   uploadBlockOf,
   writableStorageOf,

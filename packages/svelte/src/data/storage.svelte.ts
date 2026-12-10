@@ -18,9 +18,9 @@ import {
   STORAGE_FILE_NAME_TAKEN,
   STORAGE_FOLDER_NAME_TAKEN,
   thumbnailUrlOf,
-  UPLOAD_TOO_LARGE,
   uploadObject,
   uploadTemporaryObject,
+  uploadTooLarge,
 } from './services/storage';
 
 /** What a temporary upload answered: where the copy landed, or why not. */
@@ -433,7 +433,7 @@ export class Storage {
   ): Promise<SavedObject | undefined> {
     const limit = this.#uploadLimit();
     if (limit !== undefined && body.size > limit) {
-      const fault = this.#tooLarge(limit);
+      const fault = uploadTooLarge(limit);
       this.#track({
         storage,
         path,
@@ -589,7 +589,7 @@ export class Storage {
   ): Promise<TemporaryUpload> {
     const limit = this.#uploadLimit();
     if (limit !== undefined && body.size > limit) {
-      return { fault: this.#tooLarge(limit) };
+      return { fault: uploadTooLarge(limit) };
     }
 
     try {
@@ -782,20 +782,6 @@ export class Storage {
   /** Stops one upload on its way. Its row says it was cancelled. */
   cancelUpload(storage: string, path: string): void {
     this.#sending.get(keyOf(storage, path))?.abort();
-  }
-
-  // The refusal the core would have answered, written here because the
-  // request is not made. The code is the core's own, so a screen draws the
-  // same sentence it draws for a file the server refused, and `limit_bytes`
-  // is the parameter that sentence names.
-  #tooLarge(limit: number): DataFault {
-    return {
-      code: UPLOAD_TOO_LARGE,
-      traceId: undefined,
-      status: undefined,
-      params: { limit_bytes: limit },
-      message: undefined,
-    };
   }
 
   #track(upload: Upload): void {

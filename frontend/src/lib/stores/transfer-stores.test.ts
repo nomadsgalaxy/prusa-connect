@@ -25,6 +25,9 @@ const recording = () => {
     listDeviceTransfers: () => Promise.resolve({ items: [] }),
     stopDeviceTransfer: () => Promise.resolve(),
     sendDeviceFile: () => Promise.reject(new Error('not sent in this test')),
+    uploadDeviceFile: () =>
+      Promise.reject(new Error('not uploaded in this test')),
+    listDeviceFiles: () => Promise.reject(new Error('not read in this test')),
     printDeviceFile: () =>
       Promise.reject(new Error('not printed in this test')),
     events,

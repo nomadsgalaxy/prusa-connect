@@ -4,8 +4,15 @@ import type { EventSubscription, StreamEvent } from '@prusa/connect';
 import { SvelteSet } from 'svelte/reactivity';
 
 import type { PrintOutcome, PrintRequest } from '../domain/actions';
-import { type DataFault, faultOf } from './fault';
+import { type DataFault, faultOf, NETWORK_FAULT } from './fault';
+import {
+  type DeviceEntry,
+  folderOf,
+  namesFile,
+  readFiles,
+} from './services/device';
 import { FILE_NAME_TAKEN, printFile, refusalOf } from './services/print';
+import { uploadTooLarge } from './services/storage';
 import {
   patchOf,
   TRANSFER_DONE,
@@ -19,7 +26,14 @@ import {
   type TransferPatch,
   type TransferRow,
   type TransfersClient,
+  uploadFile,
 } from './services/transfers';
+import { systemTimers, type Timers } from './timers';
+
+// After a send that got no answer, the printer reads the folder again, and
+// the check waits this long for that read, looking every RECHECK_POLL_MS.
+const RECHECK_WAIT_MS = 5000;
+const RECHECK_POLL_MS = 250;
 
 // A frame that says a transfer is moving never reopens a row that ended: the
 // answer to a send can arrive before the started frame behind it.
@@ -63,9 +77,20 @@ export interface TransfersOptions {
    * reopened after a drop only while the cookie still belongs to them.
    */
   readonly principal?: string;
+  /**
+   * The longest file the server takes in one upload, which the app reads
+   * from its settings. Undefined checks nothing here and lets the server
+   * decide.
+   */
+  readonly uploadLimit?: () => number | undefined;
+  /** The clock the check after a send with no answer waits on. */
+  readonly timers?: Timers;
 }
 
-/** A send waiting for the person to say whether to replace the printer's file. */
+/**
+ * A send waiting for the person to say whether to replace the printer's file.
+ * A file sent straight from this browser names no storage and no source.
+ */
 export interface TakenName {
   readonly storage: string;
   readonly source: string;
@@ -80,7 +105,50 @@ export interface TakenName {
    * refuses to delete it, so it cannot be replaced now.
    */
   readonly readOnly?: boolean | undefined;
+  /**
+   * The file itself, for a file sent straight from this browser. The server
+   * holds no copy, so an answer sends it from here again.
+   */
+  readonly body?: Blob | undefined;
 }
+
+/** One file on its way from this browser straight to the printer. */
+export interface BrowserUpload {
+  /** Where the file lands on the printer, storage-prefixed, as asked. */
+  readonly path: string;
+  /**
+   * `checking` while the printer's listing is read for the name, and
+   * `sending` while the bytes go.
+   */
+  readonly step: 'checking' | 'sending';
+  /** The bytes the browser has sent so far. */
+  readonly sent: number;
+  /** The length of the file. */
+  readonly total: number;
+}
+
+/** How a file goes straight to the printer, beside where it goes. */
+export interface UploadHow extends SendHow {
+  /** Deletes the printer's file of that name first. */
+  readonly replace?: boolean | undefined;
+  /** Starts the file once it has landed. */
+  readonly print?: boolean | undefined;
+}
+
+/**
+ * How a file sent straight to the printer ended. `taken` waits in `taken` for
+ * the person's answer, and no byte of it went. `printed` is how the start
+ * ended, present only for a file that was to be printed.
+ */
+export type UploadEnd =
+  | {
+      readonly kind: 'done';
+      readonly sent: SentFile;
+      readonly printed?: PrintEnd | undefined;
+    }
+  | { readonly kind: 'taken' }
+  | { readonly kind: 'cancelled' }
+  | { readonly kind: 'failed'; readonly fault: DataFault };
 
 /**
  * How one print ended: the printer's answer to the start, and the fault the
@@ -121,6 +189,46 @@ const sendEnd = (
   return { landed: sent.path };
 };
 
+// How an upload the person answered ended, told the way a send or a print
+// they answered is told. One that was cancelled answers nothing.
+const uploadEnd = (ended: UploadEnd | undefined): PrintEnd | undefined => {
+  if (ended?.kind === 'failed') return { fault: ended.fault };
+  if (ended?.kind !== 'done') return undefined;
+  if (ended.printed !== undefined) return ended.printed;
+
+  return sendEnd({ sent: ended.sent });
+};
+
+// One upload from this browser on its way, as the store keeps it.
+interface Stream {
+  readonly abort: AbortController;
+  readonly keepBoth: boolean;
+  // True once the body goes, so the server may have opened its transfer.
+  sending: boolean;
+  stopped: boolean;
+  transferId: string | undefined;
+}
+
+// Whether the person stopped the upload. Read again after an await, because
+// a stop can come while the folder is read again.
+const stoppedNow = (stream: Stream): boolean =>
+  stream.abort.signal.aborted || stream.stopped;
+
+// Whether the server could land `asked` at `landed` after "Keep both": it
+// puts [n] before the extension and keeps .gcode.gz whole.
+const numberedFrom = (asked: string, landed: string): boolean => {
+  const name = asked.slice(asked.lastIndexOf('/') + 1);
+  const dot = name.toLowerCase().endsWith('.gcode.gz')
+    ? name.length - '.gcode.gz'.length
+    : name.lastIndexOf('.');
+  const extension = dot === -1 ? '' : name.slice(dot);
+  const head = `${asked.slice(0, asked.length - extension.length)}[`;
+  const tail = `]${extension}`;
+  if (!landed.startsWith(head) || !landed.endsWith(tail)) return false;
+
+  return /^[1-9]\d*$/.test(landed.slice(head.length, -tail.length));
+};
+
 /** A listener the store calls with the path a file landed on. */
 export type LandedListener = (path: string) => void;
 
@@ -141,6 +249,8 @@ export class Transfers {
   readonly #client: TransfersClient;
   readonly #deviceId: string;
   readonly #principal: string | undefined;
+  readonly #uploadLimit: () => number | undefined;
+  readonly #timers: Timers;
   // Several pages share one store, so each registers its own listener.
   #landedListeners: readonly LandedListener[] = [];
 
@@ -155,6 +265,12 @@ export class Transfers {
   // Sends the printer refused for a name it holds, oldest first. Several files
   // dropped at once can each meet one, and each is asked about in turn.
   #taken = $state.raw<readonly TakenName[]>([]);
+  #uploads = $state.raw<readonly BrowserUpload[]>([]);
+  // Each upload on its way, by the path it asked to land on: how to stop it,
+  // whether the stop route was asked to end its transfer, and that transfer
+  // once this store lists it. Nothing draws it.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  readonly #streams = new Map<string, Stream>();
   #flight: Promise<void> | undefined;
   #subscription: EventSubscription | undefined;
   // How many listeners share the one subscription. Pages share this store,
@@ -174,6 +290,8 @@ export class Transfers {
     this.#client = client;
     this.#deviceId = deviceId;
     this.#principal = options.principal;
+    this.#uploadLimit = options.uploadLimit ?? (() => undefined);
+    this.#timers = options.timers ?? systemTimers;
   }
 
   /**
@@ -236,6 +354,14 @@ export class Transfers {
   }
 
   /**
+   * The files on their way from this browser straight to the printer. A row
+   * leaves once the server answers. Read-only by design.
+   */
+  get uploads(): readonly BrowserUpload[] {
+    return this.#uploads;
+  }
+
+  /**
    * Sends the waiting file again, replacing the printer's file. It ends as
    * the send or print does, in `error` when that fails, and answers how it
    * ended: the fault of a send or print that failed, with what the printer
@@ -254,6 +380,18 @@ export class Transfers {
     this.#taken = rest;
     if (waiting === undefined) return undefined;
 
+    const body = waiting.body;
+    if (body !== undefined) {
+      return uploadEnd(
+        await inTurn(() =>
+          this.upload(body, waiting.path, {
+            replace: true,
+            print: waiting.print,
+            flash: waiting.flash,
+          }),
+        ),
+      );
+    }
     if (waiting.print === true) {
       return inTurn(() =>
         this.print(waiting.storage, waiting.source, waiting.path, true),
@@ -280,6 +418,18 @@ export class Transfers {
     this.#taken = rest;
     if (waiting === undefined) return undefined;
 
+    const body = waiting.body;
+    if (body !== undefined) {
+      return uploadEnd(
+        await inTurn(() =>
+          this.upload(body, waiting.path, {
+            keepBoth: true,
+            print: waiting.print,
+            flash: waiting.flash,
+          }),
+        ),
+      );
+    }
     if (waiting.print === true) {
       return inTurn(() =>
         this.print(waiting.storage, waiting.source, waiting.path, false, true),
@@ -478,17 +628,7 @@ export class Transfers {
         keepBoth,
       );
       if (resets !== this.#resets) return {};
-      const row = rowOf(answered.transfer);
-      const held = this.#rows.find((one) => one.transferId === row.transferId);
-      this.#hold([
-        row,
-        ...this.#rows.filter((one) => one.transferId !== row.transferId),
-      ]);
-      // The server answers once the transfer settled, so this answer can be
-      // the first word of a landing; the stream's frame then finds it held.
-      if (row.state === TRANSFER_DONE && held?.state !== TRANSFER_DONE) {
-        this.#landed(row.path);
-      }
+      this.#took(answered);
 
       return { sent: answered };
     } catch (thrown) {
@@ -502,6 +642,159 @@ export class Transfers {
 
       return { fault: this.#error };
     }
+  }
+
+  /**
+   * Sends one file from this browser straight to the printer, for a printer
+   * that reads a file once from its start. Nothing is stored on this server.
+   * Its progress is in `uploads` while it goes, and `cancelUpload` stops it.
+   *
+   * The printer's listing is read for the name first, because a browser may
+   * not show an answer that arrives before the whole body is sent. A name the
+   * printer holds waits in `taken` for the person's answer, and no byte goes.
+   * A request that got no answer reads the listing again, and a name the
+   * printer holds by then is asked about the same way. `replace` and
+   * `keepBoth` are such an answer, and skip the listing.
+   *
+   * `print` starts the file by its path once it has landed. A file longer
+   * than the server takes is refused without a request, as on a storage.
+   */
+  async upload(
+    body: Blob,
+    path: string,
+    { replace = false, keepBoth = false, print = false, flash }: UploadHow = {},
+  ): Promise<UploadEnd> {
+    const resets = this.#resets;
+    this.#error = undefined;
+    const limit = this.#uploadLimit();
+    if (limit !== undefined && body.size > limit) {
+      const fault = uploadTooLarge(limit);
+      this.#error = fault;
+
+      return { kind: 'failed', fault };
+    }
+
+    // A second upload to the same place stops the first.
+    this.#streams.get(path)?.abort.abort();
+    const stream: Stream = {
+      abort: new AbortController(),
+      keepBoth,
+      sending: false,
+      stopped: false,
+      transferId: undefined,
+    };
+    this.#streams.set(path, stream);
+    const { signal } = stream.abort;
+    const current = (): boolean =>
+      resets === this.#resets && this.#streams.get(path) === stream;
+    const answered = replace || keepBoth;
+    const waiting: TakenName = {
+      storage: '',
+      source: '',
+      path,
+      print,
+      flash,
+      body,
+    };
+    const total = body.size;
+    let sent = 0;
+    this.#trackUpload({ path, step: 'checking', sent, total });
+    try {
+      if (!answered) {
+        const held = await this.#heldAt(path, signal);
+        if (!current() || signal.aborted) return { kind: 'cancelled' };
+        if (held !== undefined) {
+          this.#ask(waiting, held.read_only || held.folder);
+
+          return { kind: 'taken' };
+        }
+      }
+      this.#trackUpload({ path, step: 'sending', sent, total });
+      stream.sending = true;
+      const landed = await uploadFile(
+        this.#client,
+        this.#deviceId,
+        path,
+        body,
+        { replace, keepBoth },
+        (bytes) => {
+          sent = bytes;
+          if (current()) {
+            this.#trackUpload({ path, step: 'sending', sent, total });
+          }
+        },
+        signal,
+      );
+      if (!current()) return { kind: 'cancelled' };
+      this.#took(landed);
+      if (!print) return { kind: 'done', sent: landed };
+
+      this.#untrackUpload(path);
+      const printed = await this.#printing(
+        { deviceId: this.#deviceId, path: landed.path },
+        (thrown) => {
+          this.#error = faultOf(thrown);
+        },
+      );
+      if (printed === undefined) return { kind: 'cancelled' };
+
+      return { kind: 'done', sent: landed, printed };
+    } catch (thrown) {
+      if (!current() || signal.aborted) return { kind: 'cancelled' };
+      const fault = faultOf(thrown);
+      if (stream.stopped || fault.params.event === 'stopped') {
+        return { kind: 'cancelled' };
+      }
+      if (!answered && fault.code === FILE_NAME_TAKEN) {
+        this.#ask(waiting, fault.params.read_only === true);
+
+        return { kind: 'taken' };
+      }
+      // The server answers a name the printer holds after at most the first
+      // 4 KiB of the body, and reads the rest for at most 10 seconds. A
+      // browser still sending after that may report no answer at all.
+      // Another client may have put the file there, so the printer reads
+      // the folder again rather than the server answering from memory.
+      if (!answered && fault.code === NETWORK_FAULT && sent < total) {
+        this.#trackUpload({ path, step: 'checking', sent, total });
+        const held = await this.#heldAt(path, signal, true, () =>
+          stoppedNow(stream),
+        );
+        if (!current() || stoppedNow(stream)) return { kind: 'cancelled' };
+        if (held !== undefined) {
+          this.#ask(waiting, held.read_only || held.folder);
+
+          return { kind: 'taken' };
+        }
+      }
+      this.#error = fault;
+
+      return { kind: 'failed', fault };
+    } finally {
+      if (this.#streams.get(path) === stream) {
+        this.#streams.delete(path);
+        this.#untrackUpload(path);
+      }
+    }
+  }
+
+  /**
+   * Stops a file on its way from this browser. A transfer the server already
+   * runs for it, named by `transferId` or listed in this store, is ended by
+   * the stop route, so it ends cancelled even once every byte went. Without
+   * one the request is aborted.
+   */
+  cancelUpload(path: string, transferId?: string): void {
+    const stream = this.#streams.get(path);
+    if (stream === undefined) return;
+    const running = transferId ?? stream.transferId;
+    if (running === undefined) {
+      stream.abort.abort();
+
+      return;
+    }
+    stream.stopped = true;
+    void this.stop(running);
   }
 
   /**
@@ -583,6 +876,13 @@ export class Transfers {
   async stop(transferId: string): Promise<void> {
     const resets = this.#resets;
     this.#error = undefined;
+    // An upload from this browser that the stop ends is cancelled, not failed.
+    const row = this.transfer(transferId);
+    const stream =
+      [...this.#streams.values()].find(
+        (one) => one.transferId === transferId,
+      ) ?? (row?.storage === '' ? this.#streams.get(row.path) : undefined);
+    if (stream !== undefined) stream.stopped = true;
     try {
       await stopTransfer(this.#client, this.#deviceId, transferId);
       if (resets === this.#resets) await this.load();
@@ -613,6 +913,109 @@ export class Transfers {
     this.#loaded = false;
     this.#error = undefined;
     this.#taken = [];
+    for (const stream of this.#streams.values()) stream.abort.abort();
+    this.#streams.clear();
+    this.#uploads = [];
+  }
+
+  // Holds a transfer the server answered. The server answers once the
+  // transfer settled, so this answer can be the first word of a landing; the
+  // stream's frame then finds it held.
+  #took(answered: SentFile): void {
+    const row = rowOf(answered.transfer);
+    const held = this.#rows.find((one) => one.transferId === row.transferId);
+    this.#hold([
+      row,
+      ...this.#rows.filter((one) => one.transferId !== row.transferId),
+    ]);
+    if (row.state === TRANSFER_DONE && held?.state !== TRANSFER_DONE) {
+      this.#landed(row.path);
+    }
+  }
+
+  // What the printer holds where a file would land, from the listing this
+  // server holds of its folder. A read that fails, or a folder not read yet,
+  // finds nothing: the server asks the printer about the name too.
+  //
+  // `fresh` has the printer read the folder again. The server answers at
+  // once with what it held, marked as reading, so the check reads the
+  // listing again until that read has landed, for up to RECHECK_WAIT_MS,
+  // or until `stopped` says the person stopped the upload.
+  async #heldAt(
+    path: string,
+    signal: AbortSignal,
+    fresh = false,
+    stopped: () => boolean = () => false,
+  ): Promise<DeviceEntry | undefined> {
+    try {
+      const folder = folderOf(path);
+      let listing = await readFiles(
+        this.#client,
+        this.#deviceId,
+        folder,
+        signal,
+        fresh,
+      );
+      for (
+        let waited = 0;
+        fresh && listing.reading === true && waited < RECHECK_WAIT_MS;
+        waited += RECHECK_POLL_MS
+      ) {
+        await this.#pause(RECHECK_POLL_MS, signal);
+        if (signal.aborted || stopped()) return undefined;
+        listing = await readFiles(this.#client, this.#deviceId, folder, signal);
+      }
+      const name = path.split('/').pop() ?? path;
+
+      return (listing.items ?? []).find((entry) => namesFile(entry, name));
+    } catch {
+      return undefined;
+    }
+  }
+
+  // Waits `ms` on the store's clock, or until the signal aborts.
+  #pause(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      if (signal.aborted) {
+        resolve();
+
+        return;
+      }
+      let handle = 0;
+      const stop = (): void => {
+        this.#timers.clear(handle);
+        resolve();
+      };
+      handle = this.#timers.set(() => {
+        signal.removeEventListener('abort', stop);
+        resolve();
+      }, ms);
+      signal.addEventListener('abort', stop, { once: true });
+    });
+  }
+
+  // Puts a file sent straight from this browser on the question about a name
+  // the printer holds. A folder of that name, and a read-only file, cannot
+  // be replaced.
+  #ask(waiting: TakenName, readOnly: boolean): void {
+    this.#taken = [...this.#taken, { ...waiting, readOnly }];
+  }
+
+  #trackUpload(upload: BrowserUpload): void {
+    const at = this.#uploads.findIndex((row) => row.path === upload.path);
+    if (at < 0) {
+      this.#uploads = [...this.#uploads, upload];
+
+      return;
+    }
+    const next = [...this.#uploads];
+    next[at] = upload;
+    this.#uploads = next;
+  }
+
+  #untrackUpload(path: string): void {
+    if (!this.#uploads.some((row) => row.path === path)) return;
+    this.#uploads = this.#uploads.filter((row) => row.path !== path);
   }
 
   // The hub writes the origin as the subject, `device:<id>`, and as the last
@@ -631,9 +1034,29 @@ export class Transfers {
   #hold(rows: readonly TransferRow[]): void {
     this.#rows = rows;
     for (const row of rows) {
-      if (TRANSFER_RUNNING.includes(row.state))
-        this.#watched.add(row.transferId);
+      if (!TRANSFER_RUNNING.includes(row.state)) continue;
+      this.#watched.add(row.transferId);
+      if (this.#streams.size > 0) this.#claim(row);
     }
+  }
+
+  // Names the upload a running transfer with no storage and no source
+  // belongs to: one whose body goes, landing where it asked or, after "Keep
+  // both", at the server's numbered name for it. Any other transfer may be
+  // another client's, and a stop must not end it.
+  #claim(row: TransferRow): void {
+    if (row.storage !== '' || row.source !== '') return;
+    const streams = [...this.#streams.entries()];
+    if (streams.some(([, one]) => one.transferId === row.transferId)) return;
+    const open = streams.filter(
+      ([, one]) => one.sending && one.transferId === undefined,
+    );
+    const found =
+      open.find(([asked]) => asked === row.path) ??
+      open.find(
+        ([asked, one]) => one.keepBoth && numberedFrom(asked, row.path),
+      );
+    if (found !== undefined) found[1].transferId = row.transferId;
   }
 
   // Starts a read of its own, which any later load() call joins.

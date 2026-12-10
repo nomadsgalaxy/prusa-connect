@@ -2080,6 +2080,7 @@
   "saveToStorage.forgetNote": "Soubor jde do tiskárny a pak se z tohoto serveru smaže.",
   "saveToStorage.keptNote": "Soubor zůstane v této složce i po tom, co dorazí do tiskárny.",
   "saveToStorage.storage": "Úložiště",
+  "saveToStorage.straightNote": "Soubor jde rovnou do tiskárny a tento server si žádnou kopii neponechá.",
   "saveToStorage.toggle": "Uložit do úložiště",
   "sendsIndicator.asking": "Čeká na rozhodnutí",
   "sendsIndicator.checking": "Ověřování v tiskárně…",

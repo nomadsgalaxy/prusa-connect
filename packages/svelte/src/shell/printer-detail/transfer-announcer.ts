@@ -78,10 +78,11 @@ export class TransferAnnouncer {
   }
 
   /**
-   * Says a file was not sent, with the reason the fault reads as, for a
-   * send the server refused before any transfer began, such as a printer
-   * still fetching another file or a replace the printer refused to make
-   * room for. No row exists for such a send, so nothing else says it.
+   * Says a file was not sent, with the reason the fault reads as. A send the
+   * server refused before any transfer began, such as a printer still fetching
+   * another file or a replace the printer refused to make room for, has no row,
+   * so nothing else says it. A send whose row also failed is said once when the
+   * two come within five seconds of each other.
    */
   notSent(name: string, fault: DataFault): void {
     if (stoppedByPerson(fault)) return;

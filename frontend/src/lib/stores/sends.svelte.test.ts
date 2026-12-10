@@ -1,4 +1,11 @@
-import type { DataFault, SendHow, TransferMoved } from '@prusa/connect-ui/data';
+import {
+  createTransfers,
+  type DataFault,
+  type SendHow,
+  type TransferMoved,
+  type Transfers,
+  type TransfersClient,
+} from '@prusa/connect-ui/data';
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -239,6 +246,10 @@ const fakes = () => {
     },
     send: relay(deviceId, 'send'),
     print: relay(deviceId, 'print'),
+    // The printer of these fakes takes no file straight from the browser.
+    upload: () => Promise.reject(new Error('nothing goes straight here')),
+    uploads: [],
+    cancelUpload: () => undefined,
   });
 
   return {
@@ -2243,5 +2254,627 @@ describe('printFirst', () => {
     expect(
       printFirst(['part', 'part'], 1).filter((one) => one.print),
     ).toHaveLength(1);
+  });
+});
+
+// A printer that reads a file once from its start takes a file straight from
+// the browser. These drive the printer's own Transfers store over a fake
+// client, so the order of the requests is the store's and not a fake's.
+describe('Sends straight to a printer', () => {
+  interface Body {
+    readonly query: { path: string; replace?: boolean; keep_both?: boolean };
+    readonly signal: AbortSignal | undefined;
+    progress(sent: number): void;
+    answer(path?: string): void;
+    refuse(thrown: unknown): void;
+  }
+
+  const entry = (name: string) => ({
+    folder: false,
+    name,
+    path: `usb/${name}`,
+    read_only: false,
+    size: 7,
+  });
+
+  // A network failure as the SDK throws one: no answer arrived.
+  const lost = (): Error =>
+    Object.assign(new Error('the request failed'), { name: 'NetworkError' });
+
+  const straight = (held: string[] = []) => {
+    const f = fakes();
+    // Every request in the order it was made.
+    const asked: string[] = [];
+    const bodies: Body[] = [];
+    const stopped: string[] = [];
+    let names = held;
+    let refuseStart = false;
+    // The answers to the starts held back, oldest first, when the test holds
+    // them.
+    let holdStarts = false;
+    const starts: (() => void)[] = [];
+    const client: TransfersClient = {
+      listDeviceTransfers: () => Promise.resolve({ items: [] }),
+      stopDeviceTransfer: (request) => {
+        stopped.push(request.path.transfer_id);
+
+        return Promise.resolve();
+      },
+      sendDeviceFile: () =>
+        Promise.reject(new Error('no file is sent from a storage here')),
+      listDeviceFiles: (request) => {
+        asked.push(`list ${request.query?.path ?? ''}`);
+
+        return Promise.resolve({
+          directory: { ...entry('usb'), folder: true, path: 'usb', size: 0 },
+          items: names.map(entry),
+        });
+      },
+      uploadDeviceFile: (request, signal) =>
+        new Promise((resolve, reject) => {
+          asked.push(`upload ${request.query.path}`);
+          signal?.addEventListener('abort', () => {
+            reject(lost());
+          });
+          const size = request.body instanceof Blob ? request.body.size : 0;
+          bodies.push({
+            query: request.query,
+            signal,
+            progress: (sent) => request.onProgress?.(sent, size),
+            answer: (path = request.query.path) => {
+              resolve({
+                path,
+                transfer: {
+                  transfer_id: 't-up',
+                  storage: '',
+                  source: '',
+                  path,
+                  bytes_sent: size,
+                  bytes_total: size,
+                  state: 'done',
+                  started_at: '2026-12-02T10:00:00Z',
+                },
+              });
+            },
+            refuse: reject,
+          });
+        }),
+      printDeviceFile: (request) => {
+        asked.push(`print ${request.body.path}`);
+        const answer = {
+          path: request.body.path,
+          command: { command_id: 'c-1', ok: !refuseStart },
+        };
+        if (!holdStarts) return Promise.resolve(answer);
+
+        return new Promise((resolve) => {
+          starts.push(() => {
+            resolve(answer);
+          });
+        });
+      },
+      events: () => {
+        throw new Error('no stream in this test');
+      },
+    };
+    const stores = new Map<string, Transfers>();
+    const transfersOf = (deviceId: string): Transfers => {
+      const held = stores.get(deviceId) ?? createTransfers(client, deviceId);
+      stores.set(deviceId, held);
+
+      return held;
+    };
+    const sends = new Sends(f.storage, transfersOf, f.running);
+
+    return {
+      f,
+      sends,
+      asked,
+      bodies,
+      stopped,
+      transfersOf,
+      hold: (next: string[]) => {
+        names = next;
+      },
+      refuseStart: () => {
+        refuseStart = true;
+      },
+      holdStarts: () => {
+        holdStarts = true;
+      },
+      starts,
+    };
+  };
+
+  // The server's transfer for the file, as the store of running transfers
+  // lists it: no storage and no source.
+  const listed = (path: string) => ({
+    ...elsewhere({
+      transferId: 't-up',
+      deviceId: 'p1',
+      mine: true,
+      canStop: true,
+    }),
+    storage: '',
+    source: '',
+    path,
+  });
+
+  const drop = (
+    s: ReturnType<typeof straight>,
+    name = 'cube.bgcode',
+    how: {
+      print?: boolean;
+      flash?: boolean;
+      onItsWay?: (path: string) => void;
+      onFailed?: (fault: DataFault) => void;
+    } = {},
+  ) =>
+    s.sends.send(
+      new File(['1234567'], name),
+      'p1',
+      'Printer 1',
+      'local',
+      'usb',
+      { stream: true, ...how },
+    );
+
+  it('reads the printer’s folder before any byte goes, then sends with its own progress and stores nothing', async () => {
+    const s = straight(['other.bgcode']);
+
+    const done = drop(s, 'cube.bgcode');
+    expect(s.sends.rows[0]?.step).toBe('checking');
+    expect(s.sends.rows[0]?.progress).toBeNull();
+    expect(s.sends.uploading).toBe(true);
+
+    await tick();
+    expect(s.asked).toEqual(['list usb', 'upload usb/cube.bgcode']);
+    expect(s.sends.rows[0]?.step).toBe('sending');
+    expect(s.sends.rows[0]?.progress).toBe(0);
+    expect(s.sends.rows[0]?.canCancel).toBe(true);
+
+    s.bodies[0]?.progress(3);
+    expect(s.sends.rows[0]?.progress).toBeCloseTo(3 / 7);
+    expect(s.sends.uploading).toBe(true);
+
+    // Every byte went: the server finishes the transfer without the page.
+    s.bodies[0]?.progress(7);
+    expect(s.sends.uploading).toBe(false);
+    expect(s.sends.rows[0]?.canCancel).toBe(false);
+
+    s.bodies[0]?.answer();
+    expect(await done).toBe('done');
+    expect(s.sends.rows).toEqual([]);
+    expect(s.f.temporaries).toEqual([]);
+    expect(s.f.uploads).toEqual([]);
+    expect(s.f.sent).toEqual([]);
+  });
+
+  // The page starts the print once the server says the file landed, so a
+  // page closed after the last byte would leave the file unprinted.
+  it('keeps the page from closing after the last byte until the print has started', async () => {
+    const s = straight();
+    s.holdStarts();
+    const done = drop(s, 'cube.bgcode', { print: true });
+    await tick();
+
+    s.bodies[0]?.progress(7);
+    expect(s.sends.uploading).toBe(true);
+    expect(s.asked).toEqual(['list usb', 'upload usb/cube.bgcode']);
+
+    s.bodies[0]?.answer();
+    await tick();
+    expect(s.asked).toEqual([
+      'list usb',
+      'upload usb/cube.bgcode',
+      'print usb/cube.bgcode',
+    ]);
+    expect(s.sends.uploading).toBe(true);
+
+    s.starts[0]?.();
+    expect(await done).toBe('done');
+    expect(s.sends.uploading).toBe(false);
+  });
+
+  it('keeps the page from closing after the last byte until a module’s choice has the file', async () => {
+    const s = straight();
+    const landed: string[] = [];
+    const uploadingThen: boolean[] = [];
+    const done = drop(s, 'cube.bgcode', {
+      onItsWay: (path) => {
+        landed.push(path);
+        uploadingThen.push(s.sends.uploading);
+      },
+    });
+    await tick();
+
+    s.bodies[0]?.progress(7);
+    expect(s.sends.uploading).toBe(true);
+    expect(landed).toEqual([]);
+
+    s.bodies[0]?.answer('usb/cube[1].bgcode');
+    expect(await done).toBe('done');
+    expect(landed).toEqual(['usb/cube[1].bgcode']);
+    expect(uploadingThen).toEqual([true]);
+    expect(s.sends.uploading).toBe(false);
+  });
+
+  it('tells a reader of uploading when the answer changes, not on every step of the progress', async () => {
+    const s = straight();
+    const done = drop(s);
+    await tick();
+    let runs = 0;
+    let seen = true;
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen = s.sends.uploading;
+        runs += 1;
+      });
+    });
+    flushSync();
+    expect(runs).toBe(1);
+
+    s.bodies[0]?.progress(2);
+    flushSync();
+    s.bodies[0]?.progress(5);
+    flushSync();
+    expect(runs).toBe(1);
+
+    s.bodies[0]?.progress(7);
+    flushSync();
+    expect(runs).toBe(2);
+    expect(seen).toBe(false);
+
+    stop();
+    s.bodies[0]?.answer();
+    await done;
+  });
+
+  it('draws the transfer the server lists for the file once, as its own row', async () => {
+    const s = straight();
+    const done = drop(s);
+    await tick();
+
+    s.f.rows.unshift(listed('usb/cube.bgcode'));
+
+    expect(s.sends.rows).toHaveLength(1);
+    expect(s.sends.rows[0]?.id.startsWith('job:')).toBe(true);
+    s.bodies[0]?.answer();
+    await done;
+  });
+
+  it('asks about a name the printer holds before any byte goes, and holds the printer meanwhile', async () => {
+    const s = straight(['cube.bgcode']);
+
+    const first = drop(s, 'cube.bgcode');
+    const second = drop(s, 'part.bgcode');
+    expect(await first).toBe('taken');
+    await tick();
+
+    expect(s.asked).toEqual(['list usb']);
+    expect(s.transfersOf('p1').taken?.path).toBe('usb/cube.bgcode');
+    const stepOf = (name: string) =>
+      s.sends.rows.find((row) => row.name === name)?.step;
+    expect(stepOf('cube.bgcode')).toBe('asking');
+    expect(stepOf('part.bgcode')).toBe('waiting');
+    expect(s.sends.uploading).toBe(true);
+
+    // The person replaces the printer's file: it goes in the place it held.
+    const replaced = s
+      .transfersOf('p1')
+      .replaceTaken((work) => s.sends.inTurn('p1', work));
+    await tick();
+    expect(s.asked).toEqual(['list usb', 'upload usb/cube.bgcode']);
+    expect(s.bodies[0]?.query).toEqual({
+      path: 'usb/cube.bgcode',
+      replace: true,
+    });
+    // The server deletes the printer's file while it opens the transfer, so
+    // the row says so and offers no stop until the transfer is listed.
+    const rowOf = (name: string) =>
+      s.sends.rows.find((row) => row.name === name);
+    s.bodies[0]?.progress(5);
+    expect(stepOf('cube.bgcode')).toBe('replacing');
+    expect(rowOf('cube.bgcode')?.canCancel).toBe(false);
+    expect(rowOf('cube.bgcode')?.progress).toBeNull();
+
+    s.f.rows.unshift(listed('usb/cube.bgcode'));
+    flushSync();
+    expect(stepOf('cube.bgcode')).toBe('sending');
+    expect(rowOf('cube.bgcode')?.canCancel).toBe(true);
+    expect(rowOf('cube.bgcode')?.progress).toBeCloseTo(5 / 7);
+    s.f.rows.shift();
+
+    s.bodies[0]?.answer();
+    expect(await replaced).toEqual({ landed: 'usb/cube.bgcode' });
+    await tick();
+    expect(s.asked).toEqual([
+      'list usb',
+      'upload usb/cube.bgcode',
+      'list usb',
+      'upload usb/part.bgcode',
+    ]);
+    s.bodies[1]?.answer();
+    expect(await second).toBe('done');
+  });
+
+  it('lets the next file go once the person keeps the printer’s file', async () => {
+    const s = straight(['cube.bgcode']);
+    const first = drop(s, 'cube.bgcode');
+    const second = drop(s, 'part.bgcode');
+    expect(await first).toBe('taken');
+
+    s.transfersOf('p1').keepTaken();
+    flushSync();
+    await tick();
+
+    expect(s.sends.rows.map((row) => row.name)).toEqual(['part.bgcode']);
+    expect(s.asked).toEqual(['list usb', 'list usb', 'upload usb/part.bgcode']);
+    s.bodies[0]?.answer();
+    expect(await second).toBe('done');
+  });
+
+  // The server refuses a taken name before it reads the body, and a browser
+  // still sending may report no answer at all.
+  it('asks about a name the printer holds once a request got no answer', async () => {
+    const s = straight();
+    const done = drop(s);
+    await tick();
+
+    s.hold(['cube.bgcode']);
+    s.bodies[0]?.refuse(lost());
+
+    expect(await done).toBe('taken');
+    expect(s.transfersOf('p1').taken?.path).toBe('usb/cube.bgcode');
+  });
+
+  it('runs no module choice on a file whose send fails', async () => {
+    const s = straight();
+    const landed: string[] = [];
+    const done = drop(s, 'cube.bgcode', {
+      onItsWay: (path) => {
+        landed.push(path);
+      },
+    });
+    await tick();
+
+    s.bodies[0]?.progress(3);
+    s.bodies[0]?.refuse(lost());
+
+    expect(await done).toBe('failed');
+    expect(landed).toEqual([]);
+  });
+
+  // No row is left for a file sent straight that never landed, so the page is
+  // handed the fault to say why.
+  it('hands the fault of a file sent straight that was not sent to the caller', async () => {
+    const s = straight();
+    const faults: DataFault[] = [];
+    const done = drop(s, 'cube.bgcode', {
+      onFailed: (fault) => {
+        faults.push(fault);
+      },
+    });
+    await tick();
+
+    s.bodies[0]?.refuse(lost());
+
+    expect(await done).toBe('failed');
+    expect(faults.map((fault) => fault.code)).toEqual(['ui.data/NETWORK']);
+  });
+
+  it('hands no fault on for a file sent straight that landed or met a name the printer holds', async () => {
+    const s = straight(['cube.bgcode']);
+    const faults: DataFault[] = [];
+    const onFailed = (fault: DataFault): void => {
+      faults.push(fault);
+    };
+
+    expect(await drop(s, 'cube.bgcode', { onFailed })).toBe('taken');
+    s.transfersOf('p1').keepTaken();
+    flushSync();
+    await tick();
+
+    const landed = drop(s, 'part.bgcode', { onFailed });
+    await tick();
+    s.bodies[0]?.answer();
+
+    expect(await landed).toBe('done');
+    expect(faults).toEqual([]);
+  });
+
+  // The page flashes a firmware image once the server says it landed, so a
+  // page closed after the last byte would leave the image unflashed.
+  it('keeps the page from closing after the last byte until a firmware image has landed', async () => {
+    const s = straight();
+    const done = drop(s, 'firmware.bbf', { flash: true });
+    await tick();
+
+    s.bodies[0]?.progress(7);
+    expect(s.sends.uploading).toBe(true);
+
+    s.bodies[0]?.answer();
+    expect(await done).toBe('done');
+    expect(s.sends.uploading).toBe(false);
+  });
+
+  // The server sends a kept-both file under a free name, so its transfer is
+  // listed at a numbered path. The row says that name, and the printer's page
+  // draws the listed transfer for it rather than both.
+  it('draws a file sent straight that keeps both as one row under the free name', async () => {
+    const s = straight(['cube.bgcode']);
+    expect(await drop(s, 'cube.bgcode')).toBe('taken');
+
+    const kept = s
+      .transfersOf('p1')
+      .bothTaken((work) => s.sends.inTurn('p1', work, { replacing: false }));
+    await tick();
+    expect(s.bodies[0]?.query.keep_both).toBe(true);
+
+    s.f.rows.unshift(listed('usb/cube[1].bgcode'));
+    flushSync();
+
+    expect(s.sends.rows.map((row) => [row.name, row.path])).toEqual([
+      ['cube[1].bgcode', 'usb/cube[1].bgcode'],
+    ]);
+    expect(
+      pendingSendsOf(s.sends.rows, 'p1', [
+        { path: 'usb/cube[1].bgcode', state: 'sending' },
+      ]),
+    ).toEqual([]);
+
+    s.bodies[0]?.answer('usb/cube[1].bgcode');
+    await kept;
+  });
+
+  it('a request that got no answer fails when the printer holds no such name', async () => {
+    const s = straight();
+    const done = drop(s);
+    await tick();
+
+    s.bodies[0]?.refuse(lost());
+
+    expect(await done).toBe('failed');
+    expect(s.transfersOf('p1').error?.code).toBe('ui.data/NETWORK');
+  });
+
+  it('aborts a file whose transfer the server does not list yet', async () => {
+    const s = straight();
+    const done = drop(s);
+    await tick();
+
+    s.sends.cancel(s.sends.rows[0]!.id);
+
+    expect(await done).toBe('cancelled');
+    expect(s.bodies[0]?.signal?.aborted).toBe(true);
+    expect(s.stopped).toEqual([]);
+    expect(s.sends.rows).toEqual([]);
+  });
+
+  it('stops a file whose transfer the server lists through the stop route, so it ends cancelled', async () => {
+    const s = straight();
+    const done = drop(s);
+    await tick();
+    s.f.rows.unshift(listed('usb/cube.bgcode'));
+
+    s.sends.cancel(s.sends.rows[0]!.id);
+    await tick();
+    expect(s.stopped).toEqual(['t-up']);
+    expect(s.bodies[0]?.signal?.aborted).toBe(false);
+    // The server ends the request it was reading, and the browser may see
+    // only a dropped connection.
+    s.bodies[0]?.refuse(lost());
+
+    expect(await done).toBe('cancelled');
+  });
+
+  it('a file waiting for its turn is not read about nor sent, and the next one goes once the first has landed', async () => {
+    const s = straight();
+    const first = drop(s, 'a.bgcode');
+    const second = drop(s, 'b.bgcode');
+    await tick();
+
+    expect(s.asked).toEqual(['list usb', 'upload usb/a.bgcode']);
+    expect(s.sends.rows.find((row) => row.name === 'b.bgcode')?.step).toBe(
+      'waiting',
+    );
+
+    s.bodies[0]?.answer();
+    expect(await first).toBe('done');
+    await tick();
+    expect(s.asked).toEqual([
+      'list usb',
+      'upload usb/a.bgcode',
+      'list usb',
+      'upload usb/b.bgcode',
+    ]);
+    s.bodies[1]?.answer();
+    expect(await second).toBe('done');
+  });
+
+  it('prints the file by its path once it has landed', async () => {
+    const s = straight();
+    const done = drop(s, 'cube.bgcode', { print: true });
+    await tick();
+
+    s.bodies[0]?.answer();
+
+    expect(await done).toBe('done');
+    expect(s.asked).toEqual([
+      'list usb',
+      'upload usb/cube.bgcode',
+      'print usb/cube.bgcode',
+    ]);
+  });
+
+  it('answers refused for a print the printer would not start, and the file stays', async () => {
+    const s = straight();
+    s.refuseStart();
+    const refused: unknown[] = [];
+    const done = s.sends.send(
+      new File(['1234567'], 'cube.bgcode'),
+      'p1',
+      'Printer 1',
+      'local',
+      'usb',
+      {
+        stream: true,
+        print: true,
+        onRefused: (ended) => {
+          refused.push(ended.answer?.ok);
+        },
+      },
+    );
+    await tick();
+
+    s.bodies[0]?.answer();
+
+    expect(await done).toBe('refused');
+    expect(refused).toEqual([false]);
+  });
+
+  // The fakes' printer store refuses a file sent straight, so a send that
+  // tried one would fail.
+  it('keeps a file the person saves, and sends it from the storage as before', async () => {
+    const f = fakes();
+    const sends = sendsOf(f);
+
+    const done = sends.send(file, 'p1', 'Printer 1', 'local', 'usb', {
+      stream: true,
+      keep: '',
+    });
+    expect(f.uploads.map((row) => row.path)).toEqual(['cube.bgcode']);
+
+    f.finishUpload(true);
+    await tick();
+    expect(f.sources).toEqual(['cube.bgcode']);
+    f.finishSend(true);
+    expect(await done).toBe('done');
+  });
+
+  it('sends a temporary copy when the page does not ask for a file sent straight', async () => {
+    const f = fakes();
+    const sends = sendsOf(f);
+
+    const done = sends.send(file, 'p1', 'Printer 1', 'local', 'usb');
+    expect(f.temporaries).toEqual([{ storage: 'local', name: 'cube.bgcode' }]);
+
+    f.finishTemporary(true);
+    await tick();
+    expect(f.sources).toEqual(['.pcl-incoming/1-copy/cube.bgcode']);
+    f.finishSend(true);
+    expect(await done).toBe('done');
+  });
+
+  it('a reset stops a file on its way to the printer', async () => {
+    const s = straight();
+    const done = drop(s);
+    await tick();
+
+    s.sends.reset();
+
+    expect(await done).toBe('cancelled');
+    expect(s.bodies[0]?.signal?.aborted).toBe(true);
+    expect(s.sends.uploading).toBe(false);
   });
 });

@@ -47,7 +47,7 @@ A queue of print files for each printer. The next file starts when the bed is cl
 - **Queue**: a tab of its own on each printer's page
 - **Add to queue**: a section in the print dialog of a file in storage
 - **Add to queue**: an item in the action menu of each file on a printer, for `.bgcode`, `.gcode`, `.gco`, `.g`
-- **Add to queue**: a choice for a file dropped on a printer, run while it is copied there, for `.bgcode`, `.gcode`, `.gco`, `.g`
+- **Add to queue**: a choice for a file dropped on a printer, run while it is copied there or once it lands, for `.bgcode`, `.gcode`, `.gco`, `.g`
 
 ## What it needs {#what-it-needs}
 

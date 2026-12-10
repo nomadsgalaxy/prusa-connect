@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type DeviceStorage,
   type DeviceStorages,
+  takesFileStraight,
   uploadBlockOf,
 } from './printer-storage';
 
@@ -107,4 +108,59 @@ describe('uploadBlockOf', () => {
   ][])('%s', (_, printer, server, block) => {
     expect(uploadBlockOf(printer, server)).toBe(block);
   });
+
+  // A printer that takes a file straight from the browser needs no storage
+  // on this server, but still a drive of its own.
+  it.each([
+    [
+      'a writable drive and no server storage',
+      { storages: { items: [usb()], reported: true } },
+      undefined,
+      undefined,
+    ],
+    [
+      'no drive and no server storage',
+      { storages: { items: [], reported: true } },
+      undefined,
+      'noStorage',
+    ],
+    [
+      'a printer that has not said where it keeps a file',
+      { storages: { items: [], reported: false } },
+      undefined,
+      'storagesUnknown',
+    ],
+    [
+      'a writable drive and a server storage',
+      { storages: { items: [usb()], reported: true } },
+      'uploads',
+      undefined,
+    ],
+  ] satisfies [
+    string,
+    { storages?: DeviceStorages; error?: Error },
+    string | undefined,
+    string | undefined,
+  ][])('straight to the printer: %s', (_, printer, server, block) => {
+    expect(uploadBlockOf(printer, server, true)).toBe(block);
+  });
+});
+
+describe('takesFileStraight', () => {
+  it.each([
+    [
+      'the sequential upload key',
+      ['core.feature.file_upload', 'core.feature.file_upload_sequential'],
+      true,
+    ],
+    ['only the upload key', ['core.feature.file_upload'], false],
+    ['only the sequential key', ['core.feature.file_upload_sequential'], false],
+    ['no capabilities', null, false],
+    ['a record that does not say', undefined, false],
+  ] satisfies [string, string[] | null | undefined, boolean][])(
+    '%s',
+    (_, capabilities, straight) => {
+      expect(takesFileStraight(capabilities)).toBe(straight);
+    },
+  );
 });

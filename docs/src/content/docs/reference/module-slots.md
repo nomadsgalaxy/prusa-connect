@@ -66,7 +66,7 @@ cards:
 | `camera-view` | `camera-picture` | a component | the camera's name, as `camera` | The live view of a camera of a type the module offers, drawn over its picture while a person plays it. |
 | `camera-overlay` | `camera-picture` | a component | the camera's name, as `camera` | The controls of a camera of a type the module offers, drawn over its picture wherever the picture is drawn. |
 | `device-file-action` | `device-file-actions` | a `run` function | the printer file reference `<device id>:<path>`, as `printerFileRef` | An item in the action menu of each file on a printer's Files tab. A folder has none. |
-| `device-upload-action` | `drop-choices` | a `run` function | the printer file reference `<device id>:<path>`, as `printerFileRef` | A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way. |
+| `device-upload-action` | `drop-choices` | a `run` function | the printer file reference `<device id>:<path>`, as `printerFileRef` | A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands. |
 | `device-header` | `header-foot` | a component | the device id, as `deviceId` | A place under a printer's header and telemetry, above its tabs, with no frame or heading of the host's. |
 
 `device-section`

@@ -21,11 +21,14 @@ export interface TransferStores {
 /**
  * `principal` answers who is signed in when a store is built. The store
  * passes it to the event stream, so the stream does not carry on for a
- * different person after a drop.
+ * different person after a drop. `uploadLimit` answers the longest file the
+ * server takes in one upload, which a file sent straight to a printer is
+ * checked against before it goes.
  */
 export const transferStores = (
   client: TransfersClient,
   principal: () => string | undefined = () => undefined,
+  uploadLimit?: () => number | undefined,
 ): TransferStores => {
   const held = new Map<string, Transfers>();
 
@@ -34,11 +37,10 @@ export const transferStores = (
     if (found !== undefined) return found;
 
     const person = principal();
-    const built = new Transfers(
-      client,
-      deviceId,
-      person === undefined ? {} : { principal: person },
-    );
+    const built = new Transfers(client, deviceId, {
+      ...(person === undefined ? {} : { principal: person }),
+      ...(uploadLimit === undefined ? {} : { uploadLimit }),
+    });
     held.set(deviceId, built);
 
     return built;

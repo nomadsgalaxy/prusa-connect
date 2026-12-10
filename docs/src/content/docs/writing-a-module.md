@@ -1056,7 +1056,7 @@ Sign in, and the app draws what the manifest declared:
 | `camera-view` | `camera_view` | The live view of a camera of a type the module offers, drawn over its picture while a person plays it. |
 | `camera-overlay` | `camera_overlay` | The controls of a camera of a type the module offers, drawn over its picture wherever the picture is drawn. |
 | `device-file-action` | `device_file_action` | An item in the action menu of each file on a printer's Files tab. A folder has none. |
-| `device-upload-action` | `device_upload_action` | A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way. |
+| `device-upload-action` | `device_upload_action` | A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands. |
 | `device-header` | `device_header` | A place under a printer's header and telemetry, above its tabs, with no frame or heading of the host's. |
 | `device-row` | `device_row` | A small control at the end of each printer in every view of the listing, with no frame of the host's. |
 | `job-column` | `job_column` | A column of the module's own in the Jobs listing, after the core's. The title is its heading. |

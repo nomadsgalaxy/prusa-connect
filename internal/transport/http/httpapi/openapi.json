@@ -9870,7 +9870,7 @@
             ]
           },
           "device_upload_action": {
-            "description": "A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way.",
+            "description": "A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands.",
             "items": {
               "$ref": "#/components/schemas/ResourceAction"
             },

@@ -205,6 +205,183 @@ describe('the upload area on the printer page', () => {
   });
 });
 
+// A printer that refused a file before its first byte, as the server says it.
+const refusedTransfer = {
+  code: 'core.printer/TRANSFER_REFUSED',
+  status: 409,
+  params: {},
+  message: undefined,
+  traceId: undefined,
+};
+
+// A printer that reads a file once from its start takes a file straight from
+// the browser, so this server needs no storage of its own to send it.
+describe('a printer that takes a file straight', () => {
+  const STRAIGHT = [
+    'core.feature.file_upload',
+    'core.feature.file_upload_sequential',
+  ];
+  const drives = json(200, {
+    items: [
+      {
+        free_space: 1024,
+        mountpoint: '/usb',
+        name: 'usb',
+        read_only: false,
+        type: 'USB',
+      },
+    ],
+    reported: true,
+  });
+  const uploads = json(200, {
+    items: [
+      {
+        browse: true,
+        display_name: 'Uploads',
+        download_url: true,
+        move: true,
+        name: 'uploads',
+        ranges: true,
+        write: true,
+      },
+    ],
+  });
+  const routesFor = (capabilities: string[], storages = uploads): Routes => ({
+    'GET /api/v1/devices': json(200, {
+      items: [{ ...printer('a'), capabilities }],
+      total: 1,
+    }),
+    'GET /api/v1/devices/a/files': json(200, { items: [] }),
+    'GET /api/v1/devices/a/storages': drives,
+    'GET /api/v1/storages': storages,
+  });
+  const nowhere = json(200, { items: [] });
+
+  const drop = async (name: string): Promise<void> => {
+    await expect
+      .poll(() => document.querySelector('input[type="file"]'), {
+        timeout: 5000,
+      })
+      .not.toBeNull();
+    const input =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+    const files = new DataTransfer();
+    files.items.add(new File(['G28'], name));
+    if (input !== null) {
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+
+  it('offers the upload area on a server with no storage', async () => {
+    const routes = routesFor(STRAIGHT, nowhere);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+
+    await render(PrinterDetail, {
+      props: {
+        ctx: appContext(routes, { params: { id: 'a', tab: 'status' } }),
+      },
+    });
+
+    await expect
+      .element(page.getByText('Drag files here, or choose files to upload.'))
+      .toBeVisible();
+    await expect
+      .element(page.getByText('This server has nowhere to keep an upload'))
+      .not.toBeInTheDocument();
+  });
+
+  it('says a printer that does not take a file straight needs a storage here', async () => {
+    const routes = routesFor(['core.feature.file_upload'], nowhere);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+
+    await render(PrinterDetail, {
+      props: {
+        ctx: appContext(routes, { params: { id: 'a', tab: 'status' } }),
+      },
+    });
+
+    await expect
+      .element(page.getByText('This server has nowhere to keep an upload'))
+      .toBeVisible();
+  });
+
+  it('sends a dropped file straight to the printer on a server with no storage', async () => {
+    const routes = routesFor(STRAIGHT, nowhere);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const send = vi.spyOn(ctx.sends, 'send').mockResolvedValue('done');
+    await render(PrinterDetail, { props: { ctx } });
+
+    await drop('cube.gcode');
+    await page.getByRole('radio', { name: /Only copy to printer/u }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(send).toHaveBeenCalledOnce();
+    });
+    expect(send.mock.calls[0]?.[5]).toMatchObject({
+      keep: undefined,
+      print: false,
+      stream: true,
+    });
+  });
+
+  // No row is left for a file sent straight that never landed, so the page
+  // says why it was not sent.
+  it('says why a file sent straight was not sent', async () => {
+    const routes = routesFor(STRAIGHT, nowhere);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const said = vi.spyOn(toast, 'error').mockReturnValue('');
+    vi.spyOn(ctx.sends, 'send').mockImplementation(
+      (_file, _device, _printer, _storage, _directory, options) => {
+        options?.onFailed?.(refusedTransfer);
+
+        return Promise.resolve('failed');
+      },
+    );
+    await render(PrinterDetail, { props: { ctx } });
+
+    await drop('cube.gcode');
+    await page.getByRole('radio', { name: /Only copy to printer/u }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(said).toHaveBeenCalledOnce();
+    });
+    expect(String(said.mock.calls[0]?.[0])).toContain('cube.gcode');
+  });
+
+  it('says the file goes straight beside the choice to keep it here', async () => {
+    const routes = routesFor(STRAIGHT);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const send = vi.spyOn(ctx.sends, 'send').mockResolvedValue('done');
+    await render(PrinterDetail, { props: { ctx } });
+
+    await expect
+      .element(
+        page.getByText(
+          'The file goes straight to the printer, and this server keeps no copy.',
+        ),
+      )
+      .toBeVisible();
+
+    // A file the person keeps goes up to the storage and from there.
+    await page.getByRole('switch', { name: 'Save to storage' }).click();
+    await drop('cube.gcode');
+    await page.getByRole('radio', { name: /Only copy to printer/u }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(send).toHaveBeenCalledOnce();
+    });
+    expect(send.mock.calls[0]?.[3]).toBe('uploads');
+    expect(send.mock.calls[0]?.[5]).toMatchObject({ keep: '' });
+  });
+});
+
 describe('files a module sends to the printer page', () => {
   const uploads = json(200, {
     items: [
@@ -1315,6 +1492,34 @@ describe('a firmware image dropped to be flashed', () => {
     });
   });
 
+  it('says why a firmware image was not sent', async () => {
+    const commands: string[] = [];
+    const routes = routesFor(['core.command.flash'], commands);
+    vi.stubGlobal('fetch', stubFetch(routes).fetch);
+    const ctx = appContext(routes, { params: { id: 'a', tab: 'status' } });
+    const said = vi.spyOn(toast, 'error').mockReturnValue('');
+    vi.spyOn(ctx.sends, 'send').mockImplementation(
+      (_file, _device, _printer, _storage, _directory, options) => {
+        options?.onFailed?.(refusedTransfer);
+
+        return Promise.resolve('failed');
+      },
+    );
+    await render(PrinterDetail, { props: { ctx } });
+
+    await drop('firmware.bbf');
+    await expect
+      .element(page.getByRole('radio', { name: /Flash firmware/u }))
+      .toBeChecked();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    await vi.waitFor(() => {
+      expect(said).toHaveBeenCalledOnce();
+    });
+    expect(String(said.mock.calls[0]?.[0])).toContain('firmware.bbf');
+    expect(commands).toEqual([]);
+  });
+
   it('flashes nothing when the file did not reach the printer', async () => {
     const commands: string[] = [];
     const routes = routesFor(['core.command.flash'], commands);
@@ -1661,11 +1866,11 @@ describe('a firmware image dropped to be flashed', () => {
   // choices side by side: print one, flash the image, or only copy. Whatever
   // is picked, no file is lost, and the image goes to the top of the drive.
   describe('a drop of print files and a firmware image', () => {
-    const mixed = async () => {
+    const mixed = async (extra: string[] = []) => {
       const commands: string[] = [];
       const routes: Routes = {
         ...routesFor(
-          ['core.command.flash', 'core.command.start_print'],
+          ['core.command.flash', 'core.command.start_print', ...extra],
           commands,
         ),
         'GET /api/v1/devices/a/files': json(200, {
@@ -1753,6 +1958,37 @@ describe('a firmware image dropped to be flashed', () => {
       expect(JSON.parse(commands[0] ?? '{}')).toMatchObject({
         args: { path: 'usb/firmware.bbf' },
       });
+    });
+
+    // A printer that takes files straight gets every file of the drop that
+    // way. Each file can say why it was not sent, and the image still goes
+    // last.
+    it('sends every file of the drop straight, the image last', async () => {
+      const { commands, send } = await mixed([
+        'core.feature.file_upload',
+        'core.feature.file_upload_sequential',
+      ]);
+
+      await page
+        .getByRole('radio', { name: /Flash firmware, copy the rest/u })
+        .click();
+      await page.getByRole('button', { name: 'Confirm' }).click();
+
+      await vi.waitFor(() => {
+        expect(commands).toHaveLength(1);
+      });
+      expect(
+        send.mock.calls.map((call) => [
+          call[0].name,
+          call[5]?.stream,
+          call[5]?.flash,
+          typeof call[5]?.onFailed,
+        ]),
+      ).toEqual([
+        ['part.bgcode', true, undefined, 'function'],
+        ['other.bgcode', true, undefined, 'function'],
+        ['firmware.bbf', true, true, 'function'],
+      ]);
     });
 
     it('sends the image without waiting for the copies to finish', async () => {

@@ -220,7 +220,8 @@ const sectionOf = (
 /**
  * Files a module hands to the page of one printer, to be sent there the way a
  * file dropped on that page is, with the module's device-upload-action entry
- * running on each while it is on its way. `files` come from the person's
+ * running on each while it is on its way, or once it has landed when the
+ * printer takes it straight. `files` come from the person's
  * computer and are asked about first; `stored` are files in a storage of
  * this server and go at once.
  */

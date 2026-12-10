@@ -3,7 +3,8 @@
   print it now, or only copy it to the printer. Confirm closes it, and the
   files go on their way where every other send is followed. Each action a
   module adds in the device-upload-action slot, such as Add to queue, is a
-  choice too: the file is copied, and the action runs while it is on its way.
+  choice too: the file is copied, and the action runs while it is on its way,
+  or once it lands when it goes straight to the printer.
 
   A printer prints one file at a time, so of several files the person picks
   the one to print, and the rest are only copied. Files of which none is a
