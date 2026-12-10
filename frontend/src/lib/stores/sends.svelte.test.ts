@@ -1337,6 +1337,25 @@ describe('Sends', () => {
     expect(f.hows).toEqual([{ flash: true }]);
   });
 
+  // The page flashes a firmware image once it has landed, so a page closed
+  // while this server still sends it would leave the image unflashed.
+  it('keeps the page from closing until a firmware image sent from this server has landed', async () => {
+    const f = fakes();
+    const sends = sendsOf(f);
+
+    const done = sends.send(file, 'p1', 'Printer 1', 'local', 'usb', {
+      flash: true,
+    });
+    f.finishTemporary(true);
+    await tick();
+    expect(sends.rows[0]?.step).toBe('sending');
+    expect(sends.uploading).toBe(true);
+
+    f.finishSend(true);
+    expect(await done).toBe('done');
+    expect(sends.uploading).toBe(false);
+  });
+
   it('a reset forgets the files this tab is sending', () => {
     const f = fakes();
     const sends = sendsOf(f);

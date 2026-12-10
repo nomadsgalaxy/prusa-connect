@@ -134,8 +134,9 @@ interface Job {
   readonly streamed?: boolean;
   /**
    * True when the page itself has work once a file sent straight lands: a
-   * print to start, a firmware image to flash, or a module's choice to run.
-   * Each waits for the server's answer, which a closed page never reads.
+   * print to start, or a module's choice to run. Both wait for the server's
+   * answer, which a closed page never reads. A firmware image to flash is
+   * held by `flash`, whichever way it goes.
    */
   readonly followUp?: boolean;
   readonly destination: string;
@@ -386,7 +387,9 @@ export class Sends {
    * shell asks the person about. A file going straight to the printer is lost
    * until its last byte has gone. One the page then starts, or hands to a
    * module's choice, is lost until the server has answered and the page has
-   * done so.
+   * done so. A firmware image counts until it has landed, whether it goes
+   * straight or from a copy on this server, because the page sends the flash
+   * only after that answer.
    */
   get uploading(): boolean {
     return this.#uploading;
@@ -398,6 +401,7 @@ export class Sends {
     this.#jobs.some(
       (job) =>
         job.step !== 'sending' ||
+        job.flash === true ||
         (job.streamed === true &&
           (job.followUp === true || this.#holdsBytes(job))),
     ),
@@ -433,8 +437,8 @@ export class Sends {
    *
    * `flash` marks a firmware image to be flashed once it lands, so the
    * question about a name the printer holds offers the flash. The caller
-   * sends the flash. A file sent straight counts as `uploading` until it has
-   * landed, because the flash waits for that answer.
+   * sends the flash, so the file counts as `uploading` until it has landed.
+   * The flash waits for that answer, which a closed page never reads.
    *
    * `stream` sends a file that is not kept from this browser straight to the
    * printer, which then has to read a file once from its start. The server
@@ -496,7 +500,7 @@ export class Sends {
       source: kept ? joinPath(keep, file.name) : '',
       kept,
       streamed,
-      followUp: streamed && (print || flash || onItsWay !== undefined),
+      followUp: streamed && (print || onItsWay !== undefined),
       destination: `${directory}/${file.name}`,
       print,
       flash,
