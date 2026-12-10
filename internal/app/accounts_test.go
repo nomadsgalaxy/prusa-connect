@@ -375,8 +375,8 @@ func TestAnIssuerDeploymentListsWhoSignedIn(t *testing.T) {
 	require.NoError(t, err)
 
 	people := oidcAccounts{
-		noAccounts: noAccounts{info: httpapi.AuthInfo{Provider: oidcProvider, Redirect: true}},
-		subjects:   subjects,
+		info:     httpapi.AuthInfo{Provider: oidcProvider, Redirect: true},
+		subjects: subjects,
 	}
 
 	listed, err := people.List(t.Context())

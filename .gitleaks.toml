@@ -34,8 +34,10 @@ regexes = [
   '''^x3JJHMbDL1EzLkh9GBhXDw==$''',
   # the placeholder printer token of prusa-xbuddy-websocket-protocol.md
   '''^1234567890abcdef1234567890abcdef12345678$''',
-  # the idempotency key of the OpenAPI example, copied into every generated file
+  # the idempotency key of the OpenAPI example, copied into every generated file,
+  # and the part of it generic-api-key captures when gitleaks splits a file there
   '''^01K4C9YF2PS9V4YQF1N5KGH8ZB$''',
+  '''^01K4C9YF2PS9V4YQF1$''',
   # the app pairing access_token of the OpenAPI example (examplescredentials.go),
   # copied into every generated file, the part of it generic-api-key captures,
   # and its header segment on a line of its own

@@ -124,9 +124,9 @@ func buildIdentity(
 			verifier: verifier,
 			logger:   logger,
 		},
-		accounts: oidcAccounts{noAccounts: noAccounts{info: httpapi.AuthInfo{
+		accounts: oidcAccounts{info: httpapi.AuthInfo{
 			Provider: oidcProvider, ProviderName: providerName(core.Auth), Redirect: true,
-		}}, subjects: subjects},
+		}, subjects: subjects},
 		profiles:      oidcProfiles{store: subjects},
 		credentials:   apiCredentials{store: store, verifier: verifier, now: time.Now, resolve: inner.Resolve},
 		pairings:      subjectPairings{store: pairings, generations: store.Generation, now: time.Now},
