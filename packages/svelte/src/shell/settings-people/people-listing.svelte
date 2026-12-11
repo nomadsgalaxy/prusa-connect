@@ -46,6 +46,7 @@
     onPassword,
     onRemove,
     personHref,
+    provider,
   }: {
     rows: readonly PersonRow[];
     listing: ListingState<PersonRow>;
@@ -62,6 +63,8 @@
     onRemove?: ((row: PersonRow) => void) | undefined;
     /** Where one person's page is. Absent, a row opens nothing. */
     personHref?: ((id: string) => string) | undefined;
+    /** The sign-in provider's name. Set, the rows are who signed in there. */
+    provider?: string | undefined;
   } = $props();
 
   const options = $derived(
@@ -181,10 +184,19 @@
 
 {#snippet table()}
   <Table>
-    <TableCaption class="sr-only">{t('settingsPeople.caption')}</TableCaption>
+    <TableCaption class="sr-only"
+      >{provider === undefined
+        ? t('settingsPeople.caption')
+        : t('settingsPeople.provider.caption', { provider })}</TableCaption
+    >
     <TableHeader>
       <TableRow>
-        {@render sortHead('person', t('settingsPeople.username'))}
+        {@render sortHead(
+          'person',
+          provider === undefined
+            ? t('settingsPeople.username')
+            : t('settingsPeople.provider.username'),
+        )}
         {#if shows('name')}{@render sortHead(
             'name',
             t('settingsPeople.name'),

@@ -141,6 +141,29 @@ describe('SettingsPeopleScreen', () => {
     expect(opened.textContent).not.toContain('Remove');
   });
 
+  it('names the column and the table by the sign-in provider', async () => {
+    // The columns are drawn from 1280px wide, below that the rows stack.
+    await page.viewport(1280, 720);
+    const { container } = await render(SettingsPeopleScreen, {
+      props: {
+        people: fakePeopleSource(people),
+        subject: SUBJECT,
+        store,
+        provider: 'Google',
+      },
+    });
+
+    await expect
+      .element(page.getByRole('columnheader', { name: /^Email/ }))
+      .toBeVisible();
+    expect(
+      page.getByRole('columnheader', { name: /Username/ }).query(),
+    ).toBeNull();
+    expect(container.querySelector('caption')?.textContent).toContain(
+      'Everyone who has signed in with Google',
+    );
+  });
+
   it('says people appear after their first sign-in at the provider', async () => {
     await render(SettingsPeopleScreen, {
       props: { people: fakePeopleSource([]), store, provider: 'Google' },

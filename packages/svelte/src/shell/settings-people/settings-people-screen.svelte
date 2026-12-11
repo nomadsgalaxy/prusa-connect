@@ -57,7 +57,16 @@
   const local = $derived(provider === undefined);
 
   const FIELDS: ListField[] = [
-    { id: 'person', label: t('settingsPeople.username'), required: true },
+    {
+      id: 'person',
+      // A getter, so the label follows the provider prop rather than its first value.
+      get label() {
+        return provider === undefined
+          ? t('settingsPeople.username')
+          : t('settingsPeople.provider.username');
+      },
+      required: true,
+    },
     { id: 'name', label: t('settingsPeople.name') },
     { id: 'role', label: t('settingsPeople.role') },
     { id: 'added', label: t('settingsPeople.added') },
@@ -245,6 +254,7 @@
                 }
               : undefined}
             {personHref}
+            {provider}
           />
 
           {#if listing.pager}
