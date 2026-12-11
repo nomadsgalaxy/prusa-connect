@@ -36,6 +36,7 @@
     details: ['Viewer in the organization'],
     name: subject,
     orgRole: 'viewer',
+    group: undefined,
     state,
     busy: false,
     ...extra,
@@ -43,12 +44,19 @@
 
   const editable = (
     on: boolean,
-    extra: { inert?: boolean; switchBlocked?: 'aboveCaller' } = {},
+    extra: {
+      inert?: boolean;
+      throughGroup?: boolean;
+      choice?: 'org' | 'operator';
+      switchBlocked?: 'aboveCaller';
+    } = {},
   ): AccessRow['state'] => ({
     kind: 'editable',
     on,
-    choice: 'operator',
+    choice: extra.choice ?? 'operator',
     inert: extra.inert ?? false,
+    throughGroup: extra.throughGroup ?? false,
+    inertByGroup: false,
     options: OPTIONS,
     switchBlocked: extra.switchBlocked,
   });
@@ -170,6 +178,33 @@
 <Story name="Row Owner" asChild>
   <AccessRowView
     row={row('owner', { kind: 'locked', lock: 'owner' })}
+    onOn={ignore}
+    onChoice={ignore}
+  />
+</Story>
+
+<Story name="Row Through A Group" asChild>
+  <AccessRowView
+    row={row('intern', editable(true, { throughGroup: true, choice: 'org' }), {
+      group: { role: 'operator', name: 'Front Office' },
+    })}
+    onOn={ignore}
+    onChoice={ignore}
+  />
+</Story>
+
+<Story name="Groups Hidden" asChild>
+  <AccessList
+    title="Access"
+    description="Who can use this printer."
+    notice="This printer is in Front Office. A role given on a group you do not manage is not shown here."
+    {rows}
+    waiting={false}
+    fault={undefined}
+    search=""
+    onSearch={ignore}
+    searchLabel="Search people"
+    empty={EMPTY}
     onOn={ignore}
     onChoice={ignore}
   />

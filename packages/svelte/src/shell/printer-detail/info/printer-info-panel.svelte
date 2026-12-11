@@ -27,6 +27,7 @@
   import { mayAdminister, mayRemove } from './permission';
   import PrintHistory from './print-history.svelte';
   import PrinterRename from './printer-rename.svelte';
+  import PrinterGroupsBlock from './printer-groups.svelte';
   import PrinterTags from './printer-tags.svelte';
   import PrinterTools from './printer-tools.svelte';
   import type { PrinterInfoPanelProps } from './types';
@@ -41,6 +42,7 @@
     onRemoved,
     onPickCommand,
     access,
+    groups,
     moduleCards,
     telemetry,
     commands,
@@ -59,6 +61,11 @@
       (admin.failed === 'rename' || admin.failed === 'tags')
       ? describeFault(admin.error)
       : undefined,
+  );
+
+  // A refused group write is drawn beside the groups.
+  const groupFault = $derived(
+    groups?.error === undefined ? undefined : describeFault(groups.error),
   );
 
   const rate = (value: number): string =>
@@ -249,6 +256,25 @@
           </h3>
           <KeyValueList rows={instance} />
         </section>
+        <!-- A group the reader may see, and nothing while the groups were not read. -->
+        {#if groups?.loaded}
+          <section
+            class="flex flex-col gap-4 border-t border-border pt-6 @2xl/card:col-span-2 @2xl/card:mt-6"
+            data-part="printer-groups"
+          >
+            <h3 class="text-sm font-medium text-foreground">
+              {t('printerDetailInfo.groups.heading')}
+            </h3>
+            {#if groupFault}
+              <FaultAlert fault={groupFault} />
+            {/if}
+            <PrinterGroupsBlock
+              deviceId={device.id}
+              {groups}
+              editable={mayAdminister(device)}
+            />
+          </section>
+        {/if}
         <!-- ADR-20260930-rq4. -->
         {#if FEATURES.tags}
           <section

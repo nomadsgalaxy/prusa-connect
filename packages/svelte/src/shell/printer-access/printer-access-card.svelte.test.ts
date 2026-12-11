@@ -12,6 +12,10 @@ import {
   SUBJECT,
 } from './access.fixtures';
 import PrinterAccessCard from './printer-access-card.svelte';
+import {
+  groupsStore,
+  readOnly,
+} from '../settings-printer-groups/printer-groups.fixtures';
 
 const ADMINISTER = ['observe', 'operate', 'configure', 'administer'];
 
@@ -130,6 +134,53 @@ describe('PrinterAccessCard', () => {
     const name = page.getByText('workshop@printfarm.example').element();
     expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(150);
     expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+  });
+
+  it('says a role comes through a printer group, where the group gives more', async () => {
+    const groups = groupsStore();
+    await groups.load();
+    await render(PrinterAccessCard, {
+      props: {
+        deviceId: PRINTER,
+        callerActions: ADMINISTER,
+        people: fakePeople(),
+        grants: fakeGrants({}),
+        self: SUBJECT,
+        store: fakeListingStore(),
+        groups,
+      },
+    });
+
+    // The intern is an organization viewer and operates the showroom.
+    await expect
+      .element(page.getByText('Operator · through Showroom'))
+      .toBeVisible();
+    // The workshop's Viewer there adds nothing to its organization Operator.
+    expect(page.getByText('Viewer · through Showroom').query()).toBe(null);
+  });
+
+  it('names the groups whose roles the reader may not see', async () => {
+    const groups = groupsStore(readOnly);
+    await groups.load();
+    await render(PrinterAccessCard, {
+      props: {
+        deviceId: PRINTER,
+        callerActions: ADMINISTER,
+        people: fakePeople(),
+        grants: fakeGrants({}),
+        self: SUBJECT,
+        store: fakeListingStore(),
+        groups,
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          'This printer is in Showroom. A role given on a group you do not manage is not shown here.',
+        ),
+      )
+      .toBeVisible();
   });
 
   it('passes axe', async () => {

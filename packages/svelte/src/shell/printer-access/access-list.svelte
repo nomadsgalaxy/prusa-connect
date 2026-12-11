@@ -9,6 +9,7 @@
   import { describeFault, t } from '../../i18n';
   import {
     Card,
+    CardAction,
     CardContent,
     CardDescription,
     CardHeader,
@@ -39,6 +40,8 @@
     onChoice,
     instead,
     settingsPanel,
+    notice,
+    action,
   }: AccessListProps = $props();
 
   const described = $derived(
@@ -52,6 +55,9 @@
 >
   <CardHeader>
     <CardTitle><h2 class="contents">{title}</h2></CardTitle>
+    {#if action !== undefined}
+      <CardAction>{@render action()}</CardAction>
+    {/if}
     {#if !settingsPanel}
       <CardDescription>{description}</CardDescription>
     {/if}
@@ -60,6 +66,9 @@
   <CardContent class="flex flex-col gap-4">
     {#if settingsPanel}
       <CardDescription>{description}</CardDescription>
+    {/if}
+    {#if notice !== undefined}
+      <p class="text-sm text-muted-foreground">{notice}</p>
     {/if}
     {#if described !== undefined}
       <FaultAlert fault={described} />

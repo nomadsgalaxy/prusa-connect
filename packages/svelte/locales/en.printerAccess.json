@@ -11,9 +11,13 @@
   "printerAccess.choice.operator": "Operator",
   "printerAccess.choice.manager": "Administrator",
   "printerAccess.because.inOrg": "Given by the organization role",
+  "printerAccess.because.inGroup": "Given by a printer group",
   "printerAccess.because.aboveCaller": "Above your own role",
   "printerAccess.because.noOrgRole": "No organization role",
   "printerAccess.inert": "No effect while the organization role is {role}",
+  "printerAccess.inertGroup": "No effect while {group} gives {role}",
+  "printerAccess.through": "{role} · through {group}",
+  "printerAccess.groupsHidden": "This printer is in {groups}. A role given on a group you do not manage is not shown here.",
   "printerAccess.switchAboveCaller": "Holds more on this printer than you do.",
   "printerAccess.lock.orgAdmin": "Organization administrators reach every printer. Change their role in People to limit them.",
   "printerAccess.lock.self": "You cannot change your own access.",
@@ -26,5 +30,7 @@
   "printerAccess.person.description": "Which printers {name} can use. A printer role can only add to the organization role. Turn access off to block one printer.",
   "printerAccess.person.admin": "{name} is an organization administrator and reaches every printer.",
   "printerAccess.person.missing": "No such person",
-  "printerAccess.person.people": "People"
+  "printerAccess.person.people": "People",
+  "printerAccess.person.groups": "Printer groups",
+  "printerAccess.person.groupsNote": "The roles {name} holds on a printer group. Each reaches every printer in the group. Change them on the group’s page."
 }

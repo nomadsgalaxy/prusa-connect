@@ -1,27 +1,20 @@
-// The sample server this screen's stories and tests read: a showroom with two
-// printers and two people on it, an empty annex, three printers and three
-// people.
+// The sample server this screen's stories and tests read: the People screen's
+// four people, the access fixtures' printers, a showroom with two of them and
+// two people on it, and an empty annex that is the default.
 import type { DataFault, Grant, PrinterGroup } from '../../data';
-import { GROUP_ROLES } from '../../data';
-import type { GroupPerson, GroupPrinter, PrinterGroupsSource } from './types';
+import { GROUP_ROLES, PrinterGroups } from '../../data';
+import { fakePrinters } from '../printer-access/access.fixtures';
+import type { PrinterGroupsSource } from './types';
 
-export const printers: GroupPrinter[] = [
-  { id: 'p-mk4', name: 'MK4 by the window' },
-  { id: 'p-xl', name: 'XL five-tool' },
-  { id: 'p-mini', name: 'MINI in the workshop' },
-];
+export { people, SUBJECT } from '../settings-people/people.fixtures';
 
-export const people: GroupPerson[] = [
-  { subject: 'user:jana', name: 'Jana Dvořáková' },
-  { subject: 'user:workshop', name: 'Workshop shared account' },
-  { subject: 'user:intern', name: 'intern@printfarm.example' },
-];
+export const printers = fakePrinters().items;
 
 export const groups: PrinterGroup[] = [
   {
     id: 'g-showroom',
     name: 'Showroom',
-    devices: ['p-mk4', 'p-xl'],
+    devices: ['p-core-one', 'p-mk4s'],
     administer: true,
     default: false,
     manage: true,
@@ -41,7 +34,7 @@ export const managed: PrinterGroup[] = [
   {
     id: 'g-showroom',
     name: 'Showroom',
-    devices: ['p-mk4', 'p-xl'],
+    devices: ['p-core-one', 'p-mk4s'],
     administer: true,
     default: false,
     manage: false,
@@ -53,23 +46,27 @@ export const readOnly: PrinterGroup[] = [
   {
     id: 'g-showroom',
     name: 'Showroom',
-    devices: ['p-mk4'],
+    devices: ['p-core-one'],
     administer: false,
     default: false,
     manage: false,
   },
 ];
 
-const showroomRoles: Grant[] = [
+/**
+ * The intern, an organization viewer, operates the showroom. The workshop
+ * account is Viewer on it, which its organization role already gives.
+ */
+export const showroomRoles: Grant[] = [
   {
     object: 'device_group:g-showroom',
     relation: 'operator',
-    subject: 'user:jana',
+    subject: 'user:intern',
   },
   {
     object: 'device_group:g-showroom',
     relation: 'viewer',
-    subject: 'user:intern',
+    subject: 'user:workshop',
   },
 ];
 
@@ -96,7 +93,11 @@ export const fakeGroupsSource = (
   error: undefined,
   writing: false,
   roleNames: GROUP_ROLES,
-  roles: (id) => (id === 'g-showroom' ? showroomRoles : []),
+  roles: (id) =>
+    id === 'g-showroom' && items.some((group) => group.administer)
+      ? showroomRoles
+      : [],
+  add: () => Promise.resolve(),
   create: () => Promise.resolve(),
   rename: () => Promise.resolve(),
   remove: () => Promise.resolve(),
@@ -106,3 +107,30 @@ export const fakeGroupsSource = (
   clearDefault: () => Promise.resolve(),
   ...overrides,
 });
+
+/**
+ * The real store over a client that answers with these groups and roles, so
+ * the pages that merge group roles into their rows read the real merge. Call
+ * `load` before drawing.
+ */
+export const groupsStore = (
+  items: readonly PrinterGroup[] = groups,
+): PrinterGroups => {
+  const done = (): Promise<never> =>
+    Promise.reject(new Error('the sample server takes no writes'));
+
+  return new PrinterGroups({
+    listDeviceGroups: () => Promise.resolve({ items: [...items] }),
+    listGrants: (request) =>
+      Promise.resolve({
+        items: request.path.object_id === 'g-showroom' ? showroomRoles : [],
+      }),
+    createDeviceGroup: done,
+    renameDeviceGroup: done,
+    deleteDeviceGroup: done,
+    setDefaultDeviceGroup: done,
+    clearDefaultDeviceGroup: done,
+    writeGrant: done,
+    withdrawGrant: done,
+  });
+};

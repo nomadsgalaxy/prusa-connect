@@ -2,7 +2,8 @@
 //
 // The server holds grants as tuples, and a grant only adds: a printer role
 // below a person's organization role changes nothing, and a block removes
-// every level whatever its source (internal/authz/project.go). This module
+// every level whatever its source (internal/authz/project.go). A role given
+// on a printer group the printer is in adds the same way. This module
 // turns the tuples into one state a row can draw without contradicting the
 // server, and turns a choice back into the grant writes that make it true.
 
@@ -26,10 +27,11 @@ export type AccessLock = 'orgAdmin' | 'self' | 'owner';
  *
  * - `inOrg`: the organization role already gives this much
  * - `aboveCaller`: the server refuses a grant of more than the caller holds
+ * - `inGroup`: a printer group the printer is in already gives this much
  * - `noOrgRole`: following the organization would mean no access while the
  *   switch says on
  */
-export type ChoiceBlock = 'inOrg' | 'aboveCaller' | 'noOrgRole';
+export type ChoiceBlock = 'inOrg' | 'inGroup' | 'aboveCaller' | 'noOrgRole';
 
 export interface AccessOption {
   readonly value: AccessChoice;
@@ -43,8 +45,18 @@ export type AccessState =
       /** The person can use the printer. */
       readonly on: boolean;
       readonly choice: AccessChoice;
-      /** The chosen printer role gives nothing the organization role does not. */
+      /**
+       * The chosen printer role gives nothing the organization role, or a
+       * group role, does not.
+       */
       readonly inert: boolean;
+      /**
+       * A printer group gives more here than the organization role and the
+       * printer's own role, so the row says the person's role comes from it.
+       */
+      readonly throughGroup: boolean;
+      /** The printer role is inert because of a group role, not the org's. */
+      readonly inertByGroup: boolean;
       readonly options: readonly AccessOption[];
       /** Set when the server would refuse to block this person for this caller. */
       readonly switchBlocked: 'aboveCaller' | undefined;
@@ -70,6 +82,15 @@ const ORG_LEVEL: Readonly<Record<OrgRole, number>> = {
   viewer: 1,
   operator: 2,
   admin: 3,
+};
+
+/**
+ * One ladder for both kinds of role, so a group or printer role can be held
+ * against an organization role: Administrator on a printer is `manager`.
+ */
+export const ACCESS_LEVEL: Readonly<Record<OrgRole | DeviceRole, number>> = {
+  ...ORG_LEVEL,
+  ...DEVICE_LEVEL,
 };
 
 /** The organization role an account reports, narrowed to the known ones. */
@@ -118,14 +139,22 @@ const directRole = (
       undefined,
     );
 
+/** The level a group role gives, nothing without one. */
+const groupLevelOf = (group: DeviceRole | undefined): number =>
+  group === undefined ? 0 : DEVICE_LEVEL[group];
+
 const blockOf = (
   choice: AccessChoice,
   orgLevel: number,
+  groupLevel: number,
   callerLevel: number,
 ): ChoiceBlock | undefined => {
-  if (choice === 'org') return orgLevel === 0 ? 'noOrgRole' : undefined;
+  if (choice === 'org') {
+    return orgLevel === 0 && groupLevel === 0 ? 'noOrgRole' : undefined;
+  }
   if (DEVICE_LEVEL[choice] > callerLevel) return 'aboveCaller';
   if (DEVICE_LEVEL[choice] <= orgLevel) return 'inOrg';
+  if (DEVICE_LEVEL[choice] <= groupLevel) return 'inGroup';
 
   return undefined;
 };
@@ -134,12 +163,15 @@ const blockOf = (
  * The row state of one person on one printer.
  *
  * `callerLevel` is what the person changing it holds there (`callerLevelOf`).
+ * `group` is the strongest role a printer group the printer is in gives this
+ * person, if any.
  */
 export const accessStateOf = (
   orgRole: OrgRole,
   direct: readonly DirectRelation[],
   isSelf: boolean,
   callerLevel: number,
+  group?: DeviceRole,
 ): AccessState => {
   if (orgRole === 'admin') return { kind: 'locked', lock: 'orgAdmin' };
   if (isSelf) return { kind: 'locked', lock: 'self' };
@@ -148,16 +180,20 @@ export const accessStateOf = (
   const orgLevel = ORG_LEVEL[orgRole];
   const role = directRole(direct);
   const roleLevel = role === undefined ? 0 : DEVICE_LEVEL[role];
-  const level = Math.max(orgLevel, roleLevel);
+  const groupLevel = groupLevelOf(group);
+  const level = Math.max(orgLevel, roleLevel, groupLevel);
 
   return {
     kind: 'editable',
     on: !direct.includes('blocked') && level > 0,
     choice: role ?? 'org',
-    inert: role !== undefined && roleLevel <= orgLevel,
+    inert: role !== undefined && roleLevel <= Math.max(orgLevel, groupLevel),
+    throughGroup: groupLevel > Math.max(orgLevel, roleLevel),
+    inertByGroup:
+      role !== undefined && roleLevel > orgLevel && roleLevel <= groupLevel,
     options: ACCESS_CHOICES.map((value) => ({
       value,
-      blocked: blockOf(value, orgLevel, callerLevel),
+      blocked: blockOf(value, orgLevel, groupLevel, callerLevel),
     })),
     switchBlocked: level > callerLevel ? 'aboveCaller' : undefined,
   };
@@ -176,17 +212,23 @@ const ordered = (steps: readonly AccessStep[]): AccessStep[] => [
  * Off writes a block and keeps the printer role, so the select still shows
  * what turning access back on gives. On lifts the block, and gives Viewer to a
  * person with no role anywhere, because on must mean they can use the printer.
+ * A role from a printer group counts as a role there.
  */
 export const planAccessOn = (
   orgRole: OrgRole,
   direct: readonly DirectRelation[],
   on: boolean,
+  group?: DeviceRole,
 ): AccessStep[] => {
   const blocked = direct.includes('blocked');
   if (!on) return blocked ? [] : [{ op: 'write', relation: 'blocked' }];
 
   const steps: AccessStep[] = [];
-  if (ORG_LEVEL[orgRole] === 0 && directRole(direct) === undefined) {
+  if (
+    ORG_LEVEL[orgRole] === 0 &&
+    groupLevelOf(group) === 0 &&
+    directRole(direct) === undefined
+  ) {
     steps.push({ op: 'write', relation: 'viewer' });
   }
   if (blocked) steps.push({ op: 'withdraw', relation: 'blocked' });

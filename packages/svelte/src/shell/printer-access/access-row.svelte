@@ -41,6 +41,7 @@
   };
   const BLOCK_KEY: Record<ChoiceBlock, string> = {
     inOrg: 'printerAccess.because.inOrg',
+    inGroup: 'printerAccess.because.inGroup',
     aboveCaller: 'printerAccess.because.aboveCaller',
     noOrgRole: 'printerAccess.because.noOrgRole',
   };
@@ -90,6 +91,18 @@
     if (state.kind === 'locked') return t(LOCK_KEY[state.lock]);
     if (state.switchBlocked !== undefined) {
       return t('printerAccess.switchAboveCaller');
+    }
+    if (state.on && state.throughGroup && row.group !== undefined) {
+      return t('printerAccess.through', {
+        role: t(CHOICE_KEY[row.group.role]),
+        group: row.group.name,
+      });
+    }
+    if (state.on && state.inertByGroup && row.group !== undefined) {
+      return t('printerAccess.inertGroup', {
+        group: row.group.name,
+        role: t(CHOICE_KEY[row.group.role]),
+      });
     }
     if (state.on && state.inert) {
       return t('printerAccess.inert', { role: orgRole });

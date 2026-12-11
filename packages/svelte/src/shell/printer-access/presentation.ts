@@ -1,7 +1,7 @@
 // The rows of the two access lists: every person on one printer, and every
 // printer for one person. Both are the same row, so both views say the same
 // thing about the same grant.
-import { accessKey, type Account } from '../../data';
+import { accessKey, type Account, type GroupReach } from '../../data';
 import {
   accessStateOf,
   callerLevelOf,
@@ -20,6 +20,24 @@ export const displayNameOf = (account: Account): string =>
 export const orgRoleLabel = (role: string | undefined): string =>
   t(roleLabelKey(role ?? ''));
 
+/** What a row needs of the role printer groups give, if any. */
+export type ReachOf = (
+  deviceId: string,
+  subject: string,
+) => GroupReach | undefined;
+
+const groupOf = (
+  reach: ReachOf | undefined,
+  deviceId: string,
+  subject: string,
+): AccessRow['group'] => {
+  const found = reach?.(deviceId, subject);
+
+  return found === undefined
+    ? undefined
+    : { role: found.role, name: found.group.name };
+};
+
 /** Every person on one printer, in the order the server listed them. */
 export const peopleRowsOf = (
   accounts: readonly Account[],
@@ -27,12 +45,14 @@ export const peopleRowsOf = (
   deviceId: string,
   callerActions: readonly string[] | undefined,
   self: string | undefined,
+  reach?: ReachOf,
 ): AccessRow[] => {
   const callerLevel = callerLevelOf(callerActions);
 
   return accounts.map((account) => {
     const orgRole = orgRoleOf(account.role);
     const name = displayNameOf(account);
+    const group = groupOf(reach, deviceId, account.subject);
 
     return {
       key: accessKey(deviceId, account.subject),
@@ -47,11 +67,13 @@ export const peopleRowsOf = (
       ],
       name,
       orgRole,
+      group,
       state: accessStateOf(
         orgRole,
         grants.direct(deviceId, account.subject),
         account.subject === self,
         callerLevel,
+        group?.role,
       ),
       busy: grants.busy(deviceId, account.subject),
     };
@@ -64,24 +86,31 @@ export const printerRowsOf = (
   grants: AccessGrantsSource,
   account: Account,
   self: string | undefined,
+  reach?: ReachOf,
 ): AccessRow[] => {
   const orgRole = orgRoleOf(account.role);
 
-  return devices.map((device) => ({
-    key: accessKey(device.id, account.subject),
-    deviceId: device.id,
-    subject: account.subject,
-    primary: device.name,
-    mono: false,
-    details: device.model === '' ? [] : [device.model],
-    name: device.name,
-    orgRole,
-    state: accessStateOf(
+  return devices.map((device) => {
+    const group = groupOf(reach, device.id, account.subject);
+
+    return {
+      key: accessKey(device.id, account.subject),
+      deviceId: device.id,
+      subject: account.subject,
+      primary: device.name,
+      mono: false,
+      details: device.model === '' ? [] : [device.model],
+      name: device.name,
       orgRole,
-      grants.direct(device.id, account.subject),
-      account.subject === self,
-      callerLevelOf(device.actions),
-    ),
-    busy: grants.busy(device.id, account.subject),
-  }));
+      group,
+      state: accessStateOf(
+        orgRole,
+        grants.direct(device.id, account.subject),
+        account.subject === self,
+        callerLevelOf(device.actions),
+        group?.role,
+      ),
+      busy: grants.busy(device.id, account.subject),
+    };
+  });
 };

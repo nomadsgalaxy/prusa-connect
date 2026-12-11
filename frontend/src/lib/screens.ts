@@ -66,6 +66,7 @@ import Server from './screens/server.svelte';
 import ServerAddress from './screens/server-address.svelte';
 import ModulePageScreen from './screens/module-page.svelte';
 import People from './screens/people.svelte';
+import PrinterGroupScreen from './screens/printer-group.svelte';
 import PrinterGroupsScreen from './screens/printer-groups.svelte';
 import NotFound from './screens/not-found.svelte';
 import OldFileAddress from './screens/old-file-address.svelte';
@@ -209,6 +210,7 @@ export const SCREENS: ScreenRoute[] = [
   { pattern: PATHS.settingsPeople, component: People },
   { pattern: PATHS.personAccess, component: PersonAccess },
   { pattern: PATHS.settingsPrinterGroups, component: PrinterGroupsScreen },
+  { pattern: PATHS.printerGroup, component: PrinterGroupScreen },
   { pattern: PATHS.settingsOldPeople, component: OldPeopleAddress },
   { pattern: PATHS.settingsExtensions, component: Extensions },
   { pattern: PATHS.extensionDetail, component: ExtensionDetail },

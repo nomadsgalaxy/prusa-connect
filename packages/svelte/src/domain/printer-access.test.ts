@@ -90,6 +90,53 @@ describe('callerLevelOf', () => {
   });
 });
 
+describe('accessStateOf with a group role', () => {
+  it('counts a group role as access and says it comes through the group', () => {
+    const state = accessStateOf('viewer', [], false, ADMIN, 'operator');
+
+    expect(state).toMatchObject({
+      on: true,
+      choice: 'org',
+      throughGroup: true,
+      inert: false,
+    });
+    expect(blocks(state)).toEqual({
+      org: undefined,
+      viewer: 'inOrg',
+      operator: 'inGroup',
+      manager: undefined,
+    });
+  });
+
+  it('marks a printer role the group already gives as inert by the group', () => {
+    const state = accessStateOf('', ['operator'], false, ADMIN, 'operator');
+
+    expect(state).toMatchObject({
+      throughGroup: false,
+      inert: true,
+      inertByGroup: true,
+    });
+  });
+
+  it('does not say through the group when the organization gives as much', () => {
+    expect(accessStateOf('operator', [], false, ADMIN, 'viewer')).toMatchObject(
+      { throughGroup: false },
+    );
+  });
+
+  it('lets a person with only a group role follow the organization', () => {
+    expect(
+      blocks(accessStateOf('', [], false, ADMIN, 'viewer')).org,
+    ).toBeUndefined();
+  });
+
+  it('keeps a block above the group role', () => {
+    expect(
+      accessStateOf('', ['blocked'], false, ADMIN, 'manager'),
+    ).toMatchObject({ on: false });
+  });
+});
+
 describe('planAccessOn', () => {
   it('blocks and keeps the printer role', () => {
     expect(planAccessOn('viewer', ['operator'], false)).toEqual([
@@ -110,6 +157,12 @@ describe('planAccessOn', () => {
     ]);
     expect(planAccessOn('', [], true)).toEqual([
       { op: 'write', relation: 'viewer' },
+    ]);
+  });
+
+  it('only lifts the block for a person a group gives a role', () => {
+    expect(planAccessOn('', ['blocked'], true, 'viewer')).toEqual([
+      { op: 'withdraw', relation: 'blocked' },
     ]);
   });
 

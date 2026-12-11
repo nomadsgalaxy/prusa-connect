@@ -1,7 +1,17 @@
 import type { Snippet } from 'svelte';
 
-import type { AccessGrants, Account, FleetListing } from '../../data';
-import type { AccessChoice, AccessState, OrgRole } from '../../domain';
+import type {
+  AccessGrants,
+  Account,
+  FleetListing,
+  PrinterGroups,
+} from '../../data';
+import type {
+  AccessChoice,
+  AccessState,
+  DeviceRole,
+  OrgRole,
+} from '../../domain';
 import type { ListingStore, PagerProps } from '../../primitives';
 
 /** One person on one printer, as a row draws it. */
@@ -18,6 +28,8 @@ export interface AccessRow {
   /** What the row's controls are labelled with: the person, or the printer. */
   name: string;
   orgRole: OrgRole;
+  /** The strongest role a printer group gives this person here, if any. */
+  group: { role: DeviceRole; name: string } | undefined;
   state: AccessState;
   busy: boolean;
 }
@@ -70,7 +82,20 @@ export interface AccessListProps {
   onChoice: AccessRowProps['onChoice'];
   /** Drawn instead of the rows, for a list that has nothing to change. */
   instead?: Snippet | undefined;
+  /** A sentence under the description, such as the groups whose roles are hidden. */
+  notice?: string | undefined;
+  /** A button beside the title, such as one that adds a row. */
+  action?: Snippet | undefined;
 }
+
+/**
+ * What an access list reads of the printer groups, to say which rows a group
+ * gives a role to. The `PrinterGroups` store satisfies it.
+ */
+export type AccessGroupsSource = Pick<
+  PrinterGroups,
+  'heldBy' | 'load' | 'loaded' | 'reach' | 'unread'
+>;
 
 export interface PrinterAccessCardProps {
   deviceId: string;
@@ -82,6 +107,8 @@ export interface PrinterAccessCardProps {
   self: string | undefined;
   /** Where the page size is kept. A test hands in a map. */
   store?: ListingStore;
+  /** The printer groups, to show a role a group gives. Absent shows none. */
+  groups?: AccessGroupsSource | undefined;
 }
 
 /** What the person page reads of the server's page of the fleet. */
@@ -99,4 +126,8 @@ export interface PersonAccessScreenProps {
   grants: AccessGrantsSource;
   self: string | undefined;
   peopleHref: string;
+  /** The printer groups, to show a role a group gives. Absent shows none. */
+  groups?: AccessGroupsSource | undefined;
+  /** Where one group's page is. */
+  groupHref?: ((id: string) => string) | undefined;
 }

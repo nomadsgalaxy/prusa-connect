@@ -13,6 +13,36 @@ import {
   setGroupRole,
 } from './services/printer-groups';
 
+/** The strongest role printer groups give one person on one printer. */
+export interface GroupReach {
+  role: GroupRole;
+  /** The group it comes from: the first by name among equals. */
+  group: PrinterGroup;
+}
+
+/** One role one person holds on one group. */
+export interface GroupHolding {
+  group: PrinterGroup;
+  role: GroupRole;
+}
+
+const rankOf = (role: GroupRole): number => GROUP_ROLES.indexOf(role);
+
+/** The strongest of the roles one subject holds in a list of grants. */
+const strongest = (
+  grants: readonly Grant[],
+  subject: string,
+): GroupRole | undefined =>
+  grants
+    .filter((grant) => grant.subject === subject)
+    .map((grant) => grant.relation)
+    .filter(isGroupRole)
+    .reduce<GroupRole | undefined>(
+      (best, role) =>
+        best === undefined || rankOf(role) > rankOf(best) ? role : best,
+      undefined,
+    );
+
 /**
  * A shared store, so a class (svelte-5.md). It is not optimistic: a change is
  * drawn once the server applied it and the groups were read again, so a
@@ -68,6 +98,52 @@ export class PrinterGroups {
    */
   roles(id: string): readonly Grant[] {
     return this.#roles[id] ?? [];
+  }
+
+  /** The groups one printer is in, among those the reader may see. */
+  groupsOf(deviceId: string): PrinterGroup[] {
+    return this.#items.filter((group) =>
+      (group.devices ?? []).includes(deviceId),
+    );
+  }
+
+  /**
+   * The strongest role the groups give one person on one printer, read from
+   * the groups whose roles this reader may read. A group they do not
+   * administer is left out, and `unread` names those.
+   */
+  reach(deviceId: string, subject: string): GroupReach | undefined {
+    let best: GroupReach | undefined;
+    for (const group of this.groupsOf(deviceId)) {
+      const role = strongest(this.roles(group.id), subject);
+      if (role === undefined) continue;
+      if (
+        best === undefined ||
+        rankOf(role) > rankOf(best.role) ||
+        (rankOf(role) === rankOf(best.role) &&
+          group.name.localeCompare(best.group.name) < 0)
+      ) {
+        best = { role, group };
+      }
+    }
+
+    return best;
+  }
+
+  /** The groups one printer is in whose roles this reader may not read. */
+  unread(deviceId: string): PrinterGroup[] {
+    return this.groupsOf(deviceId).filter((group) => !group.administer);
+  }
+
+  /** Every group one person holds a role on, by name. */
+  heldBy(subject: string): GroupHolding[] {
+    return this.#items
+      .flatMap((group) => {
+        const role = strongest(this.roles(group.id), subject);
+
+        return role === undefined ? [] : [{ group, role }];
+      })
+      .sort((a, b) => a.group.name.localeCompare(b.group.name));
   }
 
   /** A second call while one read is in flight is given that read. */
@@ -130,6 +206,17 @@ export class PrinterGroups {
   /** Puts one printer in the group, or takes it out. */
   async place(id: string, deviceId: string, inside: boolean): Promise<void> {
     await this.#write(() => placePrinter(this.#client, id, deviceId, inside));
+  }
+
+  /** Puts several printers in the group, one grant each, in one write. */
+  async add(id: string, deviceIds: readonly string[]): Promise<void> {
+    if (deviceIds.length === 0) return;
+
+    await this.#write(async () => {
+      for (const deviceId of deviceIds) {
+        await placePrinter(this.#client, id, deviceId, true);
+      }
+    });
   }
 
   /** Gives one person a role on the group, or with none takes theirs away. */

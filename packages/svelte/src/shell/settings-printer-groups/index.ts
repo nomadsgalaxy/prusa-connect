@@ -1,7 +1,7 @@
+export { default as PrinterGroupScreen } from './printer-group-screen.svelte';
 export { default as SettingsPrinterGroupsScreen } from './settings-printer-groups-screen.svelte';
 export type {
-  GroupPerson,
-  GroupPrinter,
+  PrinterGroupScreenProps,
   PrinterGroupsSource,
   SettingsPrinterGroupsScreenProps,
 } from './types';
