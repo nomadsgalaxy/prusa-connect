@@ -46,10 +46,15 @@ const (
 		WHERE (object_type = 'device_group' AND object_id = ?)
 		   OR (subject_type = 'device_group' AND subject_id = ?)`
 
+	// A group can be the default of more than one org only in a graph a person
+	// wrote by hand, so the role is read from any one of its default rows.
 	selectDeviceGroupsSQL = `SELECT g.group_id, g.name,
 			CASE WHEN EXISTS (
 				SELECT 1 FROM authz_device_group_default d WHERE d.group_id = g.group_id
-			) THEN 1 ELSE 0 END
+			) THEN 1 ELSE 0 END,
+			COALESCE((
+				SELECT MAX(d.new_person_role) FROM authz_device_group_default d WHERE d.group_id = g.group_id
+			), '')
 		FROM authz_device_group g
 		ORDER BY g.sort_key, g.group_id`
 
@@ -103,6 +108,10 @@ type DeviceGroup struct {
 	// Manage says whether the caller is the admin of the group's org, who
 	// alone renames it, deletes it and chooses the default.
 	Manage bool
+
+	// NewPersonRole is the role a person signing in for the first time gets on
+	// this group while it is the default. Empty gives none.
+	NewPersonRole Relation
 }
 
 // CreateDeviceGroup makes an empty group in this server's org and returns it.
@@ -544,12 +553,14 @@ func (s *Store) DeviceGroups(ctx context.Context, who Subject) ([]DeviceGroup, e
 		var (
 			group     DeviceGroup
 			isDefault int
+			role      string
 		)
-		if err = rows.Scan(&group.ID, &group.Name, &isDefault); err != nil {
+		if err = rows.Scan(&group.ID, &group.Name, &isDefault, &role); err != nil {
 			return nil, storeFailure("scan device group", err)
 		}
 
 		group.Default = isDefault == 1
+		group.NewPersonRole = Relation(role)
 		group.Administer = administersDeviceGroup(g, who, group.ID)
 		group.Manage = slices.ContainsFunc(g.groupOrgs(group.ID), func(org string) bool {
 			return administersOrg(g, who, Object{typ: TypeOrg, id: org})

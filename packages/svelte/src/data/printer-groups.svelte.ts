@@ -6,6 +6,7 @@ import {
   GROUP_ROLES,
   type GroupRole,
   isGroupRole,
+  type NewPersonRole,
   placePrinter,
   type PrinterGroup,
   type PrinterGroupsClient,
@@ -192,6 +193,19 @@ export class PrinterGroups {
       await this.#client.setDefaultDeviceGroup({
         path: { group_id: id },
         body: { adopt_ungrouped: adopt },
+      });
+    });
+  }
+
+  /**
+   * Sets the role a person signing in for the first time gets on the default
+   * group. People who signed in before keep what they hold.
+   */
+  async setNewPersonRole(id: string, role: NewPersonRole): Promise<void> {
+    await this.#write(async () => {
+      await this.#client.setDefaultDeviceGroup({
+        path: { group_id: id },
+        body: { new_person_role: role },
       });
     });
   }

@@ -32,6 +32,8 @@ type DeviceGroup struct {
 	Default bool `json:"default" doc:"Whether this is the org's default group: a printer registered for the first time joins it, and deleting another group moves the printers that delete leaves in no group into it."`
 	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
 	Manage bool `json:"manage" doc:"Whether the caller is the admin of the group's org, who alone renames the group, deletes it and chooses the default."`
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	NewPersonRole string `json:"new_person_role" enum:"none,viewer,operator,manager" doc:"The role a person signing in for the first time gets on this group while it is the default. none gives no role. It is given once, so a role an admin later takes away stays away."`
 }
 
 // groupNameBody is what a create and a rename accept.
@@ -242,8 +244,19 @@ func deviceGroupOf(group authz.DeviceGroup) DeviceGroup {
 
 	return DeviceGroup{
 		ID: group.ID, Name: group.Name, Devices: devices, Administer: group.Administer, Default: group.Default,
-		Manage: group.Manage,
+		Manage: group.Manage, NewPersonRole: newPersonRoleOf(group.NewPersonRole),
 	}
+}
+
+// noNewPersonRole is how the wire spells the store's empty role.
+const noNewPersonRole = "none"
+
+func newPersonRoleOf(role authz.Relation) string {
+	if role == "" {
+		return noNewPersonRole
+	}
+
+	return role.String()
 }
 
 type setDefaultDeviceGroupInput struct {
@@ -257,6 +270,8 @@ type setDefaultDeviceGroupInput struct {
 type defaultGroupBody struct {
 	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
 	AdoptUngrouped bool `json:"adopt_ungrouped,omitempty" doc:"Also put every printer of the org that is in no group into this group now. It gives the group's roles on those printers, so it is off unless asked for."`
+	//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+	NewPersonRole string `json:"new_person_role,omitempty" enum:"none,viewer,operator,manager" doc:"The role a person signing in for the first time gets on this group. none gives no role, and leaving it out keeps the role that is set. People who signed in before are not changed."`
 }
 
 type clearDefaultDeviceGroupInput struct {
@@ -272,7 +287,8 @@ func registerSetDefaultDeviceGroup(api huma.API, store GrantStore) {
 		Description: "Makes this group the org's default. A printer registered for the first time joins " +
 			"it, and deleting another group moves each printer that delete leaves in no group into it. " +
 			"A printer the server already has is not moved, unless the body sets adopt_ungrouped: then " +
-			"every printer of the org that is in no group joins it now. The default group cannot be " +
+			"every printer of the org that is in no group joins it now. With new_person_role, a person " +
+			"signing in for the first time gets that role on it. The default group cannot be " +
 			"deleted until another group is the default. It takes the admin role on the group's org.",
 		Tags:          []string{"device-groups"},
 		DefaultStatus: http.StatusNoContent,
@@ -287,6 +303,17 @@ func registerSetDefaultDeviceGroup(api huma.API, store GrantStore) {
 
 		if err = store.SetDefaultDeviceGroup(ctx, who, in.GroupID, adopt); err != nil {
 			return nil, err
+		}
+
+		if in.Body != nil && in.Body.NewPersonRole != "" {
+			role := authz.Relation(in.Body.NewPersonRole)
+			if in.Body.NewPersonRole == noNewPersonRole {
+				role = ""
+			}
+
+			if err = store.SetNewPersonRole(ctx, who, in.GroupID, role); err != nil {
+				return nil, err
+			}
 		}
 
 		return &noContentOutput{Status: http.StatusNoContent}, nil

@@ -21,6 +21,7 @@ export type PrinterGroupsSource = Pick<
   | 'roleNames'
   | 'roles'
   | 'setDefault'
+  | 'setNewPersonRole'
   | 'setRole'
   | 'writing'
 >;

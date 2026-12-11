@@ -262,6 +262,7 @@ export {
 export {
   GROUP_ROLES,
   type GroupRole,
+  type NewPersonRole,
   type PrinterGroup,
   type PrinterGroupsClient,
 } from './services/printer-groups';

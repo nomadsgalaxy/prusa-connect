@@ -733,3 +733,103 @@ func TestTheFallbackIsBoundedLikeTheDelete(t *testing.T) {
 		requireCan(t, store, "user:mallory", ActionObserve, "p-three", false)
 	})
 }
+
+// TestANewPersonGetsTheRoleTheDefaultGroupGives holds the role a person gets
+// at their first sign-in. It is off until the org admin sets it, only the
+// default group gives it, it reaches the printers in that group, and moving
+// the default keeps it while clearing the default drops it.
+func TestANewPersonGetsTheRoleTheDefaultGroupGives(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+		ctx := t.Context()
+
+		granted, err := store.GrantNewPerson(ctx, "nora")
+		require.NoError(t, err)
+		require.Empty(t, granted, "a server with no default group gave a new person a role")
+
+		pool, err := store.CreateDeviceGroup(ctx, root, "Pool")
+		require.NoError(t, err)
+		lab, err := store.CreateDeviceGroup(ctx, root, "Lab")
+		require.NoError(t, err)
+		_, err = store.WriteGrant(ctx, root, inGroup(t, "p-one", pool.ID))
+		require.NoError(t, err)
+
+		// The role is set on the default only.
+		require.NoError(t, store.SetNewPersonRole(ctx, root, pool.ID, RelOperator))
+		require.Equal(t, Relation(""), newPersonRoleOf(t, store, "Pool"))
+
+		require.NoError(t, store.SetDefaultDeviceGroup(ctx, root, pool.ID, false))
+
+		granted, err = store.GrantNewPerson(ctx, "nora")
+		require.NoError(t, err)
+		require.Empty(t, granted, "a default with no role set gave a new person one")
+
+		require.NoError(t, store.SetNewPersonRole(ctx, root, pool.ID, RelOperator))
+		require.Equal(t, RelOperator, newPersonRoleOf(t, store, "Pool"))
+
+		granted, err = store.GrantNewPerson(ctx, "nora")
+		require.NoError(t, err)
+		require.Equal(t, []Tuple{onGroup(t, pool.ID, "operator", "user:nora")}, granted)
+		requireCan(t, store, "user:nora", ActionOperate, "p-one", true)
+		requireCan(t, store, "user:nora", ActionObserve, "p-two", false)
+		requireScopedMatchesWhole(t, store)
+
+		// Moving the default carries the role; clearing it drops it.
+		require.NoError(t, store.SetDefaultDeviceGroup(ctx, root, lab.ID, false))
+		require.Equal(t, RelOperator, newPersonRoleOf(t, store, "Lab"))
+		require.Equal(t, Relation(""), newPersonRoleOf(t, store, "Pool"))
+
+		require.NoError(t, store.ClearDefaultDeviceGroup(ctx, root, lab.ID))
+		require.NoError(t, store.SetDefaultDeviceGroup(ctx, root, lab.ID, false))
+		require.Equal(t, Relation(""), newPersonRoleOf(t, store, "Lab"))
+
+		granted, err = store.GrantNewPerson(ctx, "otto")
+		require.NoError(t, err)
+		require.Empty(t, granted)
+	})
+}
+
+// TestOnlyTheOrgAdminSetsTheNewPersonRole holds the setting to the admin who
+// chooses the default, and to the roles a group grant takes.
+func TestOnlyTheOrgAdminSetsTheNewPersonRole(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+		sam := subjectOf(t, "user:sam")
+
+		pool, err := store.CreateDeviceGroup(t.Context(), root, "Pool")
+		require.NoError(t, err)
+		require.NoError(t, store.SetDefaultDeviceGroup(t.Context(), root, pool.ID, false))
+		_, err = store.WriteGrant(t.Context(), root, onGroup(t, pool.ID, "manager", "user:sam"))
+		require.NoError(t, err)
+
+		requireCode(t, store.SetNewPersonRole(t.Context(), sam, pool.ID, RelViewer), CodeAccessDenied())
+		requireCode(t, store.SetNewPersonRole(t.Context(), root, pool.ID, RelAdmin), CodeUnknownRelation())
+		requireCode(t, store.SetNewPersonRole(t.Context(), root, pool.ID, RelBlocked), CodeUnknownRelation())
+		require.Equal(t, Relation(""), newPersonRoleOf(t, store, "Pool"))
+	})
+}
+
+// newPersonRoleOf is the role the listing reports on one group, read as the
+// org admin.
+func newPersonRoleOf(tb testing.TB, store *Store, name string) Relation {
+	tb.Helper()
+
+	groups, err := store.DeviceGroups(tb.Context(), subjectOf(tb, "user:root"))
+	require.NoError(tb, err)
+
+	for _, group := range groups {
+		if group.Name == name {
+			return group.NewPersonRole
+		}
+	}
+
+	require.Failf(tb, "no such group", "%s", name)
+
+	return ""
+}

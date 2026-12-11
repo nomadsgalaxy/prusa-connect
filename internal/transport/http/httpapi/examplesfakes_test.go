@@ -363,11 +363,20 @@ func groupsOf(groups []DeviceGroup) []authz.DeviceGroup {
 	for _, group := range groups {
 		out = append(out, authz.DeviceGroup{
 			ID: group.ID, Name: group.Name, Devices: group.Devices, Administer: group.Administer,
-			Default: group.Default, Manage: group.Manage,
+			Default: group.Default, Manage: group.Manage, NewPersonRole: newPersonRoleIn(group.NewPersonRole),
 		})
 	}
 
 	return out
+}
+
+// newPersonRoleIn is the store's role for the one the wire spells.
+func newPersonRoleIn(role string) authz.Relation {
+	if role == noNewPersonRole {
+		return ""
+	}
+
+	return authz.Relation(role)
 }
 
 // tuplesOf parses the grant rows a sample shows back into the tuples the

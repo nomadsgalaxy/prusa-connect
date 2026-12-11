@@ -27,7 +27,7 @@ func TestAGroupIsCreatedFromTheBodyAndAnsweredBack(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.JSONEq(
 		t,
-		`{"id":"g-1","name":"Showroom","devices":[],"administer":true,"default":false,"manage":true}`,
+		`{"id":"g-1","name":"Showroom","devices":[],"administer":true,"default":false,"manage":true,"new_person_role":"none"}`,
 		rec.Body.String(),
 	)
 	require.Equal(t, []string{"Showroom"}, graph.groupNames)
@@ -69,8 +69,8 @@ func TestTheGroupListIsWhatTheGraphAnswers(t *testing.T) {
 	rec := call(t, serverWithGrants(t, graph).Handler(), http.MethodGet, deviceGroups, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.JSONEq(t, `{"items":[
-		{"id":"g-1","name":"Annex","devices":[],"administer":true,"default":false,"manage":true},
-		{"id":"g-2","name":"Floor","devices":["p1","p2"],"administer":false,"default":false,"manage":false}
+		{"id":"g-1","name":"Annex","devices":[],"administer":true,"default":false,"manage":true,"new_person_role":"none"},
+		{"id":"g-2","name":"Floor","devices":["p1","p2"],"administer":false,"default":false,"manage":false,"new_person_role":"none"}
 	]}`, rec.Body.String())
 }
 
@@ -150,6 +150,29 @@ func TestTheDefaultGroupIsChosenAndClearedByThePathItNames(t *testing.T) {
 	require.Equal(t, []string{"default g-1 false", "default g-2 true", "clear g-2"}, graph.groupChanges)
 }
 
+// TestTheNewPersonRoleIsSetWithTheDefault holds the role new people get to the
+// body: left out it is not touched, none clears it, and a role outside the
+// group roles is refused before the store is asked.
+func TestTheNewPersonRoleIsSetWithTheDefault(t *testing.T) {
+	t.Parallel()
+
+	graph := &fakeGrantStore{}
+	handler := serverWithGrants(t, graph).Handler()
+
+	rec := call(t, handler, http.MethodPut, deviceGroups+"/g-1/default", `{"new_person_role":"operator"}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	rec = call(t, handler, http.MethodPut, deviceGroups+"/g-1/default", `{"new_person_role":"none"}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	requireProblem(t, call(t, handler, http.MethodPut, deviceGroups+"/g-1/default", `{"new_person_role":"admin"}`),
+		http.StatusUnprocessableEntity)
+
+	require.Equal(t, []string{
+		"default g-1 false", "new person g-1 operator", "default g-1 false", "new person g-1 ",
+	}, graph.groupChanges)
+}
+
 // TestTheDefaultGroupIsMarkedInTheList is the read: a page shows which group
 // new printers join.
 func TestTheDefaultGroupIsMarkedInTheList(t *testing.T) {
@@ -159,9 +182,11 @@ func TestTheDefaultGroupIsMarkedInTheList(t *testing.T) {
 
 	rec := call(t, serverWithGrants(t, graph).Handler(), http.MethodGet, deviceGroups, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.JSONEq(t,
-		`{"items":[{"id":"g-1","name":"Pool","devices":[],"administer":false,"default":true,"manage":false}]}`,
-		rec.Body.String())
+	require.JSONEq(
+		t,
+		`{"items":[{"id":"g-1","name":"Pool","devices":[],"administer":false,"default":true,"manage":false,"new_person_role":"none"}]}`,
+		rec.Body.String(),
+	)
 }
 
 // TestDeletingTheDefaultGroupIsAConflict maps the graph's refusal to the 409

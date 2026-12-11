@@ -9,7 +9,7 @@
   import PrinterIcon from '@lucide/svelte/icons/printer';
   import XIcon from '@lucide/svelte/icons/x';
 
-  import type { GroupRole } from '../../data';
+  import type { GroupRole, NewPersonRole } from '../../data';
   import type { AccessChoice } from '../../domain';
   import { describeFault, t } from '../../i18n';
   import {
@@ -30,9 +30,15 @@
     ListingSkeleton,
     ListingState,
     PageTrail,
+    Label,
     Pager,
     PrinterIcon as PrinterArtwork,
     RowList,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
     viewModes,
   } from '../../primitives';
   import AccessList from '../printer-access/access-list.svelte';
@@ -45,7 +51,11 @@
   import { browserStore, matches } from '../settings-people/presentation';
   import AddPersonDialog from './add-person-dialog.svelte';
   import AddPrintersDialog from './add-printers-dialog.svelte';
-  import { groupPeopleRowsOf, rolesBySubject } from './presentation';
+  import {
+    GROUP_ROLE_KEY,
+    groupPeopleRowsOf,
+    rolesBySubject,
+  } from './presentation';
   import type { PrinterGroupScreenProps } from './types';
 
   let {
@@ -63,6 +73,16 @@
   let personSearch = $state('');
   let addingPrinters = $state(false);
   let addingPerson = $state(false);
+
+  const uid = $props.id();
+  const newPeopleId = `${uid}-new-people`;
+  const newPeopleOptions = $derived([
+    { value: 'none', label: t('printerGroups.newPeople.none') },
+    ...groups.roleNames.map((value) => ({
+      value,
+      label: t(GROUP_ROLE_KEY[value]),
+    })),
+  ]);
 
   const inside = $derived(new Set(group?.devices ?? []));
 
@@ -294,6 +314,47 @@
           {/if}
         </CardContent>
       </Card>
+
+      <!-- The org admin, who chooses the default, sets what it gives new people. -->
+      {#if group.default && group.manage}
+        <Card data-settings-panel data-part="group-new-people">
+          <CardHeader>
+            <CardTitle>
+              <h2 class="contents">{t('printerGroups.newPeople')}</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent class="flex flex-col gap-4">
+            <CardDescription>
+              {t('printerGroups.newPeople.note', { name: group.name })}
+            </CardDescription>
+            <div class="flex max-w-sm flex-col gap-2">
+              <Label for={newPeopleId}
+                >{t('printerGroups.newPeople.role')}</Label
+              >
+              <Select
+                value={group.new_person_role}
+                items={newPeopleOptions}
+                disabled={groups.writing}
+                onValueChange={(next: string) => {
+                  // The options are the group roles and none, so the value is one of them.
+                  void groups.setNewPersonRole(group.id, next as NewPersonRole);
+                }}
+              >
+                <SelectTrigger id={newPeopleId}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {#each newPeopleOptions as option (option.value)}
+                    <SelectItem value={option.value} label={option.label}>
+                      {option.label}
+                    </SelectItem>
+                  {/each}
+                </SelectContent>
+              </Select>
+            </div>
+          </CardContent>
+        </Card>
+      {/if}
 
       <!-- Only an administrator of the group may read who holds a role on it. -->
       {#if group.administer}

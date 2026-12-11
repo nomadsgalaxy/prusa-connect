@@ -93,7 +93,8 @@ The server answers `201`:
   "devices": [],
   "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
   "manage": true,
-  "name": "Showroom"
+  "name": "Showroom",
+  "new_person_role": "none"
 }
 ```
 
@@ -151,7 +152,8 @@ The server answers `200`:
       ],
       "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
       "manage": true,
-      "name": "Showroom"
+      "name": "Showroom",
+      "new_person_role": "operator"
     }
   ]
 }
@@ -178,7 +180,7 @@ This operation has no sample: 204. The name is what the caller sent, and the gro
 
 `PUT /api/v1/device-groups/{group_id}/default`. Make a printer group the default.
 
-Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.
+Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. With new_person_role, a person signing in for the first time gets that role on it. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|

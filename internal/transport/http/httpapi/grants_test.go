@@ -513,6 +513,10 @@ func (g *fakeGrantStore) SetDefaultDeviceGroup(_ context.Context, who authz.Subj
 	return g.changeGroup(who, "default "+id+" "+strconv.FormatBool(adopt))
 }
 
+func (g *fakeGrantStore) SetNewPersonRole(_ context.Context, who authz.Subject, id string, role authz.Relation) error {
+	return g.changeGroup(who, "new person "+id+" "+role.String())
+}
+
 func (g *fakeGrantStore) ClearDefaultDeviceGroup(_ context.Context, who authz.Subject, id string) error {
 	return g.changeGroup(who, "clear "+id)
 }

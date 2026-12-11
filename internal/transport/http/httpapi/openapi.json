@@ -2526,6 +2526,16 @@
           "adopt_ungrouped": {
             "description": "Also put every printer of the org that is in no group into this group now. It gives the group's roles on those printers, so it is off unless asked for.",
             "type": "boolean"
+          },
+          "new_person_role": {
+            "description": "The role a person signing in for the first time gets on this group. none gives no role, and leaving it out keeps the role that is set. People who signed in before are not changed.",
+            "enum": [
+              "none",
+              "viewer",
+              "operator",
+              "manager"
+            ],
+            "type": "string"
           }
         },
         "type": "object"
@@ -3185,6 +3195,16 @@
               "Showroom"
             ],
             "type": "string"
+          },
+          "new_person_role": {
+            "description": "The role a person signing in for the first time gets on this group while it is the default. none gives no role. It is given once, so a role an admin later takes away stays away.",
+            "enum": [
+              "none",
+              "viewer",
+              "operator",
+              "manager"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -3193,7 +3213,8 @@
           "devices",
           "administer",
           "default",
-          "manage"
+          "manage",
+          "new_person_role"
         ],
         "type": "object"
       },
@@ -17959,7 +17980,8 @@
                       ],
                       "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
                       "manage": true,
-                      "name": "Showroom"
+                      "name": "Showroom",
+                      "new_person_role": "operator"
                     }
                   ]
                 },
@@ -18032,7 +18054,8 @@
                   "devices": [],
                   "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
                   "manage": true,
-                  "name": "Showroom"
+                  "name": "Showroom",
+                  "new_person_role": "none"
                 },
                 "schema": {
                   "$ref": "#/components/schemas/DeviceGroup"
@@ -18352,7 +18375,7 @@
         "x-sample-excuse": "204, for the same reason the resource delete is"
       },
       "put": {
-        "description": "Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.",
+        "description": "Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. With new_person_role, a person signing in for the first time gets that role on it. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.",
         "operationId": "set-default-device-group",
         "parameters": [
           {

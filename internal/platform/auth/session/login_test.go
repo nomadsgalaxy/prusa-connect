@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -416,4 +417,56 @@ func (r *recordedSubjects) List(_ context.Context, issuer string) ([]auth.OIDCSu
 	})
 
 	return out, nil
+}
+
+// signIn runs one whole login against the test issuer.
+func signIn(t *testing.T, login *Login) (Result, error) {
+	t.Helper()
+
+	redirect, err := login.Begin(t.Context())
+	require.NoError(t, err)
+
+	code, state := authorize(t, redirect.URL)
+
+	return login.Complete(t.Context(), state, code)
+}
+
+// TestTheFirstSignInHookRunsOncePerPerson holds the hook to a person's first
+// sign-in. A returning person does not run it again, so a grant it made and an
+// admin later took away is not made again. A hook that fails refuses the login
+// and leaves the person unrecorded, so their next sign-in runs it again.
+func TestTheFirstSignInHookRunsOncePerPerson(t *testing.T) {
+	t.Parallel()
+
+	client := newIssuerClient(t)
+	seen := &recordedSubjects{}
+
+	var (
+		calls []string
+		fail  error
+	)
+
+	login := NewLogin(client, auth.NewMemoryStore(), nil).WithSubjects(seen).
+		WithFirstSignIn(func(_ context.Context, principal string) error {
+			calls = append(calls, principal)
+
+			return fail
+		})
+
+	fail = errors.New("the graph is down")
+	_, err := signIn(t, login)
+	require.Error(t, err, "a failed first sign-in hook must refuse the login")
+
+	_, err = seen.Get(t.Context(), testSubject)
+	require.ErrorIs(t, err, auth.ErrNoOIDCSubject, "a person whose hook failed was recorded anyway")
+
+	fail = nil
+	_, err = signIn(t, login)
+	require.NoError(t, err)
+
+	_, err = signIn(t, login)
+	require.NoError(t, err)
+
+	require.Equal(t, []string{testSubject, testSubject}, calls,
+		"the hook ran on a returning person, or not again after it failed")
 }

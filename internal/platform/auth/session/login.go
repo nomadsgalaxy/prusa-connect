@@ -46,6 +46,7 @@ type Login struct {
 	client   *oidc.Client
 	store    auth.Store
 	subjects auth.OIDCSubjects
+	first    func(ctx context.Context, principal string) error
 	now      func() time.Time
 
 	mu      sync.Mutex
@@ -96,6 +97,19 @@ func NewLogin(client *oidc.Client, store auth.Store, now func() time.Time) *Logi
 // so an id derived from a subject can be read back as that subject and a name.
 func (l *Login) WithSubjects(subjects auth.OIDCSubjects) *Login {
 	l.subjects = subjects
+
+	return l
+}
+
+// WithFirstSignIn returns a login runner that calls first once for a person
+// it has never recorded, before it records them. It needs WithSubjects, which
+// is how a person is known to be new. A grant made there is made once: a
+// person an admin later takes it from does not get it back on the next sign-in.
+//
+// An error from first refuses the login, and the person is not recorded, so
+// their next sign-in runs it again.
+func (l *Login) WithFirstSignIn(first func(ctx context.Context, principal string) error) *Login {
+	l.first = first
 
 	return l
 }
@@ -167,6 +181,10 @@ func (l *Login) Complete(ctx context.Context, state, code string) (Result, error
 	profile, profileErr := l.client.Profile(ctx, claims, tokens.AccessToken)
 
 	if l.subjects != nil {
+		if err = l.welcome(ctx, principal); err != nil {
+			return Result{}, auth.Refuse(err)
+		}
+
 		err = l.subjects.Record(ctx, auth.OIDCSubject{
 			Principal:   principal,
 			Issuer:      l.client.ConfiguredIssuer(),
@@ -190,6 +208,25 @@ func (l *Login) Complete(ctx context.Context, state, code string) (Result, error
 		Token: token, Credential: cred, Claims: claims, Principal: principal,
 		Profile: profile, ProfileErr: profileErr,
 	}, nil
+}
+
+// welcome runs the first sign-in hook when nobody has signed in as this
+// principal before.
+func (l *Login) welcome(ctx context.Context, principal string) error {
+	if l.first == nil {
+		return nil
+	}
+
+	_, err := l.subjects.Get(ctx, principal)
+
+	switch {
+	case errors.Is(err, auth.ErrNoOIDCSubject):
+		return l.first(ctx, principal)
+	case err != nil:
+		return fmt.Errorf("read whether %s signed in before: %w", principal, err)
+	default:
+		return nil
+	}
 }
 
 // Pending reports how many logins are in flight, for a metric and for a test

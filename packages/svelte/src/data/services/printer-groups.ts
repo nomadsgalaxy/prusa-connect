@@ -14,6 +14,9 @@ export const GROUP_ROLES = ['viewer', 'operator', 'manager'] as const;
 
 export type GroupRole = (typeof GROUP_ROLES)[number];
 
+/** The role a person signing in for the first time gets on the default group. */
+export type NewPersonRole = PrinterGroup['new_person_role'];
+
 /** What the printer groups store needs of the SDK. */
 export type PrinterGroupsClient = Pick<
   PrusaConnect,

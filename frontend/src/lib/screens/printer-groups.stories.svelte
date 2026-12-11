@@ -29,6 +29,7 @@
               administer: true,
               default: false,
               manage: true,
+              new_person_role: 'none',
             },
             {
               id: 'g-annex',
@@ -37,6 +38,7 @@
               administer: true,
               default: true,
               manage: true,
+              new_person_role: 'none',
             },
           ],
         }),

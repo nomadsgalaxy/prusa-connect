@@ -317,6 +317,7 @@
     administer: true,
     default: false,
     manage: true,
+    new_person_role: 'none' as const,
   };
   const groups: PrinterGroupsPort = {
     items: [
@@ -328,6 +329,7 @@
         administer: true,
         default: true,
         manage: true,
+        new_person_role: 'none',
       },
     ],
     loaded: true,

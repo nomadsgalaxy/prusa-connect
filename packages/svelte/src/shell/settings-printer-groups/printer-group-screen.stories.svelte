@@ -3,6 +3,7 @@
 
   import PrinterGroupScreen from './printer-group-screen.svelte';
   import {
+    annexGivingOperator,
     fakeGroupsSource,
     groups,
     people,
@@ -25,7 +26,7 @@
   };
 </script>
 
-<!-- A group with printers and people, the empty default, a reader who only sees it, the load and a group that is not there. -->
+<!-- A group with printers and people, the empty default, the default giving new people a role, a reader who only sees it, the load and a group that is not there. -->
 
 <Story name="With Printers And People" asChild>
   <PrinterGroupScreen
@@ -38,6 +39,14 @@
 <Story name="Empty Default" asChild>
   <PrinterGroupScreen
     group={groups[1]}
+    groups={fakeGroupsSource(groups)}
+    {...common}
+  />
+</Story>
+
+<Story name="Default Giving New People A Role" asChild>
+  <PrinterGroupScreen
+    group={annexGivingOperator}
     groups={fakeGroupsSource(groups)}
     {...common}
   />

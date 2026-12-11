@@ -120,7 +120,7 @@ func buildIdentity(
 	return identity{
 		principals: credentialPrincipals{inner: inner},
 		sessions: sessions{
-			login:    session.NewLogin(client, store, nil).WithSubjects(subjects),
+			login:    newLogin(client, store, subjects, host.graph, logger),
 			verifier: verifier,
 			logger:   logger,
 		},
@@ -134,6 +134,35 @@ func buildIdentity(
 		expired:       store,
 		secureCookies: core.SecureCookies(),
 	}, nil
+}
+
+// newLogin is the login runner for an issuer. A person signing in for the first
+// time gets the role the default printer groups are set to give new people.
+func newLogin(
+	client *oidc.Client, store auth.Store, subjects auth.OIDCSubjects, graph *authz.Store, logger *slog.Logger,
+) *session.Login {
+	login := session.NewLogin(client, store, nil).WithSubjects(subjects)
+	if graph == nil {
+		return login
+	}
+
+	return login.WithFirstSignIn(func(ctx context.Context, principal string) error {
+		granted, err := graph.GrantNewPerson(ctx, principal)
+		if err != nil {
+			return fmt.Errorf("give a new person the default group role: %w", err)
+		}
+
+		if len(granted) == 0 {
+			logger.InfoContext(ctx, "a new person signed in, and no default printer group gives new people a role",
+				"principal", principal)
+		}
+
+		for _, grant := range granted {
+			logger.InfoContext(ctx, "a new person got the default printer group role", "grant", grant.String())
+		}
+
+		return nil
+	})
 }
 
 // bearerPrincipals is the resolver every deployment with a login runs: this

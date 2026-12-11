@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import { expectNoViolations } from '../../test/axe';
 import PrinterGroupScreen from './printer-group-screen.svelte';
 import {
+  annexGivingOperator,
   fakeGroupsSource,
   groups,
   people,
@@ -197,6 +198,51 @@ describe('PrinterGroupScreen', () => {
       null,
     );
     expect(page.getByRole('heading', { name: 'People' }).query()).toBe(null);
+  });
+
+  it('lets the org admin pick the role new people get on the default group', async () => {
+    const set: string[] = [];
+    const annex = groups[1];
+    const { container } = await render(PrinterGroupScreen, {
+      props: props(
+        fakeGroupsSource(groups, {
+          setNewPersonRole: (id, role) => {
+            set.push(`${id} ${role}`);
+
+            return Promise.resolve();
+          },
+        }),
+        annex,
+      ),
+    });
+
+    const pick = page.getByRole('combobox', { name: 'New people join as' });
+    await expect.element(pick).toHaveTextContent('No role');
+    await expectNoViolations(container);
+
+    await pick.click();
+    await page.getByRole('option', { name: 'Operator' }).click();
+
+    expect(set).toEqual(['g-annex operator']);
+  });
+
+  it('offers the new people role on the default group only, and only to the org admin', async () => {
+    const { rerender } = await render(PrinterGroupScreen, { props: props() });
+    await expect
+      .element(page.getByRole('heading', { level: 1 }))
+      .toHaveTextContent('Showroom');
+    expect(page.getByRole('heading', { name: 'New people' }).query()).toBe(
+      null,
+    );
+
+    const annex = { ...annexGivingOperator, manage: false };
+    await rerender(props(fakeGroupsSource([annex]), annex));
+    await expect
+      .element(page.getByRole('heading', { level: 1 }))
+      .toHaveTextContent('Annex');
+    expect(page.getByRole('heading', { name: 'New people' }).query()).toBe(
+      null,
+    );
   });
 
   it('says so when there is no such group', async () => {

@@ -43,6 +43,7 @@ const stubServer = (
         administer: true,
         default: false,
         manage: true,
+        new_person_role: 'none' as const,
       };
       groups.push(made);
       grants.push({
@@ -63,7 +64,10 @@ const stubServer = (
     },
     setDefaultDeviceGroup: (request) => {
       writes.push(
-        `default ${request.path.group_id} ${String(request.body?.adopt_ungrouped)}`,
+        `default ${request.path.group_id} ${String(request.body?.adopt_ungrouped)}` +
+          (request.body?.new_person_role === undefined
+            ? ''
+            : ` new people ${request.body.new_person_role}`),
       );
 
       return Promise.resolve();
@@ -140,6 +144,7 @@ describe('PrinterGroups', () => {
         administer: true,
         default: false,
         manage: true,
+        new_person_role: 'none',
       },
     ]);
     expect(groups.roles('g-1')).toEqual([]);
@@ -278,6 +283,21 @@ describe('PrinterGroups', () => {
 
     await groups.clearDefault('g-1');
     expect(writes).toContain('clear g-1');
+  });
+
+  it('sets the role new people get through the default and nothing else', async () => {
+    const { client, writes } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Pool');
+
+    await groups.setNewPersonRole('g-1', 'operator');
+    await groups.setNewPersonRole('g-1', 'none');
+
+    expect(writes).toEqual([
+      'create Pool',
+      'default g-1 undefined new people operator',
+      'default g-1 undefined new people none',
+    ]);
   });
 
   it('renames and deletes a group', async () => {

@@ -93,6 +93,10 @@ type GrantStore interface {
 	// adopt puts every printer in no group into it now.
 	SetDefaultDeviceGroup(ctx context.Context, who authz.Subject, id string, adopt bool) error
 
+	// SetNewPersonRole sets the role a person signing in for the first time
+	// gets on the default group. Empty gives none.
+	SetNewPersonRole(ctx context.Context, who authz.Subject, id string, role authz.Relation) error
+
 	// ClearDefaultDeviceGroup stops a group being the default.
 	ClearDefaultDeviceGroup(ctx context.Context, who authz.Subject, id string) error
 }

@@ -860,7 +860,7 @@ export interface paths {
         get?: never;
         /**
          * Make a printer group the default
-         * @description Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.
+         * @description Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. With new_person_role, a person signing in for the first time gets that role on it. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.
          */
         put: operations["set-default-device-group"];
         post?: never;
@@ -4523,6 +4523,11 @@ export interface components {
         DefaultGroupBody: {
             /** @description Also put every printer of the org that is in no group into this group now. It gives the group's roles on those printers, so it is off unless asked for. */
             adopt_ungrouped?: boolean;
+            /**
+             * @description The role a person signing in for the first time gets on this group. none gives no role, and leaving it out keeps the role that is set. People who signed in before are not changed.
+             * @enum {string}
+             */
+            new_person_role?: "none" | "viewer" | "operator" | "manager";
         };
         DeleteStorageEntriesInputBody: {
             /** @description The entries to remove, each relative to the storage root. A folder is removed with everything under it. */
@@ -4809,6 +4814,11 @@ export interface components {
              * @example Showroom
              */
             name: string;
+            /**
+             * @description The role a person signing in for the first time gets on this group while it is the default. none gives no role. It is given once, so a role an admin later takes away stays away.
+             * @enum {string}
+             */
+            new_person_role: "none" | "viewer" | "operator" | "manager";
         };
         DeviceIssue: {
             /** @description What the machine itself said, in its own words, when the reason has such a word. Show it to a person rather than branching on it. */
@@ -12801,7 +12811,8 @@ export interface operations {
                      *           ],
                      *           "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
                      *           "manage": true,
-                     *           "name": "Showroom"
+                     *           "name": "Showroom",
+                     *           "new_person_role": "operator"
                      *         }
                      *       ]
                      *     }
@@ -12869,7 +12880,8 @@ export interface operations {
                      *       "devices": [],
                      *       "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
                      *       "manage": true,
-                     *       "name": "Showroom"
+                     *       "name": "Showroom",
+                     *       "new_person_role": "none"
                      *     }
                      */
                     "application/json": components["schemas"]["DeviceGroup"];

@@ -18,6 +18,7 @@ export const groups: PrinterGroup[] = [
     administer: true,
     default: false,
     manage: true,
+    new_person_role: 'none',
   },
   {
     id: 'g-annex',
@@ -26,8 +27,20 @@ export const groups: PrinterGroup[] = [
     administer: true,
     default: true,
     manage: true,
+    new_person_role: 'none',
   },
 ];
+
+/** The annex as the org admin sees it once new people join it as Operator. */
+export const annexGivingOperator: PrinterGroup = {
+  id: 'g-annex',
+  name: 'Annex',
+  devices: [],
+  administer: true,
+  default: true,
+  manage: true,
+  new_person_role: 'operator',
+};
 
 /** The showroom as a manager of the group, who is not the org admin, sees it. */
 export const managed: PrinterGroup[] = [
@@ -38,6 +51,7 @@ export const managed: PrinterGroup[] = [
     administer: true,
     default: false,
     manage: false,
+    new_person_role: 'none',
   },
 ];
 
@@ -50,6 +64,7 @@ export const readOnly: PrinterGroup[] = [
     administer: false,
     default: false,
     manage: false,
+    new_person_role: 'none',
   },
 ];
 
@@ -104,6 +119,7 @@ export const fakeGroupsSource = (
   place: () => Promise.resolve(),
   setRole: () => Promise.resolve(),
   setDefault: () => Promise.resolve(),
+  setNewPersonRole: () => Promise.resolve(),
   clearDefault: () => Promise.resolve(),
   ...overrides,
 });
