@@ -49,7 +49,7 @@
     {:else}
       <ul
         data-part="issues"
-        class="me-0 flex min-h-0 flex-1 flex-col gap-dashboard-issue-gap overflow-y-auto pe-0"
+        class="flex min-h-0 flex-1 flex-col gap-dashboard-issue-gap overflow-y-auto"
         aria-live="polite"
       >
         {#each views as view (view.id)}

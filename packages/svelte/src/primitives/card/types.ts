@@ -6,8 +6,11 @@ import type { HTMLAttributes } from 'svelte/elements';
 /**
  * `critical` and `attention` tint the border and fill with that severity.
  * `surface` is a fill with no border, for a card standing inside a panel.
+ * `ground` is `default` drawn on the page ground: in the dark theme it takes
+ * the page background where `default` takes the card colour.
  */
-export type CardTone = 'default' | 'critical' | 'attention' | 'surface';
+export type CardTone =
+  'default' | 'ground' | 'critical' | 'attention' | 'surface';
 
 /**
  * The padding and gap between parts. `default` steps up with the card's own

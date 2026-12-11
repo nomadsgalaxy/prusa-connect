@@ -95,8 +95,9 @@
 </Story>
 
 <Story name="Tones" asChild>
-  <div class="grid gap-4 @md:grid-cols-3">
+  <div class="grid gap-4 @md:grid-cols-4">
     <Card tone="default"><CardContent>Default</CardContent></Card>
+    <Card tone="ground"><CardContent>Ground</CardContent></Card>
     <Card tone="attention"><CardContent>Attention</CardContent></Card>
     <Card tone="critical"><CardContent>Critical</CardContent></Card>
   </div>

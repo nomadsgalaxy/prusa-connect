@@ -12,7 +12,7 @@ interface Props {
   footer: string;
   action?: string;
   landmark?: boolean;
-  tone?: 'default' | 'critical' | 'attention';
+  tone?: 'default' | 'ground' | 'critical' | 'attention';
 }
 
 const words: Props = {
@@ -136,5 +136,21 @@ describe('Card tone', () => {
       ...document.querySelectorAll<HTMLElement>('[data-slot="card"]'),
     ].map((card) => getComputedStyle(card).borderColor);
     expect(critical).not.toBe(plain);
+  });
+
+  // In the dark theme `default` takes the card colour and `ground` the page
+  // background.
+  it('draws a ground card on a different background than a default one in the dark theme', async () => {
+    document.documentElement.classList.add('dark');
+    try {
+      await render(CardProbe, { props: { ...words, tone: 'ground' } });
+      await render(CardProbe, { props: { ...words } });
+      const [ground, plain] = [
+        ...document.querySelectorAll<HTMLElement>('[data-slot="card"]'),
+      ].map((card) => getComputedStyle(card).backgroundColor);
+      expect(ground).not.toBe(plain);
+    } finally {
+      document.documentElement.classList.remove('dark');
+    }
   });
 });

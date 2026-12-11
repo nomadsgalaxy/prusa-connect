@@ -47,10 +47,7 @@
   aria-labelledby={titleId}
   tone={cardToneOf(row.tier)}
   density="flush"
-  class={[
-    'relative h-full overflow-hidden',
-    cardToneOf(row.tier) === 'default' && 'dark:bg-background',
-  ]}
+  class="relative h-full overflow-hidden"
 >
   <div
     data-slot="printer-frame-pictures"

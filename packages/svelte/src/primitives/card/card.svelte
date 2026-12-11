@@ -35,8 +35,9 @@
     density === 'tight' && 'gap-1 py-2',
     density === 'flush' && 'gap-0 py-0',
     density === 'panel' && 'gap-4 py-0 @[24rem]/card:gap-6',
-    tone === 'default' &&
+    (tone === 'default' || tone === 'ground') &&
       'border border-border bg-card not-dark:border-panel-outline',
+    tone === 'ground' && 'dark:bg-background',
     tone === 'critical' && 'border border-destructive bg-destructive/5',
     tone === 'attention' && 'border border-warning bg-warning/5',
     tone === 'surface' && 'bg-surface',

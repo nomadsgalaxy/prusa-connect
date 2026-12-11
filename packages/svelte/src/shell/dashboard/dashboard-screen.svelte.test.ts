@@ -231,6 +231,38 @@ describe('the dashboard screen', () => {
     await expect.element(page.getByText('MINI Desk')).not.toBeInTheDocument();
   });
 
+  // In the dark theme the panel round the cards is the card colour, so a plain
+  // printer card draws on the page ground to stand apart from it.
+  it('draws an ordinary printer card on the page ground in the dark theme', async () => {
+    document.documentElement.classList.add('dark');
+    onTestFinished(() => {
+      document.documentElement.classList.remove('dark');
+    });
+    const fleet = storedDashboard(9, 'Garage', [
+      {
+        id: 'p1',
+        type: 'core/printers',
+        x: 0,
+        y: 0,
+        w: 8,
+        h: 6,
+        title: '',
+        config: {},
+      },
+    ]);
+    await open({ dashboards: [fleet], id: 9 });
+
+    await expect.element(page.getByText('MK4 Garage')).toBeVisible();
+    const card = document.querySelector(
+      '[data-part="printer-cards"] [data-slot="card"]',
+    );
+    if (card === null) throw new Error('the card drew no printer card');
+    expect(card).toHaveAttribute('data-tone', 'ground');
+    expect(getComputedStyle(card).backgroundColor).toBe(
+      getComputedStyle(document.body).backgroundColor,
+    );
+  });
+
   it('draws the heaters a card of many printers was asked for', async () => {
     const heated = storedDashboard(9, 'Garage', [
       {
