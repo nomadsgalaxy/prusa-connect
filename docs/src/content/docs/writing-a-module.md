@@ -3614,6 +3614,35 @@ fires. [Keeping a page live](#keeping-a-page-live) shows one.
 
 `host.store` keeps its records on the server for each person.
 
+The store reads its records from the server once, when your module starts.
+Until that read answers, `host.store.loaded` is `false` and `get` shows only
+what the browser cached. `await host.store.ready()` waits for the answer. It
+also returns when the read failed, and then `host.store.error` says why. A
+refused write sets `error` too, and puts the old value back unless a newer
+write to the same key is still on its way. A successful write clears an error
+that was raised before that write was sent. No write clears the error of a
+failed read, because the module is then drawing the browser cache. A write
+error hides it until that error is cleared. A write made before the first
+read answers keeps its value and its error. `loaded` and `error` are reactive,
+so read them in the component that shows them.
+
+```svelte
+<script lang="ts">
+  const store = heldHost().store;
+</script>
+
+{#if store.loaded}
+  <input
+    value={store.get('unit') ?? 'grams'}
+    onchange={(e) => store.set('unit', e.currentTarget.value)}
+  />
+  {#if store.error}<p role="alert">{store.error.message}</p>{/if}
+{/if}
+```
+
+A store you wrote yourself for a test needs these three members too:
+`loaded`, `error` and `ready`.
+
 What your module holds is for one person. When that person signs out, the
 session expires, or another person signs in, the app loads a new page. Your
 module's code, its variables and anything it changed in the page are gone, and

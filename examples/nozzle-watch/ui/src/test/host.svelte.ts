@@ -195,6 +195,9 @@ export const stubHost = (
         records.delete(key);
       },
       keys: () => [...records.keys()].sort(),
+      loaded: true,
+      error: undefined,
+      ready: () => Promise.resolve(),
     },
     // The spools module is not installed here, unless a case hands a
     // component in through `components`.

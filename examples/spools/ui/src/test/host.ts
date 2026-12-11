@@ -122,6 +122,9 @@ export const stubHost = (
       set: () => undefined,
       delete: () => undefined,
       keys: () => [],
+      loaded: true,
+      error: undefined,
+      ready: () => Promise.resolve(),
     },
     // The loader hands a module `translateFor(<its namespace>)`, so the stub
     // hands the same function under the namespace this module is mounted at.

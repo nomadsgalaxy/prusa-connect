@@ -1,0 +1,2 @@
+### Changed
+- [sdk] `ScopedStore`, the type of `host.store`, now requires `loaded`, `error` and `ready()`. A module can tell when its records have loaded and why a read or a write was refused. Before, the type had only `get`, `set`, `delete` and `keys`. A `ScopedStore` that you define yourself, such as a test double, no longer type-checks until it adds `loaded: true`, `error: undefined` and `ready: () => Promise.resolve()`.

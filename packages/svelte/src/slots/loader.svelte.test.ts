@@ -9,6 +9,7 @@ import { translateFor } from '../i18n';
 import { defineModule, type ModuleSetup } from './host';
 import type { ModuleImport } from './import-module';
 import { createModuleLoader } from './loader.svelte';
+import type { ScopedStore } from './module-store.svelte';
 import { SlotRegistry } from './registry.svelte';
 import type { ModuleUI } from './types';
 
@@ -57,6 +58,9 @@ const loaderWith = (
       set: () => undefined,
       delete: () => undefined,
       keys: () => [],
+      loaded: true,
+      error: undefined,
+      ready: () => Promise.resolve(),
     }),
   });
 
@@ -543,6 +547,37 @@ describe('ModuleLoader stores', () => {
 
     expect(written).toEqual(['spools/unit']);
   });
+
+  it('says why its first read failed, through the type a module sees', async () => {
+    const client = fakeLoaderClient([
+      { namespace: 'spools', ui: uiFor('spools') },
+    ]);
+    Object.assign(client, {
+      listModuleState: () => Promise.reject(new Error('the core refused')),
+    });
+    let seen: ScopedStore | undefined;
+    const loader = createModuleLoader({
+      client,
+      registry: new SlotRegistry(),
+      fleet: unreadFleet,
+      version: '0.1.0',
+      importModule: () =>
+        Promise.resolve({
+          default: defineModule((host) => {
+            seen = host.store;
+            host.register.page('spools', PlainPage);
+          }),
+        }),
+      storage: null,
+    });
+
+    await loader.activate();
+    await seen?.ready();
+
+    expect(seen?.loaded).toBe(true);
+    expect(seen?.error).toBeInstanceOf(Error);
+    expect(seen?.error?.message).toBe('the core refused');
+  });
 });
 
 describe('ModuleLoader signal', () => {
@@ -600,6 +635,9 @@ describe('ModuleLoader signal', () => {
       set: () => undefined,
       delete: () => undefined,
       keys: () => [],
+      loaded: true,
+      error: undefined,
+      ready: () => Promise.resolve(),
       close: () => {
         closed += 1;
       },

@@ -19,6 +19,9 @@ const memory = (start: Record<string, string> = {}) => {
       held.delete(key);
     },
     keys: () => [...held.keys()].sort(),
+    loaded: true,
+    error: undefined,
+    ready: () => Promise.resolve(),
   };
 
   return { store, held, writes: () => writes };
