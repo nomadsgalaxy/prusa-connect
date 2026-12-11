@@ -1,6 +1,10 @@
 import type { Snippet } from 'svelte';
 
-import type { DeviceAdministration, DeviceDetail } from '../../../data';
+import type {
+  DeviceAdministration,
+  DeviceDetail,
+  PrinterGroups,
+} from '../../../data';
 import type { Device } from '../../../domain';
 import type { CommandPort, TelemetrySource } from '../types';
 
@@ -19,6 +23,12 @@ export type PrintRow = NonNullable<
 export type PrinterAdministration = Pick<
   DeviceAdministration,
   'editTags' | 'error' | 'failed' | 'pending' | 'rename' | 'retire' | 'tags'
+>;
+
+/** What the Groups block reads and asks of the printer groups. */
+export type PrinterGroupsPort = Pick<
+  PrinterGroups,
+  'error' | 'groupsOf' | 'items' | 'loaded' | 'place' | 'writing'
 >;
 
 /** What the prints card reads. */
@@ -61,6 +71,11 @@ export interface PrinterInfoPanelProps {
    * caller the record says may administer the printer.
    */
   access?: Snippet | undefined;
+  /**
+   * The printer groups. Present, the Details card lists the groups this
+   * printer is in and offers to put it in one.
+   */
+  groups?: PrinterGroupsPort | undefined;
   /**
    * The cards modules draw for this printer, under the Connection card and
    * above Issues, where what a person sets up to reach the printer sits.

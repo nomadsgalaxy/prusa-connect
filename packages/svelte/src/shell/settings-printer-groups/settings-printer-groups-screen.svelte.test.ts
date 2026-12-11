@@ -7,110 +7,86 @@ import {
   denied,
   fakeGroupsSource,
   groups,
-  people,
   managed,
-  printers,
-  readOnly,
+  people,
 } from './printer-groups.fixtures';
 import SettingsPrinterGroupsScreen from './settings-printer-groups-screen.svelte';
 
+const memory = () => {
+  const held = new Map<string, string>();
+
+  return {
+    read: (key: string) => held.get(key) ?? null,
+    write: (key: string, value: string) => {
+      held.set(key, value);
+    },
+  };
+};
+
+const groupHref = (id: string): string => `/settings/printer-groups/${id}`;
+
+const props = (source = fakeGroupsSource(groups)) => ({
+  groups: source,
+  people,
+  groupHref,
+  store: memory(),
+});
+
 describe('SettingsPrinterGroupsScreen', () => {
-  it('draws each group with its printers ticked and its people by role', async () => {
+  it('lists each group with its counts and a link to its page', async () => {
     const { container } = await render(SettingsPrinterGroupsScreen, {
-      props: { groups: fakeGroupsSource(groups), printers, people },
+      props: props(),
     });
 
     await expect
       .element(page.getByRole('heading', { level: 2 }))
       .toHaveTextContent('Printer groups');
     await expect
-      .element(page.getByRole('heading', { level: 3, name: 'Showroom' }))
+      .element(page.getByRole('link', { name: 'Showroom' }).first())
+      .toHaveAttribute('href', '/settings/printer-groups/g-showroom');
+    // The test frame is narrow, so the listing draws its stacked rows.
+    await expect.element(page.getByText('2 printers')).toBeVisible();
+    await expect.element(page.getByText('2 people')).toBeVisible();
+    await expect
+      .element(page.getByText('Default', { exact: true }).last())
       .toBeVisible();
-
-    const window = page.getByRole('checkbox', { name: 'MK4 by the window' });
-    await expect.element(window.first()).toBeChecked();
-    await expect
-      .element(
-        page.getByRole('checkbox', { name: 'MINI in the workshop' }).first(),
-      )
-      .not.toBeChecked();
-
-    await expect
-      .element(
-        page.getByRole('combobox', {
-          name: 'Role of Jana Dvořáková on this group',
-        }),
-      )
-      .toHaveTextContent('Operator');
+    // No checkbox per printer per group any more.
+    expect(page.getByRole('checkbox').query()).toBe(null);
 
     await expectNoViolations(container);
   });
 
-  it('offers somebody who does not administer a group no control over it', async () => {
-    await render(SettingsPrinterGroupsScreen, {
-      props: { groups: fakeGroupsSource(readOnly), printers, people },
-    });
+  it('keeps rename, the default and delete in the row menu, with delete last', async () => {
+    await render(SettingsPrinterGroupsScreen, { props: props() });
 
-    await expect
-      .element(page.getByRole('heading', { level: 3, name: 'Showroom' }))
-      .toBeVisible();
-    await expect.element(page.getByText('MK4 by the window')).toBeVisible();
-    expect(page.getByText('XL five-tool').query()).toBe(null);
-    expect(page.getByRole('checkbox').query()).toBe(null);
-    expect(page.getByRole('button', { name: 'Rename' }).query()).toBe(null);
-    expect(page.getByRole('heading', { name: 'People' }).query()).toBe(null);
+    await page.getByRole('button', { name: /Showroom/ }).click();
+    const items = page.getByRole('menuitem').all();
+    expect(items.map((item) => item.element().textContent.trim())).toEqual([
+      'Rename',
+      'Make default',
+      'Delete',
+    ]);
   });
 
-  it('marks the default group and offers it no delete', async () => {
-    await render(SettingsPrinterGroupsScreen, {
-      props: { groups: fakeGroupsSource(groups), printers, people },
-    });
-
-    await expect
-      .element(page.getByText('Default', { exact: true }))
-      .toBeVisible();
-    // Showroom may be deleted or made the default; Annex, the default, neither.
-    await expect
-      .element(page.getByRole('button', { name: 'Delete' }))
-      .toBeVisible();
-    expect(page.getByRole('button', { name: 'Delete' }).all()).toHaveLength(1);
-    expect(
-      page.getByRole('button', { name: 'Make default' }).all(),
-    ).toHaveLength(1);
-  });
-
-  it('offers a group manager its printers and people and not the org admin controls', async () => {
-    await render(SettingsPrinterGroupsScreen, {
-      props: { groups: fakeGroupsSource(managed), printers, people },
-    });
-
-    await expect
-      .element(page.getByRole('checkbox', { name: 'MK4 by the window' }))
-      .toBeChecked();
-    expect(page.getByRole('button', { name: 'Rename' }).query()).toBe(null);
-    expect(page.getByRole('button', { name: 'Delete' }).query()).toBe(null);
-    expect(page.getByRole('button', { name: 'Make default' }).query()).toBe(
-      null,
-    );
-  });
-
-  it('lets the default stop being the default, which brings its delete back', async () => {
+  it('offers the default no delete and words its way out as Remove as default', async () => {
     const cleared: string[] = [];
     await render(SettingsPrinterGroupsScreen, {
-      props: {
-        groups: fakeGroupsSource(groups, {
+      props: props(
+        fakeGroupsSource(groups, {
           clearDefault: (id) => {
             cleared.push(id);
 
             return Promise.resolve();
           },
         }),
-        printers,
-        people,
-      },
+      ),
     });
 
-    await page.getByRole('button', { name: 'Stop being the default' }).click();
+    await page.getByRole('button', { name: /Annex/ }).click();
+    await expect
+      .element(page.getByRole('menuitem', { name: 'Delete' }))
+      .toHaveAttribute('aria-disabled', 'true');
+    await page.getByRole('menuitem', { name: 'Remove as default' }).click();
 
     expect(cleared).toEqual(['g-annex']);
   });
@@ -118,94 +94,92 @@ describe('SettingsPrinterGroupsScreen', () => {
   it('makes a group the default, adopting the printers in no group only when asked', async () => {
     const chosen: string[] = [];
     await render(SettingsPrinterGroupsScreen, {
-      props: {
-        groups: fakeGroupsSource(groups, {
+      props: props(
+        fakeGroupsSource(groups, {
           setDefault: (id, adopt) => {
             chosen.push(`${id} ${String(adopt)}`);
 
             return Promise.resolve();
           },
         }),
-        printers,
-        people,
-      },
+      ),
     });
 
-    await page.getByRole('button', { name: 'Make default' }).click();
-    await page.getByRole('button', { name: 'Make default' }).last().click();
-
-    await page.getByRole('button', { name: 'Make default' }).click();
+    await page.getByRole('button', { name: /Showroom/ }).click();
+    await page.getByRole('menuitem', { name: 'Make default' }).click();
     await page
       .getByRole('checkbox', {
         name: 'Also add every printer that is in no group now.',
       })
       .click();
-    await page.getByRole('button', { name: 'Make default' }).last().click();
+    await page.getByRole('button', { name: 'Make default' }).click();
 
-    expect(chosen).toEqual(['g-showroom false', 'g-showroom true']);
+    expect(chosen).toEqual(['g-showroom true']);
   });
 
-  it('puts a printer in a group when its box is ticked', async () => {
-    const placed: string[] = [];
+  it('says how many people a delete takes a role from', async () => {
+    const removed: string[] = [];
     await render(SettingsPrinterGroupsScreen, {
-      props: {
-        groups: fakeGroupsSource(groups, {
-          place: (id, deviceId, inside) => {
-            placed.push(`${id} ${deviceId} ${String(inside)}`);
+      props: props(
+        fakeGroupsSource(groups, {
+          remove: (id) => {
+            removed.push(id);
 
             return Promise.resolve();
           },
         }),
-        printers,
-        people,
-      },
+      ),
     });
 
-    await page
-      .getByRole('checkbox', { name: 'MINI in the workshop' })
-      .first()
-      .click();
+    await page.getByRole('button', { name: /Showroom/ }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    // The intern operates through it; the workshop's Viewer is its org role's.
+    await expect
+      .element(page.getByText('1 person loses the role this group gives them.'))
+      .toBeVisible();
+    await page.getByRole('button', { name: 'Delete' }).click();
 
-    expect(placed).toEqual(['g-showroom p-mini true']);
+    expect(removed).toEqual(['g-showroom']);
   });
 
-  it('takes a person off a group', async () => {
-    const roles: string[] = [];
+  it('offers a group manager no rename, default or delete', async () => {
     await render(SettingsPrinterGroupsScreen, {
-      props: {
-        groups: fakeGroupsSource(groups, {
-          setRole: (id, subject, role) => {
-            roles.push(`${id} ${subject} ${role ?? 'none'}`);
-
-            return Promise.resolve();
-          },
-        }),
-        printers,
-        people,
-      },
+      props: props(fakeGroupsSource(managed)),
     });
 
-    await page
-      .getByRole('button', { name: 'Remove intern@printfarm.example' })
-      .click();
+    await expect
+      .element(page.getByRole('link', { name: 'Showroom' }).first())
+      .toBeVisible();
+    expect(page.getByRole('button', { name: /Showroom/ }).query()).toBe(null);
+    expect(page.getByRole('button', { name: 'New group' }).query()).toBe(null);
+  });
 
-    expect(roles).toEqual(['g-showroom user:intern none']);
+  it('narrows the groups to the search', async () => {
+    await render(SettingsPrinterGroupsScreen, { props: props() });
+
+    await userEvent.fill(
+      page.getByRole('searchbox', { name: 'Search groups' }),
+      'ann',
+    );
+
+    await expect
+      .element(page.getByRole('link', { name: 'Annex' }).first())
+      .toBeVisible();
+    expect(page.getByRole('link', { name: 'Showroom' }).query()).toBe(null);
   });
 
   it('creates a group from the name typed', async () => {
     const created: string[] = [];
     await render(SettingsPrinterGroupsScreen, {
-      props: {
-        groups: fakeGroupsSource([], {
+      props: props(
+        fakeGroupsSource([], {
           create: (name) => {
             created.push(name);
 
             return Promise.resolve();
           },
         }),
-        printers,
-        people,
-      },
+      ),
     });
 
     await page.getByRole('button', { name: 'New group' }).first().click();
@@ -217,11 +191,7 @@ describe('SettingsPrinterGroupsScreen', () => {
 
   it('draws the refusal the registry carries when the groups could not be read', async () => {
     await render(SettingsPrinterGroupsScreen, {
-      props: {
-        groups: fakeGroupsSource([], { loaded: false, error: denied }),
-        printers,
-        people,
-      },
+      props: props(fakeGroupsSource([], { loaded: false, error: denied })),
     });
 
     await expect

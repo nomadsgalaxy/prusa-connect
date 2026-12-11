@@ -9,6 +9,7 @@
   import { describeFault, t } from '../../i18n';
   import {
     Card,
+    CardAction,
     CardContent,
     CardDescription,
     CardHeader,
@@ -40,6 +41,7 @@
     instead,
     notice,
     settingsPanel,
+    action,
   }: AccessListProps = $props();
 
   const described = $derived(
@@ -53,6 +55,9 @@
 >
   <CardHeader>
     <CardTitle><h2 class="contents">{title}</h2></CardTitle>
+    {#if action !== undefined}
+      <CardAction>{@render action()}</CardAction>
+    {/if}
     {#if !settingsPanel}
       <CardDescription>{description}</CardDescription>
     {/if}

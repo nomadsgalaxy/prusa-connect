@@ -6,6 +6,7 @@ import type { FleetListingQuery } from '../../data';
 import { expectNoViolations } from '../../test/axe';
 import { fakeGrants, fakePrinters, people, SUBJECT } from './access.fixtures';
 import PersonAccessScreen from './person-access-screen.svelte';
+import { groupsStore } from '../settings-printer-groups/printer-groups.fixtures';
 
 const [, jana, workshop, intern] = people;
 if (jana === undefined || workshop === undefined || intern === undefined) {
@@ -114,6 +115,35 @@ describe('PersonAccessScreen', () => {
     await expect
       .element(page.getByRole('heading', { name: 'No such person' }))
       .toBeVisible();
+  });
+
+  it('lists the groups a person holds a role on and marks the printers they reach through one', async () => {
+    const groups = groupsStore();
+    await groups.load();
+    await render(PersonAccessScreen, {
+      props: {
+        account: intern,
+        accountsLoaded: true,
+        printers: fakePrinters(),
+        grants: fakeGrants({}),
+        self: SUBJECT,
+        peopleHref: '/settings/people',
+        groups,
+        groupHref: (id: string) => `/settings/printer-groups/${id}`,
+      },
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Printer groups' }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('link', { name: 'Showroom' }))
+      .toHaveAttribute('href', '/settings/printer-groups/g-showroom');
+    // CoreOne and MK4S are in the showroom; the XL is in no group.
+    expect(page.getByText('Operator · through Showroom').all()).toHaveLength(2);
+    await expect
+      .element(page.getByRole('switch', { name: 'Access for CoreOne DEMO-01' }))
+      .toBeChecked();
   });
 
   it('passes axe', async () => {

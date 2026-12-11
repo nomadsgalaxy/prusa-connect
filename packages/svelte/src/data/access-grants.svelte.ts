@@ -5,6 +5,7 @@ import { SvelteSet } from 'svelte/reactivity';
 import {
   type AccessChoice,
   type AccessStep,
+  type DeviceRole,
   type DirectRelation,
   directRelationOf,
   type OrgRole,
@@ -102,15 +103,16 @@ export class AccessGrants {
     return flight;
   }
 
-  /** Turns access on or off. */
+  /** Turns access on or off. `group` is the role a printer group gives. */
   async setOn(
     deviceId: string,
     subject: string,
     orgRole: OrgRole,
     on: boolean,
+    group?: DeviceRole,
   ): Promise<void> {
     await this.#change(deviceId, subject, (direct) =>
-      planAccessOn(orgRole, direct, on),
+      planAccessOn(orgRole, direct, on, group),
     );
   }
 
