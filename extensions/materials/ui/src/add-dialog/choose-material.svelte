@@ -77,9 +77,7 @@
     list.types.map((type) => ({ value: type, label: type })),
   );
 
-  // The host writes /m/<namespace>/<path>, which is how a module learns the
-  // namespace the catalogue settings tab is under.
-  const namespace = host.pageHref('').split('/')[2] ?? '';
+  const { namespace } = host;
   const settingsHref = `/settings/extensions/${namespace}/${moduleTabId(namespace, 'catalogue')}`;
 
   const noCatalogue = $derived(catalogue.status?.loaded === false);

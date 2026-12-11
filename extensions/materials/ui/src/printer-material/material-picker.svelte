@@ -128,9 +128,7 @@
   const reported = untrack(() => tool.reported);
   const hasMaterial = untrack(() => Boolean(tool.assignment?.material_uuid));
 
-  // The host writes /m/<namespace>/<path>, which is how a module learns the
-  // namespace its catalogue settings tab is under.
-  const namespace = host.pageHref('').split('/')[2] ?? '';
+  const { namespace } = host;
   const settingsHref = `/settings/extensions/${namespace}/${moduleTabId(namespace, 'catalogue')}`;
 
   let query = $state('');

@@ -32,8 +32,10 @@ export type Overview = components['schemas']['Overview'];
 export type Board = components['schemas']['Board'];
 
 /** The module's routes, on the host's client. */
-export const apiOn = (host: Pick<ModuleHost, 'client'>): QueueApi => ({
-  ...bind(host.client),
+export const apiOn = (
+  host: Pick<ModuleHost, 'client' | 'namespace'>,
+): QueueApi => ({
+  ...bind(host.client, host.namespace),
   // The core's own sender makes the command's key from random bytes. A
   // server on plain HTTP at a LAN address is no secure context, where the
   // browser offers no crypto.randomUUID.

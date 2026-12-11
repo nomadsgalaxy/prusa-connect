@@ -349,6 +349,7 @@ func renderModule(in *moduleInputs, opts options) (generated, scaffold []artefac
 		runtimeFrom: corePackage,
 		typesFrom:   "./" + strings.TrimSuffix(moduleTypesFile, ".ts") + ".js",
 		description: "The routes of module " + opts.namespace + ", one method per operation, bound to one transport.",
+		namespace:   opts.namespace,
 	}
 
 	generated = []artefact{
@@ -425,9 +426,13 @@ func renderModuleIndex(namespace string) []byte {
 	b.WriteString(" * transport. A call carries the client's URL and credential, and a refusal\n")
 	b.WriteString(" * is the same ApiError the core's operations throw, with the module's own\n")
 	b.WriteString(" * code as a string.\n")
+	b.WriteString(" *\n")
+	b.WriteString(" * A module's namespace is set by the path it is installed under, so a page\n")
+	b.WriteString(" * passes host.namespace. Without it every call goes to the namespace named\n")
+	b.WriteString(" * above, which is wrong for a fork or a local build installed under another.\n")
 	b.WriteString(" */\n")
-	b.WriteString("export function bind(client: Client): Operations {\n")
-	b.WriteString("  return bindOperations(client.transport);\n")
+	b.WriteString("export function bind(client: Client, namespace?: string): Operations {\n")
+	b.WriteString("  return bindOperations(client.transport, namespace);\n")
 	b.WriteString("}\n\n")
 
 	b.WriteString("export { bindOperations, operationTable, type Operations } from \"./generated/operations.js\";\n")
@@ -492,6 +497,10 @@ func renderModuleReadme(opts options, version string) []byte {
 	b.WriteString("`bind` takes anything with a `transport`, and a `PrusaConnect` is one. The\n")
 	b.WriteString("methods it returns take the same request object and `AbortSignal` as the\n")
 	b.WriteString("core's, and they send the client's credential.\n\n")
+	b.WriteString("A module's namespace is set by the path it is installed under. A page passes\n")
+	b.WriteString("`host.namespace` as the second argument, `bind(host.client, host.namespace)`.\n")
+	fmt.Fprintf(&b, "Without it every call goes to `%s`, which is wrong for a fork or a\n", opts.namespace)
+	b.WriteString("local build installed under another namespace.\n\n")
 
 	b.WriteString("## Errors and events\n\n")
 	b.WriteString("A module's fragment carries no error registry, no event types and no\n")

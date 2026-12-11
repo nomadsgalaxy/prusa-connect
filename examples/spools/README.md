@@ -84,8 +84,8 @@ The bundle receives one host object and keeps no other state (ADR-20260911-4p6
 rule 18). It calls the module's own routes through `host.client`, the app's
 SDK in session mode, so the credential is the cookie the browser already
 has. There is no `fetch` in this module and no token in the page. The browser
-code contains no server address either: `bind()` builds every path from the
-namespace the fragment was generated under.
+code contains no server address either: `bind(host.client, host.namespace)`
+builds every path from the namespace the module is installed under.
 
 `host.principal.id` is who the core says is signed in, and the page shows it.
 

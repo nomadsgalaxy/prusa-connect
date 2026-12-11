@@ -1532,6 +1532,9 @@ client-sdk-check: _client-sdk-deps ## (go, pnpm) the client SDK is what the comm
 	@cd $(FRACTAL_CLIENT_DIR) && pnpm install --frozen-lockfile >/dev/null && pnpm run generate:types >/dev/null
 	@git diff --exit-code $(FRACTAL_CLIENT_DIR)/src/generated/ \
 		|| { echo "FAIL  the Fractal client's types moved. Run make generate-client-sdk and commit them"; exit 1; }
+	@echo "6. the example module's client binds to the namespace it is installed under..."
+	@cd $(EXAMPLE_MODULE_DIR)/client && pnpm install --frozen-lockfile >/dev/null && \
+		{ OUT="$$(pnpm test 2>&1)" || { printf '%s\n' "$$OUT"; exit 1; }; }
 	@echo "OK    client SDK gates passed"
 
 # This publishes both client packages to a local registry and installs them

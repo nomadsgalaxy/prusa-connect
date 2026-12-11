@@ -13,8 +13,9 @@ export type SlicerPrinter = components['schemas']['SlicerPrinter'];
 export type SlicerTool = components['schemas']['SlicerTool'];
 
 /** The module's routes, on the host's client. */
-export const apiOn = (host: Pick<ModuleHost, 'client'>): PrusaSlicerApi =>
-  bind(host.client);
+export const apiOn = (
+  host: Pick<ModuleHost, 'client' | 'namespace'>,
+): PrusaSlicerApi => bind(host.client, host.namespace);
 
 /** Translates one of this module's texts. */
 export type Translate = ModuleHost['t'];

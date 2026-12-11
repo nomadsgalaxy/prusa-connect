@@ -140,18 +140,50 @@ export interface Operations {
   ): Promise<operations["start-next"]["responses"][200]["content"]["application/json"]>;
 }
 
-/** bindOperations closes every operation over the transport that sends it. */
-export function bindOperations(transport: Transport): Operations {
+/** The mount every path of operationTable starts with. */
+const generatedMount = "/api/v1/modules/com.github.aux.prusa3d.simple-queue/";
+
+// A module namespace is two or more DNS-1123 labels joined by dots: lowercase
+// letters, digits and inner hyphens, at most 63 bytes each.
+const namespacePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+// routeTo returns the function that sends an operation to the mount of the
+// namespace. The path parameters are filled by the transport, after it.
+function routeTo(namespace: string | undefined): (operation: Operation) => Operation {
+  if (namespace === undefined) return (operation) => operation;
+  if (namespace.length > 96 || !namespacePattern.test(namespace)) {
+    throw new Error(
+      `bindOperations: ${JSON.stringify(namespace)} is not a module namespace, ` +
+        "which is two or more lowercase DNS labels joined by dots",
+    );
+  }
+  const mount = `/api/v1/modules/${namespace}/`;
+  if (mount === generatedMount) return (operation) => operation;
+  return (operation) => ({
+    ...operation,
+    path: mount + operation.path.slice(generatedMount.length),
+  });
+}
+
+/**
+ * bindOperations closes every operation over the transport that sends it.
+ * A module installed under another namespace than the one its paths were
+ * generated for passes it, and each request then goes to that mount. A
+ * value that is not a module namespace throws.
+ */
+export function bindOperations(transport: Transport, namespace?: string): Operations {
+  const route = routeTo(namespace);
+
   return {
-    addEntry: (request, signal) => transport.call(operationTable["add-entry"], request, signal),
-    clearHistory: (request, signal) => transport.call(operationTable["clear-history"], request, signal),
-    moveEntry: (request, signal) => transport.call(operationTable["move-entry"], request, signal),
-    readBoard: (request = {}, signal) => transport.call(operationTable["read-board"], request, signal),
-    readHistory: (request, signal) => transport.call(operationTable["read-history"], request, signal),
-    readQueue: (request, signal) => transport.call(operationTable["read-queue"], request, signal),
-    readSummary: (request = {}, signal) => transport.call(operationTable["read-summary"], request, signal),
-    removeEntry: (request, signal) => transport.call(operationTable["remove-entry"], request, signal),
-    setReady: (request, signal) => transport.call(operationTable["set-ready"], request, signal),
-    startNext: (request, signal) => transport.call(operationTable["start-next"], request, signal),
+    addEntry: (request, signal) => transport.call(route(operationTable["add-entry"]), request, signal),
+    clearHistory: (request, signal) => transport.call(route(operationTable["clear-history"]), request, signal),
+    moveEntry: (request, signal) => transport.call(route(operationTable["move-entry"]), request, signal),
+    readBoard: (request = {}, signal) => transport.call(route(operationTable["read-board"]), request, signal),
+    readHistory: (request, signal) => transport.call(route(operationTable["read-history"]), request, signal),
+    readQueue: (request, signal) => transport.call(route(operationTable["read-queue"]), request, signal),
+    readSummary: (request = {}, signal) => transport.call(route(operationTable["read-summary"]), request, signal),
+    removeEntry: (request, signal) => transport.call(route(operationTable["remove-entry"]), request, signal),
+    setReady: (request, signal) => transport.call(route(operationTable["set-ready"]), request, signal),
+    startNext: (request, signal) => transport.call(route(operationTable["start-next"]), request, signal),
   };
 }

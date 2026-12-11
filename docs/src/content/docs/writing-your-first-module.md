@@ -480,8 +480,9 @@ go run ./cmd/generate-client-sdk -module \
   -name spools-client -out examples/spools/client
 ```
 
-`bind(host.client)` then gives one method per operation, each sending the
-browser's cookie to the rebased path under the module's mount. The page holds
+`bind(host.client, host.namespace)` then gives one method per operation, each
+sending the browser's cookie to the rebased path under the mount the module is
+installed at. The page holds
 no token, names no address and calls no `fetch`.
 
 Build both halves and run them:

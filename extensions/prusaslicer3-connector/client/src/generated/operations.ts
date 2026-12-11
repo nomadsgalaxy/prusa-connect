@@ -77,13 +77,45 @@ export interface Operations {
   ): Promise<operations["upload-file"]["responses"][200]["content"]["application/json"]>;
 }
 
-/** bindOperations closes every operation over the transport that sends it. */
-export function bindOperations(transport: Transport): Operations {
+/** The mount every path of operationTable starts with. */
+const generatedMount = "/api/v1/modules/com.github.aux.prusa3d.prusaslicer3-connector/";
+
+// A module namespace is two or more DNS-1123 labels joined by dots: lowercase
+// letters, digits and inner hyphens, at most 63 bytes each.
+const namespacePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+// routeTo returns the function that sends an operation to the mount of the
+// namespace. The path parameters are filled by the transport, after it.
+function routeTo(namespace: string | undefined): (operation: Operation) => Operation {
+  if (namespace === undefined) return (operation) => operation;
+  if (namespace.length > 96 || !namespacePattern.test(namespace)) {
+    throw new Error(
+      `bindOperations: ${JSON.stringify(namespace)} is not a module namespace, ` +
+        "which is two or more lowercase DNS labels joined by dots",
+    );
+  }
+  const mount = `/api/v1/modules/${namespace}/`;
+  if (mount === generatedMount) return (operation) => operation;
+  return (operation) => ({
+    ...operation,
+    path: mount + operation.path.slice(generatedMount.length),
+  });
+}
+
+/**
+ * bindOperations closes every operation over the transport that sends it.
+ * A module installed under another namespace than the one its paths were
+ * generated for passes it, and each request then goes to that mount. A
+ * value that is not a module namespace throws.
+ */
+export function bindOperations(transport: Transport, namespace?: string): Operations {
+  const route = routeTo(namespace);
+
   return {
-    listSlicerPrinters: (request = {}, signal) => transport.call(operationTable["list-slicer-printers"], request, signal),
-    me: (request = {}, signal) => transport.call(operationTable["me"], request, signal),
-    meAvatar: (request, signal) => transport.call(operationTable["me-avatar"], request, signal),
-    registerUpload: (request, signal) => transport.call(operationTable["register-upload"], request, signal),
-    uploadFile: (request, signal) => transport.call(operationTable["upload-file"], request, signal),
+    listSlicerPrinters: (request = {}, signal) => transport.call(route(operationTable["list-slicer-printers"]), request, signal),
+    me: (request = {}, signal) => transport.call(route(operationTable["me"]), request, signal),
+    meAvatar: (request, signal) => transport.call(route(operationTable["me-avatar"]), request, signal),
+    registerUpload: (request, signal) => transport.call(route(operationTable["register-upload"]), request, signal),
+    uploadFile: (request, signal) => transport.call(route(operationTable["upload-file"]), request, signal),
   };
 }

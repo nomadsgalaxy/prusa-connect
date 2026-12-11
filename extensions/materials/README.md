@@ -451,7 +451,7 @@ prusa-connect-generate-client-sdk -module \
 ```
 
 The bundle imports `bind` from that package and calls
-`bind(host.client).listMaterials()`. There is no `fetch` and no token in a
+`bind(host.client, host.namespace).listMaterials()`. There is no `fetch` and no token in a
 module's browser half: the credential is the session the person already has.
 
 ## Troubleshooting

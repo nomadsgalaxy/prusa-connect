@@ -25,7 +25,7 @@ export interface SpoolsService {
 
 /** The two routes, bound onto the client the host handed this module. */
 export const spoolsOn = (host: ModuleHost): SpoolsService => {
-  const routes = bind(host.client);
+  const routes = bind(host.client, host.namespace);
 
   return {
     list: async (signal) => (await routes.listSpools({}, signal)).spools,

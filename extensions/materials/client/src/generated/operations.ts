@@ -422,40 +422,72 @@ export interface Operations {
   ): Promise<operations["upload-catalogue"]["responses"][202]["content"]["application/json"]>;
 }
 
-/** bindOperations closes every operation over the transport that sends it. */
-export function bindOperations(transport: Transport): Operations {
+/** The mount every path of operationTable starts with. */
+const generatedMount = "/api/v1/modules/com.github.aux.prusa3d.materials/";
+
+// A module namespace is two or more DNS-1123 labels joined by dots: lowercase
+// letters, digits and inner hyphens, at most 63 bytes each.
+const namespacePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+// routeTo returns the function that sends an operation to the mount of the
+// namespace. The path parameters are filled by the transport, after it.
+function routeTo(namespace: string | undefined): (operation: Operation) => Operation {
+  if (namespace === undefined) return (operation) => operation;
+  if (namespace.length > 96 || !namespacePattern.test(namespace)) {
+    throw new Error(
+      `bindOperations: ${JSON.stringify(namespace)} is not a module namespace, ` +
+        "which is two or more lowercase DNS labels joined by dots",
+    );
+  }
+  const mount = `/api/v1/modules/${namespace}/`;
+  if (mount === generatedMount) return (operation) => operation;
+  return (operation) => ({
+    ...operation,
+    path: mount + operation.path.slice(generatedMount.length),
+  });
+}
+
+/**
+ * bindOperations closes every operation over the transport that sends it.
+ * A module installed under another namespace than the one its paths were
+ * generated for passes it, and each request then goes to that mount. A
+ * value that is not a module namespace throws.
+ */
+export function bindOperations(transport: Transport, namespace?: string): Operations {
+  const route = routeTo(namespace);
+
   return {
-    addReportedSpool: (request, signal) => transport.call(operationTable["add-reported-spool"], request, signal),
-    addSpools: (request, signal) => transport.call(operationTable["add-spools"], request, signal),
-    assignTool: (request, signal) => transport.call(operationTable["assign-tool"], request, signal),
-    createCustomMaterial: (request, signal) => transport.call(operationTable["create-custom-material"], request, signal),
-    createLocation: (request, signal) => transport.call(operationTable["create-location"], request, signal),
-    deleteCustomMaterial: (request, signal) => transport.call(operationTable["delete-custom-material"], request, signal),
-    deleteLocation: (request, signal) => transport.call(operationTable["delete-location"], request, signal),
-    deleteSpool: (request, signal) => transport.call(operationTable["delete-spool"], request, signal),
-    deleteSpools: (request, signal) => transport.call(operationTable["delete-spools"], request, signal),
-    dismissPendingTool: (request, signal) => transport.call(operationTable["dismiss-pending-tool"], request, signal),
-    downloadCatalogue: (request = {}, signal) => transport.call(operationTable["download-catalogue"], request, signal),
-    getListFilters: (request = {}, signal) => transport.call(operationTable["get-list-filters"], request, signal),
-    getMaterial: (request, signal) => transport.call(operationTable["get-material"], request, signal),
-    keepListFilters: (request, signal) => transport.call(operationTable["keep-list-filters"], request, signal),
-    listBrands: (request = {}, signal) => transport.call(operationTable["list-brands"], request, signal),
-    listLocations: (request = {}, signal) => transport.call(operationTable["list-locations"], request, signal),
-    listMaterialSpools: (request, signal) => transport.call(operationTable["list-material-spools"], request, signal),
-    listMaterials: (request = {}, signal) => transport.call(operationTable["list-materials"], request, signal),
-    listPrinterTools: (request = {}, signal) => transport.call(operationTable["list-printer-tools"], request, signal),
-    listPrinters: (request = {}, signal) => transport.call(operationTable["list-printers"], request, signal),
-    listSpools: (request = {}, signal) => transport.call(operationTable["list-spools"], request, signal),
-    listTools: (request, signal) => transport.call(operationTable["list-tools"], request, signal),
-    listTypes: (request = {}, signal) => transport.call(operationTable["list-types"], request, signal),
-    mergeSpool: (request, signal) => transport.call(operationTable["merge-spool"], request, signal),
-    readCatalogue: (request = {}, signal) => transport.call(operationTable["read-catalogue"], request, signal),
-    renameLocation: (request, signal) => transport.call(operationTable["rename-location"], request, signal),
-    starMaterial: (request, signal) => transport.call(operationTable["star-material"], request, signal),
-    unassignTool: (request, signal) => transport.call(operationTable["unassign-tool"], request, signal),
-    unstarMaterial: (request, signal) => transport.call(operationTable["unstar-material"], request, signal),
-    updateCustomMaterial: (request, signal) => transport.call(operationTable["update-custom-material"], request, signal),
-    updateSpool: (request, signal) => transport.call(operationTable["update-spool"], request, signal),
-    uploadCatalogue: (request, signal) => transport.call(operationTable["upload-catalogue"], request, signal),
+    addReportedSpool: (request, signal) => transport.call(route(operationTable["add-reported-spool"]), request, signal),
+    addSpools: (request, signal) => transport.call(route(operationTable["add-spools"]), request, signal),
+    assignTool: (request, signal) => transport.call(route(operationTable["assign-tool"]), request, signal),
+    createCustomMaterial: (request, signal) => transport.call(route(operationTable["create-custom-material"]), request, signal),
+    createLocation: (request, signal) => transport.call(route(operationTable["create-location"]), request, signal),
+    deleteCustomMaterial: (request, signal) => transport.call(route(operationTable["delete-custom-material"]), request, signal),
+    deleteLocation: (request, signal) => transport.call(route(operationTable["delete-location"]), request, signal),
+    deleteSpool: (request, signal) => transport.call(route(operationTable["delete-spool"]), request, signal),
+    deleteSpools: (request, signal) => transport.call(route(operationTable["delete-spools"]), request, signal),
+    dismissPendingTool: (request, signal) => transport.call(route(operationTable["dismiss-pending-tool"]), request, signal),
+    downloadCatalogue: (request = {}, signal) => transport.call(route(operationTable["download-catalogue"]), request, signal),
+    getListFilters: (request = {}, signal) => transport.call(route(operationTable["get-list-filters"]), request, signal),
+    getMaterial: (request, signal) => transport.call(route(operationTable["get-material"]), request, signal),
+    keepListFilters: (request, signal) => transport.call(route(operationTable["keep-list-filters"]), request, signal),
+    listBrands: (request = {}, signal) => transport.call(route(operationTable["list-brands"]), request, signal),
+    listLocations: (request = {}, signal) => transport.call(route(operationTable["list-locations"]), request, signal),
+    listMaterialSpools: (request, signal) => transport.call(route(operationTable["list-material-spools"]), request, signal),
+    listMaterials: (request = {}, signal) => transport.call(route(operationTable["list-materials"]), request, signal),
+    listPrinterTools: (request = {}, signal) => transport.call(route(operationTable["list-printer-tools"]), request, signal),
+    listPrinters: (request = {}, signal) => transport.call(route(operationTable["list-printers"]), request, signal),
+    listSpools: (request = {}, signal) => transport.call(route(operationTable["list-spools"]), request, signal),
+    listTools: (request, signal) => transport.call(route(operationTable["list-tools"]), request, signal),
+    listTypes: (request = {}, signal) => transport.call(route(operationTable["list-types"]), request, signal),
+    mergeSpool: (request, signal) => transport.call(route(operationTable["merge-spool"]), request, signal),
+    readCatalogue: (request = {}, signal) => transport.call(route(operationTable["read-catalogue"]), request, signal),
+    renameLocation: (request, signal) => transport.call(route(operationTable["rename-location"]), request, signal),
+    starMaterial: (request, signal) => transport.call(route(operationTable["star-material"]), request, signal),
+    unassignTool: (request, signal) => transport.call(route(operationTable["unassign-tool"]), request, signal),
+    unstarMaterial: (request, signal) => transport.call(route(operationTable["unstar-material"]), request, signal),
+    updateCustomMaterial: (request, signal) => transport.call(route(operationTable["update-custom-material"]), request, signal),
+    updateSpool: (request, signal) => transport.call(route(operationTable["update-spool"]), request, signal),
+    uploadCatalogue: (request, signal) => transport.call(route(operationTable["upload-catalogue"]), request, signal),
   };
 }

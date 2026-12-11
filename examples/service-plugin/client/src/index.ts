@@ -15,9 +15,13 @@ export interface Client {
  * transport. A call carries the client's URL and credential, and a refusal
  * is the same ApiError the core's operations throw, with the module's own
  * code as a string.
+ *
+ * A module's namespace is set by the path it is installed under, so a page
+ * passes host.namespace. Without it every call goes to the namespace named
+ * above, which is wrong for a fork or a local build installed under another.
  */
-export function bind(client: Client): Operations {
-  return bindOperations(client.transport);
+export function bind(client: Client, namespace?: string): Operations {
+  return bindOperations(client.transport, namespace);
 }
 
 export { bindOperations, operationTable, type Operations } from "./generated/operations.js";

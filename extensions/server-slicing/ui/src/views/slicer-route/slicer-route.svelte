@@ -25,9 +25,8 @@
   };
 
   // The API tab shows the address this page was served from, which is the one
-  // a machine on the same network reaches the server at. The namespace is the
-  // host's to choose, so it is read out of the page's own address.
-  const namespace = host.pageHref('slicer').split('/')[2] ?? '';
+  // a machine on the same network reaches the server at.
+  const { namespace } = host;
   const coreBase = `${window.location.origin}/api/v1`;
   const apiBase = `${coreBase}/modules/${namespace}`;
 

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/prusa3d/prusa-connect/sdk/extension"
 )
 
 // notice heads every generated file and names the input it came from.
@@ -24,6 +26,9 @@ type operationsTarget struct {
 	runtimeFrom string
 	typesFrom   string
 	description string
+	// namespace is the module the operations were generated for. Empty for the
+	// core, whose bindOperations takes the transport alone.
+	namespace string
 }
 
 var coreTarget = operationsTarget{
@@ -67,8 +72,27 @@ func renderOperationsFor(ops []operation, target operationsTarget) []byte {
 
 	b.WriteString("}\n\n")
 
-	b.WriteString("/** bindOperations closes every operation over the transport that sends it. */\n")
-	b.WriteString("export function bindOperations(transport: Transport): Operations {\n")
+	writeBind(&b, ops, target)
+
+	return b.Bytes()
+}
+
+// writeBind writes bindOperations. The core's closes each operation over the
+// transport. A module's also takes the namespace the module is installed
+// under, because that comes from the install path and not from the namespace
+// the client was generated for.
+func writeBind(b *bytes.Buffer, ops []operation, target operationsTarget) {
+	call := "operationTable[%s]"
+
+	if target.namespace == "" {
+		b.WriteString("/** bindOperations closes every operation over the transport that sends it. */\n")
+		b.WriteString("export function bindOperations(transport: Transport): Operations {\n")
+	} else {
+		writeRouting(b, target.namespace)
+
+		call = "route(operationTable[%s])"
+	}
+
 	b.WriteString("  return {\n")
 
 	for _, op := range ops {
@@ -77,14 +101,64 @@ func renderOperationsFor(ops []operation, target operationsTarget) []byte {
 			request = "request = {}"
 		}
 
-		fmt.Fprintf(&b, "    %s: (%s, signal) => transport.call(operationTable[%s], request, signal),\n",
+		fmt.Fprintf(b, "    %s: (%s, signal) => transport.call("+call+", request, signal),\n",
 			op.Name, request, tsString(op.ID))
 	}
 
 	b.WriteString("  };\n")
 	b.WriteString("}\n")
+}
 
-	return b.Bytes()
+// writeRouting writes what a module's bindOperations needs before its return:
+// the mount the table was generated under, and routeTo, which moves an
+// operation to another mount. Every path of the table starts with that mount,
+// because rebaseFragment puts it there, so the slice drops exactly that
+// segment. The trailing slash keeps a namespace that is a prefix or a suffix
+// of another one from matching it. The namespace grammar is the one
+// extension.Namespace.Validate holds a host's namespace to, so a value the
+// host could never give is refused before it reaches a URL.
+func writeRouting(b *bytes.Buffer, namespace string) {
+	// A label starts and ends with an alphanumeric, so the hyphens between fill
+	// the rest of its length.
+	const labelEnds = 2
+
+	label := "[a-z0-9](?:[a-z0-9-]{0," + strconv.Itoa(extension.MaxNameLen-labelEnds) + "}[a-z0-9])?"
+
+	b.WriteString("/** The mount every path of operationTable starts with. */\n")
+	fmt.Fprintf(b, "const generatedMount = %s;\n\n", tsString(mountOf(namespace)+"/"))
+
+	b.WriteString("// A module namespace is two or more DNS-1123 labels joined by dots: lowercase\n")
+	b.WriteString(
+		"// letters, digits and inner hyphens, at most " + strconv.Itoa(extension.MaxNameLen) + " bytes each.\n",
+	)
+	b.WriteString("const namespacePattern = /^" + label + "(?:\\." + label + ")+$/;\n\n")
+
+	b.WriteString("// routeTo returns the function that sends an operation to the mount of the\n")
+	b.WriteString("// namespace. The path parameters are filled by the transport, after it.\n")
+	b.WriteString("function routeTo(namespace: string | undefined): (operation: Operation) => Operation {\n")
+	b.WriteString("  if (namespace === undefined) return (operation) => operation;\n")
+	fmt.Fprintf(b, "  if (namespace.length > %d || !namespacePattern.test(namespace)) {\n", extension.MaxNamespaceLen)
+	b.WriteString("    throw new Error(\n")
+	b.WriteString("      `bindOperations: ${JSON.stringify(namespace)} is not a module namespace, ` +\n")
+	b.WriteString("        \"which is two or more lowercase DNS labels joined by dots\",\n")
+	b.WriteString("    );\n")
+	b.WriteString("  }\n")
+	b.WriteString("  const mount = `" + modulesMount + "/${namespace}/`;\n")
+	b.WriteString("  if (mount === generatedMount) return (operation) => operation;\n")
+	b.WriteString("  return (operation) => ({\n")
+	b.WriteString("    ...operation,\n")
+	b.WriteString("    path: mount + operation.path.slice(generatedMount.length),\n")
+	b.WriteString("  });\n")
+	b.WriteString("}\n\n")
+
+	b.WriteString("/**\n")
+	b.WriteString(" * bindOperations closes every operation over the transport that sends it.\n")
+	b.WriteString(" * A module installed under another namespace than the one its paths were\n")
+	b.WriteString(" * generated for passes it, and each request then goes to that mount. A\n")
+	b.WriteString(" * value that is not a module namespace throws.\n")
+	b.WriteString(" */\n")
+	b.WriteString("export function bindOperations(transport: Transport, namespace?: string): Operations {\n")
+	b.WriteString("  const route = routeTo(namespace);\n\n")
 }
 
 func descriptor(op operation) string {

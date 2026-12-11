@@ -1,3 +1,4 @@
+import { PrusaConnect } from '@prusa/connect';
 import { describe, expect, it, vi } from 'vitest';
 
 import { apiOn, VERB_PAUSE } from './api';
@@ -13,6 +14,7 @@ describe('the queue service', () => {
       client: { sendDeviceCommand } as unknown as Parameters<
         typeof apiOn
       >[0]['client'],
+      namespace: 'com.example.fork.simple-queue',
     });
     const uuid = vi.spyOn(crypto, 'randomUUID');
 
@@ -25,5 +27,33 @@ describe('the queue service', () => {
     expect(request.body.verb).toBe(VERB_PAUSE);
     expect(request.body.key).toMatch(/^[0-9a-f]{32}$/u);
     expect(uuid).not.toHaveBeenCalled();
+  });
+
+  it('reads its routes under the namespace the module is installed under', async () => {
+    const paths: string[] = [];
+    const client = new PrusaConnect({
+      auth: { kind: 'session' },
+      retryDelay: 0,
+      fetch: (input) => {
+        const address = input instanceof Request ? input.url : String(input);
+        paths.push(new URL(address, 'http://module.test').pathname);
+
+        return Promise.resolve(
+          new Response('{}', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        );
+      },
+    });
+
+    await apiOn({
+      client,
+      namespace: 'com.example.fork.simple-queue',
+    }).readBoard();
+
+    expect(paths).toEqual([
+      '/api/v1/modules/com.example.fork.simple-queue/queues',
+    ]);
   });
 });

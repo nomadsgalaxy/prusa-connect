@@ -29,6 +29,11 @@ try {
 methods it returns take the same request object and `AbortSignal` as the
 core's, and they send the client's credential.
 
+A module's namespace is set by the path it is installed under. A page passes
+`host.namespace` as the second argument, `bind(host.client, host.namespace)`.
+Without it every call goes to `com.github.aux.prusa3d.threemf`, which is wrong for a fork or a
+local build installed under another namespace.
+
 The three methods are `getProject`, `getProjectThumbnail` and `getProjectMesh`.
 [The module's README](../README.md) says what each answers and which codes
 it refuses with.

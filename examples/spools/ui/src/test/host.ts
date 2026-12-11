@@ -68,7 +68,7 @@ const answered = ({ status, body, contentType }: Answer): Response =>
 export const stubHost = (
   answers: readonly Answer[],
   principal = 'user:demo',
-  namespace = 'com.github.aux.prusa.spools',
+  namespace = 'com.github.aux.acme.spools',
 ): Stub => {
   // What the loader does before it imports a bundle: it reads the module's
   // own `locales/en.json` and merges it under the namespace

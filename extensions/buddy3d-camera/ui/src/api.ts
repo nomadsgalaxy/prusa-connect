@@ -24,12 +24,12 @@ export interface Buddy3dApi {
   readonly cameraType: string;
 }
 
-export const apiOn = (host: ModuleHost): Buddy3dApi => {
-  // The host writes a module page's address as /m/<namespace>/<path>.
-  const namespace = host.pageHref('cameras').split('/')[2] ?? '';
-
-  return { routes: bind(host.client), cameraType: `${namespace}/${CAMERA_TYPE}` };
-};
+export const apiOn = (
+  host: Pick<ModuleHost, 'client' | 'namespace'>,
+): Buddy3dApi => ({
+  routes: bind(host.client, host.namespace),
+  cameraType: `${host.namespace}/${CAMERA_TYPE}`,
+});
 
 /**
  * The sentence this module's own refusal carries. The client reads only a
