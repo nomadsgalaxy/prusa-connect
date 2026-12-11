@@ -5,6 +5,7 @@
   import PrinterInfoPanel from './printer-info-panel.svelte';
   import type {
     PrinterAdministration,
+    PrinterGroupsPort,
     PrinterHistorySource,
     PrintRow,
   } from './types';
@@ -307,6 +308,34 @@
     ),
     jobsLoaded: false,
   };
+
+  // The printer sits in the showroom; the annex is offered to put it in.
+  const showroom = {
+    id: 'g-showroom',
+    name: 'Showroom',
+    devices: [healthy.id],
+    administer: true,
+    default: false,
+    manage: true,
+  };
+  const groups: PrinterGroupsPort = {
+    items: [
+      showroom,
+      {
+        id: 'g-annex',
+        name: 'Annex',
+        devices: [],
+        administer: true,
+        default: true,
+        manage: true,
+      },
+    ],
+    loaded: true,
+    error: undefined,
+    writing: false,
+    groupsOf: (id) => (id === healthy.id ? [showroom] : []),
+    place: () => Promise.resolve(),
+  };
 </script>
 
 <!-- A printer with nothing wrong. -->
@@ -335,6 +364,17 @@
 <!-- A reader who may look and not touch: no tag controls, no Danger zone. -->
 <Story name="Read Only" asChild>
   <PrinterInfoPanel device={healthy} history={loaded} {recent} />
+</Story>
+
+<!-- An administrator sees the groups this printer is in and may add it to another. -->
+<Story name="In A Group" asChild>
+  <PrinterInfoPanel
+    device={healthy}
+    history={loaded}
+    {recent}
+    {administration}
+    {groups}
+  />
 </Story>
 
 <!-- A host that reads only the jobs operation. -->

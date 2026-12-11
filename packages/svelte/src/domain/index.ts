@@ -183,6 +183,7 @@ export {
   validDashboardName,
 } from './dashboard';
 export {
+  ACCESS_LEVEL,
   type AccessChoice,
   type AccessLock,
   type AccessOption,
