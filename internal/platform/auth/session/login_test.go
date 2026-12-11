@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -402,5 +403,8 @@ func (r *recordedSubjects) List(context.Context) ([]auth.OIDCSubject, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return slices.Collect(maps.Values(r.rows)), nil
+	// The same order as the store: first sign-in first, then by principal.
+	return slices.SortedFunc(maps.Values(r.rows), func(a, b auth.OIDCSubject) int {
+		return cmp.Or(a.FirstSeen.Compare(b.FirstSeen), strings.Compare(a.Principal, b.Principal))
+	}), nil
 }
