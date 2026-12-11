@@ -222,6 +222,10 @@ type DeviceFleet interface {
 // Device is one printer on the wire: what it said it is, what this server
 // resolved it can do, and the state it last reported.
 type Device struct {
+	// DriverActivation belongs to this rendered entry, never a later reconnect.
+	// It is private host metadata and is absent from every HTTP/SDK response.
+	DriverActivation string `json:"-"`
+
 	// Kind is what type of device this is, from the closed set the core owns.
 	// It is `printer` on every record this build serves, and it is published so
 	// that a client reading a fleet from a federated peer running a newer core

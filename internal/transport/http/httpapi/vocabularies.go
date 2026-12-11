@@ -316,7 +316,7 @@ func (c *capabilityCache) load() (capabilitiesBody, error) {
 // registerVocabularies mounts the index and one operation per vocabulary. Each
 // reads the same accessor the generated page reads, so the page and the
 // endpoint cannot differ.
-func registerVocabularies(api huma.API, states devicestate.Installed, models profile.Catalogue) {
+func registerVocabularies(api huma.API, states devicestate.Source, models profile.Catalogue) {
 	capabilities := &capabilityCache{}
 
 	registerVocabularyIndex(api)

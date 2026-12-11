@@ -224,6 +224,9 @@ type Resolver struct {
 
 	mu     sync.Mutex
 	epochs map[string]uint64
+	// epochSource is the stable driver-instance resolver whose clock a new
+	// immutable profile snapshot shares. It is always a root, never a chain.
+	epochSource *Resolver
 }
 
 // coveredModelsLogged bounds the model list the unmatched warning carries. A
@@ -253,6 +256,17 @@ func NewResolver(profiles profile.Registry, log *slog.Logger) *Resolver {
 		log:      log,
 		epochs:   map[string]uint64{},
 	}
+}
+
+// WithProfiles returns an independent profile snapshot on this driver's epoch
+// clock. Replacing installed data must not make reconnect reuse an old epoch.
+func (r *Resolver) WithProfiles(profiles profile.Registry) *Resolver {
+	out := NewResolver(profiles.Clone(), r.log)
+	out.epochSource = r
+	if r.epochSource != nil {
+		out.epochSource = r.epochSource
+	}
+	return out
 }
 
 // Arrive resolves a printer that has just connected, on an epoch of its own.
@@ -347,6 +361,9 @@ func (r *Resolver) Resolve(
 // and a set cached under the first one would look current again. The table
 // costs one counter per unit the host has ever admitted.
 func (r *Resolver) nextEpoch(identity connectorapi.Identity) uint64 {
+	if r.epochSource != nil {
+		return r.epochSource.nextEpoch(identity)
+	}
 	key := unitKey(identity)
 
 	r.mu.Lock()

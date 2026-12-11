@@ -8,14 +8,17 @@ import (
 )
 
 // DriverBlock is a driver module's driver block as its manifest wrote it
-// (ADR-20261123-sat rule 3). Both halves are JSON with connectorapi's names,
+// (ADR-20261123-sat rule 3). Dialect and baseline use connectorapi's names,
 // such as has_limit, so a YAML file holds them in that same shape: they are
-// read and written through JSON in both files.
+// read and written through JSON in both files. Optional profiles retain their
+// versioned registry shape.
 type DriverBlock struct {
 	// Dialect is a connectorapi.Dialect in JSON.
 	Dialect json.RawMessage `json:"dialect" yaml:"dialect"`
 	// Baseline is a connectorapi.Set in JSON.
 	Baseline json.RawMessage `json:"baseline" yaml:"baseline"`
+	// Profiles is the optional inline registry from the reviewed artifact.
+	Profiles json.RawMessage `json:"profiles,omitempty" yaml:"profiles,omitempty"`
 }
 
 // driverJSON is DriverBlock with no methods, so encoding it does not recurse.

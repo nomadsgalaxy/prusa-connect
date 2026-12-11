@@ -38,12 +38,15 @@ func NewClient() *Client {
 
 // HostMethods are the names Handlers answers, for a manifest's require block.
 func HostMethods() []wirerpc.Method {
-	return []wirerpc.Method{MethodState, MethodCapabilities, MethodEnded, MethodContent, MethodProgress}
+	return []wirerpc.Method{MethodState, MethodCapabilities, MethodEnded, MethodContent, MethodProgress, MethodFeatures}
 }
 
 // Handlers answer the calls the module makes on the host.
 func (c *Client) Handlers() wirerpc.Methods {
 	return wirerpc.Methods{
+		MethodFeatures: func(context.Context, wirerpc.Call) (any, error) {
+			return Features{Probe: true}, nil
+		},
 		MethodState:        c.state,
 		MethodCapabilities: c.capabilities,
 		MethodEnded:        c.ended,
@@ -84,6 +87,9 @@ func (c *Client) Connect(
 
 	s.identity = connected.Identity
 	s.caps, s.epoch = s.held(connected.Capabilities), connected.Epoch
+	if connected.Probe != nil && *connected.Probe != nil {
+		s.probe = s.held(*connected.Probe).Clone()
+	}
 
 	go func() {
 		select {
@@ -247,6 +253,7 @@ type remoteSession struct {
 	identity connectorapi.Identity
 	ceiling  connectorapi.Set
 	caps     connectorapi.Set
+	probe    connectorapi.Set
 	epoch    uint64
 	states   chan connectorapi.StatePatch
 	ended    bool
@@ -265,6 +272,9 @@ func (s *remoteSession) held(set connectorapi.Set) connectorapi.Set {
 }
 
 func (s *remoteSession) Identity() connectorapi.Identity { return s.identity }
+
+// Probe returns the optional handshake probe, bounded by the host's profile.
+func (s *remoteSession) Probe() connectorapi.Set { return s.probe.Clone() }
 
 func (s *remoteSession) Capabilities() (connectorapi.Set, uint64) {
 	s.mu.Lock()

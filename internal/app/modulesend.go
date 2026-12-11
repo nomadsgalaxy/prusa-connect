@@ -24,6 +24,9 @@ func (f moduleFleet) Send(
 		return deviceapi.Sent{}, err
 	}
 
+	if err = f.checkDeclaration(ctx, who, params.ID); err != nil {
+		return deviceapi.Sent{}, err
+	}
 	if params.Storage == deviceapi.ModuleDataStorage {
 		if f.data == "" {
 			return deviceapi.Sent{}, fmt.Errorf("%w: %s was granted no data directory, so it has no %s",

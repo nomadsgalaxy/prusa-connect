@@ -153,8 +153,17 @@ func (m *Module) connect(ctx context.Context, call wirerpc.Call) (any, error) {
 
 	go m.pump(params.Session, one)
 
+	var probe *connectorapi.Set
+	if reporter, ok := session.(connectorapi.ReportsProbe); ok {
+		if reported := reporter.Probe(); reported != nil {
+			copy := reported.Clone()
+			probe = &copy
+		}
+	}
+
 	return Connected{
 		Identity: session.Identity(), Capabilities: caps, Epoch: epoch, Parts: partsOf(session),
+		Probe: probe,
 	}, nil
 }
 

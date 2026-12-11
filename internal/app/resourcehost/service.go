@@ -54,9 +54,10 @@ const hardLimitMarginPercent = 25
 // type is built from registry.Spec, and a service type is registered in no
 // build of this binary.
 type serviceSpec struct {
-	typeName  string
-	namespace string
-	service   install.Service
+	activation string
+	typeName   string
+	namespace  string
+	service    install.Service
 	// module is what the module's own manifest said about itself when it was
 	// installed, and nil for an instance that is not a module. It is what the
 	// running child is held to; see manifestOf.
@@ -80,12 +81,13 @@ func serviceOf(declared resource.Declaration) *serviceSpec {
 	budget, _ := resource.BudgetOf(declared.Spec)
 
 	return &serviceSpec{
-		typeName:  declared.Spec.Type,
-		namespace: namespace,
-		service:   *declared.Spec.Service,
-		module:    declared.Spec.Module,
-		config:    declared.Spec.Config,
-		budget:    budget.Bytes,
+		activation: DeclarationStamp(declared),
+		typeName:   declared.Spec.Type,
+		namespace:  namespace,
+		service:    *declared.Spec.Service,
+		module:     declared.Spec.Module,
+		config:     declared.Spec.Config,
+		budget:     budget.Bytes,
 	}
 }
 
@@ -237,7 +239,8 @@ func buildService(
 	}
 
 	target := &serviceChild{
-		child: child, cancel: cancel, ask: ask, document: document, bundle: bundle, database: configured.Database,
+		activation: declared.activation,
+		child:      child, cancel: cancel, ask: ask, document: document, bundle: bundle, database: configured.Database,
 		routes: child.OpenAPI(), stopped: make(chan struct{}), log: handle.Logger, instance: instance,
 	}
 
@@ -479,8 +482,9 @@ func (l *liveChildren) kill() []error {
 // serviceChild is one instance running out of process: the child, and the
 // cancel that ends the context bounding its process.
 type serviceChild struct {
-	child  *wirehost.Child
-	cancel context.CancelFunc
+	activation string
+	child      *wirehost.Child
+	cancel     context.CancelFunc
 
 	// ask is how long the child is given to stop on its own, the same budget
 	// wirehost.Options.Stop got. Close arms the kill on it, so the wait for a

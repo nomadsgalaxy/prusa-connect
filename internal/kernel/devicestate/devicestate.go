@@ -90,6 +90,9 @@ type key struct {
 	connector connectorapi.TypeName
 }
 
+// Source supplies a coherent installed snapshot for one read.
+type Source interface{ Declarations() []Declaration }
+
 // Installed is the state sets the host placed.
 //
 // The zero value declares nothing, which is what a deployment with no adapter

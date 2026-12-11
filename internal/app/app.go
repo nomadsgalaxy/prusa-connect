@@ -426,6 +426,8 @@ func serveOver(
 	// them runs until the Reload below.
 	supervision.fleets.bind(fleet)
 	supervision.fleets.bindStates(states)
+	declarations := &driverDeclarations{log: logger, document: store.EffectiveDocument, status: supervision.host.Status, activation: supervision.host.DriverDeclaration, base: states}
+	supervision.fleets.declarations = declarations
 	supervision.fleets.bindAdmission(&admissions, graph)
 
 	// A sink that takes samples is handed the whole tree of each printer it
@@ -534,7 +536,7 @@ func serveOver(
 	// the device plane does, because the defer above was registered first: a
 	// loop still running while fleet.Close tears sessions down would dial a
 	// printer into a plane that is shutting.
-	drivers := moduleDrivers{store: store, host: supervision.host, plane: fleet, log: logger}
+	drivers := moduleDrivers{store: store, host: supervision.host, plane: fleet, log: logger, declarations: declarations}
 	supervision.host.HoldDrivers(fleet.printingOn)
 	dials := startDialling(ctx, logger, built.dialled, drivers.lookup)
 	defer dials.stop()
@@ -722,7 +724,7 @@ func serveOver(
 		),
 		Registrations:    admissions,
 		PrinterAuthority: printerAuthority(core.Frontend, opts.ConfigPath),
-		DeviceStates:     states,
+		DeviceStates:     declarations,
 		// A module's own HTTP surface, under /api/v1/modules/<namespace>/, and
 		// the graph that decides who may reach one. They are passed together
 		// because httpapi refuses a module plane with no graph behind it: a

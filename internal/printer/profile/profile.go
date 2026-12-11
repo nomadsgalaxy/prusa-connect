@@ -154,6 +154,9 @@ func Builtin() (Registry, error) {
 	return registry.clone(), nil
 }
 
+// Clone returns an independent registry for a resolver or lifecycle snapshot.
+func (r Registry) Clone() Registry { return r.clone() }
+
 // clone deep-copies everything a caller can reach and write: the profile slice,
 // each profile's capability map, and the supported values inside it. Every other
 // field is a string, an int or a bool.

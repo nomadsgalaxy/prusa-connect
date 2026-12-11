@@ -564,6 +564,9 @@ func installableUnder(kind ref.Kind, declared manifest.Manifest) error {
 		if _, err := driverOf(declared.Driver.Dialect, declared.Driver.Baseline); err != nil {
 			return err
 		}
+		if _, err := moduleProfiles(declared.Driver.Profiles); err != nil {
+			return err
+		}
 	}
 
 	offered := ref.KindRuntimes(kind)

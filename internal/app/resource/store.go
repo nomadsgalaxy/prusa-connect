@@ -674,6 +674,12 @@ func (s *Store) reconcile(ctx context.Context, next Document) error {
 
 	plan := Diff(previous, s.effective(next))
 	moved := !slices.EqualFunc(s.current.Endpoints, next.Endpoints, sameEndpoint)
+	for _, step := range plan.Steps {
+		if step.Ref.Kind() == ref.KindDriver {
+			moved = true
+			break
+		}
+	}
 	s.current = next
 
 	// The watcher is called after the document is adopted, so a watcher that
@@ -937,4 +943,12 @@ func renderOverlay(overlay overlayFile) ([]byte, error) {
 	}
 
 	return append(encoded, '\n'), nil
+}
+
+// EffectiveDocument is the last adopted declaration after host/module holds.
+// Consumers read it but do not mutate its slices, as with Document.
+func (s *Store) EffectiveDocument() Document {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.effective(s.current)
 }

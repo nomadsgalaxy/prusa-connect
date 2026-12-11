@@ -242,7 +242,7 @@ func (r *remote) Connect(
 	return r.client.Connect(ctx, r.peer, r.gone, endpoint, profile)
 }
 
-func overTheWire(t *testing.T, driver *memDriver) connectorapi.Driver {
+func overTheWire(t *testing.T, driver connectorapi.Driver) connectorapi.Driver {
 	t.Helper()
 
 	return overTheWireGone(t, driver, nil)
@@ -250,7 +250,7 @@ func overTheWire(t *testing.T, driver *memDriver) connectorapi.Driver {
 
 // overTheWireGone runs driver in a module at one end of a pipe and returns the
 // host's view of it from the other end.
-func overTheWireGone(t *testing.T, driver *memDriver, gone <-chan struct{}) connectorapi.Driver {
+func overTheWireGone(t *testing.T, driver connectorapi.Driver, gone <-chan struct{}) connectorapi.Driver {
 	t.Helper()
 
 	hostEnd, childEnd := duplex(t)

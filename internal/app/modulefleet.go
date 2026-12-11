@@ -33,7 +33,8 @@ import (
 // granted that instance and no other. The resolution is the listing's own: the
 // same walk answers a person and a module, and neither can widen it.
 type moduleFleet struct {
-	fleet moduleDevices
+	declarations *driverDeclarations
+	fleet        moduleDevices
 	// admissions is nil until the connectors are mounted, and stays nil in a
 	// deployment whose connectors keep no registration table. Either answers
 	// ErrNoRegistration for every code.
@@ -79,11 +80,12 @@ type moduleDevices interface {
 // run with no fleet, which the tests do, reads CodeMethodNotFound rather than
 // a nil.
 type moduleFleets struct {
-	fleet      moduleDevices
-	states     map[string]connectorapi.StateSet
-	admissions *registrations
-	grants     httpapi.GrantStore
-	log        *refusalLog
+	declarations *driverDeclarations
+	fleet        moduleDevices
+	states       map[string]connectorapi.StateSet
+	admissions   *registrations
+	grants       httpapi.GrantStore
+	log          *refusalLog
 }
 
 // bind fills the holder. It runs once, before any module starts.
@@ -128,13 +130,14 @@ func (m *moduleFleets) forModule(module resourcehost.Module) deviceapi.Fleet {
 	}
 
 	return moduleFleet{
-		fleet:      m.fleet,
-		states:     m.states,
-		admissions: m.admissions,
-		grants:     m.grants,
-		standing:   standingOf(module),
-		data:       module.Data,
-		log:        m.log,
+		declarations: m.declarations,
+		fleet:        m.fleet,
+		states:       m.states,
+		admissions:   m.admissions,
+		grants:       m.grants,
+		standing:     standingOf(module),
+		data:         module.Data,
+		log:          m.log,
 	}
 }
 
@@ -422,6 +425,9 @@ func (f moduleFleet) Print(
 		}
 	}
 
+	if err = f.checkDeclaration(ctx, who, params.ID); err != nil {
+		return deviceapi.Started{}, err
+	}
 	if params.Storage == deviceapi.ModuleDataStorage {
 		if f.data == "" {
 			return deviceapi.Started{}, fmt.Errorf("%w: %s was granted no data directory, so it has no %s",
@@ -768,6 +774,9 @@ func (f moduleFleet) device(device httpapi.Device) deviceapi.Device {
 	out := moduleDevice(device)
 
 	set, declared := f.states[device.Driver]
+	if f.declarations != nil {
+		set, declared = f.declarations.stateFor(device)
+	}
 	if !declared {
 		return out
 	}

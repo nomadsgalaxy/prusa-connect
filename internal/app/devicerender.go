@@ -259,6 +259,7 @@ func (e *device) render(
 	}
 
 	return httpapi.Device{
+		DriverActivation: e.declaration,
 		// The plane names the kind, because the plane is what admitted the
 		// device and knows what type it is.
 		Kind: ref.KindPrinter.String(),

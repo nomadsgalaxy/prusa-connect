@@ -245,6 +245,7 @@ func (s Spec) Equal(other Spec) bool {
 		s.Enabled == other.Enabled &&
 		s.Required == other.Required &&
 		s.installMode() == other.installMode() &&
+		s.driverMode() == other.driverMode() &&
 		s.memoryMiB() == other.memoryMiB() &&
 		s.OnOverMemory() == other.OnOverMemory() &&
 		s.switchOff().Equal(other.switchOff()) &&
@@ -288,7 +289,7 @@ func (s Spec) switchOff() install.SwitchOff {
 func (s Spec) Digest() string {
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%t\x00%t\x00%s%s%s%s",
 		s.Type, s.Enabled, s.Required, s.Config,
-		s.installMode(), s.readsMode(), s.moduleFacts()))
+		s.installMode()+s.driverMode(), s.readsMode(), s.moduleFacts()))
 
 	return hex.EncodeToString(sum[:])
 }
@@ -563,4 +564,13 @@ func canonicalJSON(raw []byte) (json.RawMessage, error) {
 	}
 
 	return canonical, nil
+}
+
+// driverMode binds declaration semantics to generation and planned restart.
+func (s Spec) driverMode() string {
+	if s.Module == nil || s.Module.Driver == nil {
+		return ""
+	}
+	raw, _ := json.Marshal(s.Module.Driver)
+	return "\x00driver=" + string(raw)
 }

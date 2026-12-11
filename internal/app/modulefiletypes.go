@@ -75,5 +75,5 @@ func driverBlockOf(offered *manifest.Driver) *install.DriverBlock {
 		return nil
 	}
 
-	return &install.DriverBlock{Dialect: offered.Dialect, Baseline: offered.Baseline}
+	return &install.DriverBlock{Dialect: slices.Clone(offered.Dialect), Baseline: slices.Clone(offered.Baseline), Profiles: slices.Clone(offered.Profiles)}
 }

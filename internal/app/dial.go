@@ -254,6 +254,17 @@ func (d *dials) dial(ctx context.Context, endpoint resource.Endpoint, connector 
 	attempt := 0
 
 	for ctx.Err() == nil {
+		if _, static := d.connectors[endpoint.Connector]; !static && d.modules != nil {
+			current, ok := d.modules(endpoint.Connector)
+			if !ok {
+				attempt++
+				if !supervisor.SleepFor(ctx, d.backoff.Delay(attempt)) {
+					return
+				}
+				continue
+			}
+			connector = current
+		}
 		if d.once(ctx, log, endpoint, connector, attempt) {
 			attempt = 0
 		}

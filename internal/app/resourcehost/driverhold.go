@@ -42,7 +42,7 @@ func (h *Host) held(step resource.Step) bool {
 	switch {
 	case printing == nil, !running:
 		return false
-	case step.Outcome != resource.OutcomeStop && step.Outcome != resource.OutcomeRestart &&
+	case step.Outcome != resource.OutcomeStart && step.Outcome != resource.OutcomeStop && step.Outcome != resource.OutcomeRestart &&
 		step.Outcome != resource.OutcomeReplace:
 		return false
 	}

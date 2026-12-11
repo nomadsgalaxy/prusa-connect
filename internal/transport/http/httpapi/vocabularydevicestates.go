@@ -80,7 +80,7 @@ type deviceStateTransition struct {
 // An identity and no grant. A caller this server resolved is a caller of the
 // deployment that runs the machine, and ADR-20260827-rqc rule 7 has no read scope finer
 // than an origin to hold this to.
-func registerDeviceStateVocabulary(api huma.API, installed devicestate.Installed) {
+func registerDeviceStateVocabulary(api huma.API, installed devicestate.Source) {
 	register(api, huma.Operation{
 		OperationID: "get-device-state-vocabulary",
 		Method:      http.MethodGet,
@@ -115,7 +115,10 @@ func registerDeviceStateVocabulary(api huma.API, installed devicestate.Installed
 // deviceStateEntries is the projection, separate from the read so a test can
 // exercise it against a set it placed. A server whose mounted connectors
 // declared no state set answers an empty list.
-func deviceStateEntries(installed devicestate.Installed) []deviceStateKindEntry {
+func deviceStateEntries(installed devicestate.Source) []deviceStateKindEntry {
+	if installed == nil {
+		return []deviceStateKindEntry{}
+	}
 	declarations := installed.Declarations()
 
 	out := make([]deviceStateKindEntry, 0, len(declarations))

@@ -29,16 +29,19 @@ var errDriverModuleDown = errors.New("the driver module is not serving")
 // resource host's service child has it.
 type driverPeer interface {
 	DriverPeer() (driverwire.Peer, <-chan struct{})
+	DriverDeclaration() string
 }
 
 // moduleDriver is a printer driver that runs in a module process
 // (ADR-20261123-sat). The host reaches it as it reaches a builtin driver, and
 // the dial supervisor cannot tell the two apart.
 type moduleDriver struct {
-	instance ref.Ref
-	baseline connectorapi.Set
-	host     *resourcehost.Host
-	client   *driverwire.Client
+	declarations *driverDeclarations
+	stamp        string
+	instance     ref.Ref
+	baseline     connectorapi.Set
+	host         *resourcehost.Host
+	client       *driverwire.Client
 }
 
 func (m *moduleDriver) Baseline() connectorapi.Set { return m.baseline.Clone() }
@@ -48,6 +51,9 @@ func (m *moduleDriver) Baseline() connectorapi.Set { return m.baseline.Clone() }
 func (m *moduleDriver) Connect(
 	ctx context.Context, endpoint connectorapi.Endpoint, profile connectorapi.Set,
 ) (connectorapi.Session, error) {
+	if m.declarations != nil && !m.declarations.current(m.instance.ID(), m.stamp) {
+		return nil, errDriverModuleDown
+	}
 	runner, declared := m.host.Supervising(ref.KindDriver)[m.instance]
 	if !declared {
 		return nil, fmt.Errorf("%w: %s", errDriverModuleDown, m.instance)
@@ -62,7 +68,7 @@ func (m *moduleDriver) Connect(
 	// printer that is booting, which is longer than a supervised call may take.
 	running, err := supervisor.Call(ctx, runner, "connect", func(_ context.Context, target any) (reached, error) {
 		child, ok := target.(driverPeer)
-		if !ok {
+		if !ok || (m.declarations != nil && child.DriverDeclaration() != m.stamp) {
 			return reached{}, fmt.Errorf("%w: %s runs no process", errDriverModuleDown, m.instance)
 		}
 
@@ -79,6 +85,13 @@ func (m *moduleDriver) Connect(
 		return nil, fmt.Errorf("%s: %w", m.instance, err)
 	}
 
+	if m.declarations != nil {
+		if !m.declarations.current(m.instance.ID(), m.stamp) {
+			_ = session.Close()
+			return nil, errDriverModuleDown
+		}
+		session = &declaredSession{Session: session, declarations: m.declarations, name: m.instance.ID(), stamp: m.stamp}
+	}
 	return session, nil
 }
 
@@ -86,10 +99,11 @@ func (m *moduleDriver) Connect(
 // declarations as they stand when the endpoint is dialled. A module installed
 // while the server runs is dialled with no restart.
 type moduleDrivers struct {
-	store *resource.Store
-	host  *resourcehost.Host
-	plane *devices
-	log   *slog.Logger
+	declarations *driverDeclarations
+	store        *resource.Store
+	host         *resourcehost.Host
+	plane        *devices
+	log          *slog.Logger
 }
 
 // lookup builds the dialled half of the driver module declared under name,
@@ -117,20 +131,36 @@ func (m moduleDrivers) lookup(name string) (dialledConnector, bool) {
 
 		connector := connectorapi.Ref(name)
 
-		// A module driver ships no profile registry, so its whole baseline
-		// applies (ADR-20261123-sat rule 13).
+		// Omission retains the released no-profile fallback. An inline registry
+		// is read only through the installed declaration provider.
 		resolver := capability.NewResolver(profile.Registry{}, m.log)
+		stamp := ""
+		if m.declarations != nil {
+			row, ok := m.declarations.binding(name)
+			if !ok {
+				return dialledConnector{}, false
+			}
+			resolver = row.resolver
+			baseline = row.baseline.Clone()
+			stamp = row.stamp
+		}
+		arriving := m.plane.Arrivals(connector, baseline, resolver, authz.DeviceKindPrinter)
+		if concrete, ok := arriving.(arrivals); ok {
+			concrete.declaration = stamp
+			arriving = concrete
+		}
 
 		return dialledConnector{
 			ref: connector,
 			driver: &moduleDriver{
-				instance: instance,
+				instance:     instance,
+				declarations: m.declarations, stamp: stamp,
 				baseline: baseline,
 				host:     m.host,
 				client:   m.host.DriverClient(instance),
 			},
 			baseline: baseline,
-			arrivals: m.plane.Arrivals(connector, baseline, resolver, authz.DeviceKindPrinter),
+			arrivals: arriving,
 		}, true
 	}
 
@@ -208,4 +238,22 @@ func strictJSON(raw []byte, out any) error {
 	decoder.DisallowUnknownFields()
 
 	return decoder.Decode(out) //nolint:wrapcheck // the caller names the half it read
+}
+
+// declaredSession keeps reads and reconciliation on a held old process, but
+// refuses new start/ready commands after its declaration loses authority.
+// Existing print control remains on the old resolved ceiling during a hold.
+// The original session remains reachable for optional read interfaces.
+type declaredSession struct {
+	connectorapi.Session
+	declarations *driverDeclarations
+	name, stamp  string
+}
+
+func (s *declaredSession) Unwrap() connectorapi.Session { return s.Session }
+func (s *declaredSession) Do(ctx context.Context, command connectorapi.Command) (connectorapi.Result, error) {
+	if (command.Verb == connectorapi.VerbSetPrinterReady || command.Verb == connectorapi.CorePrefix+"command.start_print") && !s.declarations.current(s.name, s.stamp) {
+		return connectorapi.Result{}, errDriverModuleDown
+	}
+	return s.Session.Do(ctx, command)
 }

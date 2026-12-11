@@ -44,6 +44,9 @@ const (
 // The calls a driver module makes on the host. A module names them in its
 // manifest's require block with the core- prefix, as core-driver.state.
 const (
+	// MethodFeatures answers Features, so a module can require optional host
+	// behaviour before it is installed or opens a printer connection.
+	MethodFeatures wirerpc.Method = "driver.features"
 	// MethodState carries state patches of one session.
 	MethodState wirerpc.Method = "driver.state"
 	// MethodCapabilities carries a session's new capability set and epoch.
@@ -56,6 +59,12 @@ const (
 	// MethodProgress reports how far an upload has gone.
 	MethodProgress wirerpc.Method = "driver.progress"
 )
+
+// Features names the optional driver contracts this host implements.
+type Features struct {
+	// Probe means Connected.Probe reaches the host's capability resolver.
+	Probe bool `json:"probe"`
+}
 
 // The error codes of this contract.
 const (
@@ -113,6 +122,9 @@ type Connected struct {
 	Capabilities connectorapi.Set      `json:"capabilities"`
 	Epoch        uint64                `json:"epoch"`
 	Parts        Parts                 `json:"parts"`
+	// Probe preserves ReportsProbe across the process boundary. A missing
+	// field means no probe; a pointer to an empty set removes every capability.
+	Probe *connectorapi.Set `json:"probe,omitempty"`
 }
 
 // SessionParams name a session, for a call that takes nothing else.

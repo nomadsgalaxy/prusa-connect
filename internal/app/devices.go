@@ -248,10 +248,11 @@ type devices struct {
 // the state tree the driver's patches build up, and what the connection under
 // it has cost.
 type device struct {
-	id       string
-	driver   string
-	identity connectorapi.Identity
-	session  *capability.Session
+	declaration string
+	id          string
+	driver      string
+	identity    connectorapi.Identity
+	session     *capability.Session
 	// since is when this activation's session was filed. It is fixed for the
 	// life of the entry, so it is read without the lock below.
 	since time.Time
@@ -359,10 +360,11 @@ const (
 // bounds a device those profiles do not cover. One resolver shared by every
 // driver would hold every dialect's unknown devices to one dialect's data.
 type arrivals struct {
-	plane    *devices
-	driver   connectorapi.Ref
-	baseline connectorapi.Set
-	resolver *capability.Resolver
+	declaration string
+	plane       *devices
+	driver      connectorapi.Ref
+	baseline    connectorapi.Set
+	resolver    *capability.Resolver
 	// kind is the device kind this driver's machines are registered under, and
 	// therefore the kind their verbs are classified against. The empty value
 	// is printer, so a device registered with no kind is a printer.
@@ -640,17 +642,18 @@ func (d *devices) arrived(
 	named, tagged := d.operatorFacts(id)
 
 	entry := &device{
-		id:       id,
-		driver:   driver.String(),
-		identity: identity,
-		session:  capability.Wrap(session, resolution),
-		state:    map[string]json.RawMessage{},
-		name:     named,
-		tags:     tagged,
-		budget:   d.treeBudget(),
-		since:    time.Now(),
-		lastSeen: time.Now(),
-		pictures: make(chan struct{}, 1),
+		declaration: host.declaration,
+		id:          id,
+		driver:      driver.String(),
+		identity:    identity,
+		session:     capability.Wrap(session, resolution),
+		state:       map[string]json.RawMessage{},
+		name:        named,
+		tags:        tagged,
+		budget:      d.treeBudget(),
+		since:       time.Now(),
+		lastSeen:    time.Now(),
+		pictures:    make(chan struct{}, 1),
 	}
 
 	// capability.As finds the counters on the driver's session, also inside the

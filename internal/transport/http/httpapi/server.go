@@ -416,7 +416,7 @@ type Config struct {
 	// It is a value and not an interface because it is a table the host built
 	// once and never a store: it is read from what was installed and never from
 	// a running module.
-	DeviceStates devicestate.Installed
+	DeviceStates devicestate.Source
 	// DeviceModels is the device-model catalogue as the host placed it at
 	// start: the core's rows and the rows the drivers in this build declared.
 	// The zero value serves the core's rows alone.

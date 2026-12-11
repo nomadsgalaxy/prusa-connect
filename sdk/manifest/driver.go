@@ -14,8 +14,9 @@ const KindDriver = "driver"
 // driver before its process runs. The host reads it at install and never from
 // the process (ADR-20261123-sat rule 3).
 //
-// Both halves are JSON in the shape sdk/connectorapi defines, and they stay
-// JSON here. The host decodes and checks them, so a package that reads a
+// Dialect and baseline use the shape sdk/connectorapi defines, and stay
+// JSON here. Profiles use the existing versioned registry shape. The host
+// decodes and checks all three, so a package that reads a
 // manifest does not reach the printer contract.
 type Driver struct {
 	// Dialect is a connectorapi.Dialect: what an endpoint needs, the models,
@@ -23,6 +24,9 @@ type Driver struct {
 	Dialect json.RawMessage `json:"dialect"`
 	// Baseline is a connectorapi.Set: what the driver can do for any printer.
 	Baseline json.RawMessage `json:"baseline"`
+	// Profiles is an optional inline schema-1 capability profile registry.
+	// The host validates its semantics before installing the artifact.
+	Profiles json.RawMessage `json:"profiles,omitempty"`
 }
 
 // readDriver reads the driver block, and answers nil for a module that has
@@ -50,6 +54,10 @@ func readDriver(tree map[string]any) (*Driver, error) {
 		if !bytes.HasPrefix(bytes.TrimSpace(half), []byte("{")) {
 			return nil, fmt.Errorf("%w: driver.%s is missing, expected a mapping", ErrInvalid, key)
 		}
+	}
+
+	if err := ValidateDriverProfiles(held.Profiles); err != nil {
+		return nil, err
 	}
 
 	return &held, nil
