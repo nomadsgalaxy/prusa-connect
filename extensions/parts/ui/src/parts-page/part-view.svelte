@@ -44,7 +44,7 @@
   import type { PrintRequest } from '@prusa/connect-ui/domain';
 
   import { faultText } from '../faults';
-  import { TOP } from '../navigation.svelte';
+  import { TABS, tabOf, TOP } from '../navigation.svelte';
   import { fileThumbnail, isPrintable, pictureUrl } from '../presentation';
   import type { PartFile } from '../parts';
   import { heldSession } from '../session';
@@ -64,7 +64,11 @@
   /** The code the module answers for a part it does not hold. */
   const NOT_FOUND = 'parts/PART_NOT_FOUND';
 
-  let tab = $state('overview');
+  // The open tab rides in the address, like the folder and the part, so the
+  // back button returns to it. An empty tab is the first one, Overview.
+  const tab = $derived(
+    navigation.spot.tab === '' ? TABS[0] : navigation.spot.tab,
+  );
   let editing = $state(false);
   let versioning = $state(false);
   /** What a drop onto the page hands the version dialog. */
@@ -208,7 +212,7 @@
             {tabs}
             active={tab}
             onChange={(next: string) => {
-              tab = next;
+              navigation.openTab(tabOf(next));
             }}
           />
         {/if}
@@ -358,7 +362,7 @@
       dropped = [];
     }}
     onSaved={() => {
-      tab = 'files';
+      navigation.openTab('files');
     }}
   />
 {/if}

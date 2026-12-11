@@ -42,6 +42,7 @@
                   part: undefined,
                   q: navigation.spot.q,
                   tag: chosen === tag.tag ? '' : tag.tag,
+                  tab: '',
                 }}
                 current={chosen === tag.tag}
                 label={t('parts.tags.filter', {

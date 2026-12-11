@@ -98,8 +98,10 @@
 
     if (await catalogue.changePart(editing.id, draft)) {
       onClose();
-      // A part moved to another folder is shown in the folder it is in now.
-      if (inside !== editing.folder) navigation.openPart(editing.id, inside);
+      // A part moved to another folder is shown in the folder it is in now,
+      // on the tab it was on.
+      if (inside !== editing.folder)
+        navigation.go({ ...navigation.spot, folder: inside });
     } else {
       refused = catalogue.fault;
       catalogue.dismiss();

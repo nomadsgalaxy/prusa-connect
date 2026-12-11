@@ -1,10 +1,10 @@
 // Where in the catalogue the person is, kept in the address bar.
 //
 // A module's page has one route of its own, `/m/<namespace>/parts`, and the
-// app's router serves no path under it. So the folder, the open part and the
-// search ride in the query: `?folder=4`, `?part=12`, `?q=hook&tag=garage`. A
-// person can then send a link to one part, and the back button walks back
-// through the folders they opened.
+// app's router serves no path under it. So the folder, the open part, its
+// tab and the search ride in the query: `?folder=4`, `?part=12&tab=files`,
+// `?q=hook&tag=garage`. A person can then send a link to one part, and the
+// back button walks back through the folders (and tabs) they opened.
 //
 // The router reads the address bar on `popstate`. This store writes the
 // history itself and then tells the router, by the same event, so the router
@@ -15,9 +15,23 @@
 // A class, because it is state the whole page shares (svelte-5.md). The
 // browser comes in through the constructor, which is what lets a test drive
 // it without one.
-import { searchOf, type Spot, spotOf, TOP } from './navigation-query';
+import {
+  searchOf,
+  type Spot,
+  spotOf,
+  TABS,
+  type Tab,
+  TOP,
+} from './navigation-query';
 
-export { type Spot, TOP } from './navigation-query';
+export {
+  searchOf,
+  type Spot,
+  TABS,
+  tabOf,
+  type Tab,
+  TOP,
+} from './navigation-query';
 
 /** What the store needs of the browser. `window` is one. */
 export interface Address {
@@ -106,9 +120,17 @@ export class Navigation {
     this.#told();
   }
 
-  /** Opens a part, keeping the folder it is in. */
+  /** Opens a part, keeping the folder it is in. Its tab starts anew. */
   openPart(part: number, folder: number): void {
     this.go({ ...TOP, folder, part });
+  }
+
+  /**
+   * Opens one tab of the part, keeping the place under it. No tab, and the
+   * default tab, write no tab: the default stays out of the address.
+   */
+  openTab(tab: '' | Tab): void {
+    this.go({ ...this.#spot, tab: tab === TABS[0] ? '' : tab });
   }
 
   /** Opens a folder, closing any part and any search. */

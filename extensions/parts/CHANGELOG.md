@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.3.13 - 2026-12-10
+
+### Changed
+
+- The open tab of a part now rides in the address, so Back returns to the tab a person left rather than to Overview.
+
 ## 0.3.12 - 2026-12-10
 
 ### Changed

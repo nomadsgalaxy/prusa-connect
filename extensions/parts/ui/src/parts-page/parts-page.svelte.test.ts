@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -1027,5 +1027,115 @@ describe('the file links of a part', () => {
     const icon = page.getByRole('link', { name: 'Download hook.bgcode' });
     await expect.element(icon).toBeVisible();
     expect(icon.elements()[0]?.getAttribute('download')).toBe('hook.bgcode');
+  });
+});
+
+describe('the open tab of a part', () => {
+  it('opens on the tab the address names', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}?part=5&tab=versions`,
+    );
+    await open({
+      routes: {
+        [`GET ${MOUNT}/parts/5`]: {
+          status: 200,
+          body: { part: HOOK, principal: 'user:demo' },
+        },
+      },
+    });
+
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Bike hook' }))
+      .toBeVisible();
+    await expect.element(page.getByTestId('version')).toBeVisible();
+  });
+
+  it('writes a tab a person opens into the address, keeping the part', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}?part=5`);
+    await open({
+      routes: {
+        [`GET ${MOUNT}/parts/5`]: {
+          status: 200,
+          body: { part: HOOK, principal: 'user:demo' },
+        },
+      },
+    });
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Bike hook' }))
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole('tab', { name: /Versions/ }));
+
+    // The tab is now part of the address, beside the part.
+    await expect.element(page.getByTestId('version')).toBeVisible();
+    expect(window.location.search).toBe('?part=5&tab=versions');
+  });
+
+  it('goes back to the tab a person left', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}?part=5`);
+    await open({
+      routes: {
+        [`GET ${MOUNT}/parts/5`]: {
+          status: 200,
+          body: { part: HOOK, principal: 'user:demo' },
+        },
+      },
+    });
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Bike hook' }))
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole('tab', { name: /Versions/ }));
+    await expect.element(page.getByTestId('version')).toBeVisible();
+
+    // Back hands over the address from before the tab, and the part opens
+    // on its first tab again.
+    window.history.replaceState(null, '', `${window.location.pathname}?part=5`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await expect.element(page.getByTestId('description')).toBeVisible();
+  });
+
+  it('starts the page at its top for another part, and not for another tab', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}?part=5`);
+    await open({
+      routes: {
+        [`GET ${MOUNT}/parts/5`]: {
+          status: 200,
+          body: { part: HOOK, principal: 'user:demo' },
+        },
+        [`GET ${MOUNT}/parts/7`]: {
+          status: 200,
+          body: {
+            part: { ...HOOK, id: 7, name: 'Brake pad' },
+            principal: 'user:demo',
+          },
+        },
+      },
+    });
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Bike hook' }))
+      .toBeVisible();
+
+    // Watch the scroll itself: on a page this short the window cannot scroll,
+    // so what is asked for is the fact, not where it lands.
+    const scrolled = vi
+      .spyOn(window, 'scrollTo')
+      .mockImplementation(() => undefined);
+
+    await userEvent.click(page.getByRole('tab', { name: /Versions/ }));
+    await expect.element(page.getByTestId('version')).toBeVisible();
+    expect(scrolled).not.toHaveBeenCalled();
+
+    // Another part is a move worth starting at the top for.
+    window.history.replaceState(null, '', `${window.location.pathname}?part=7`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Brake pad' }))
+      .toBeVisible();
+    expect(scrolled).toHaveBeenCalled();
+
+    scrolled.mockRestore();
   });
 });

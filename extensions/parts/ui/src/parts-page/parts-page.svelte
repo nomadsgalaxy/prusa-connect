@@ -23,6 +23,7 @@
 
   import { faultText } from '../faults';
   import { byteLimits } from './byte-limits';
+  import type { Spot } from '../navigation.svelte';
   import { heldSession } from '../session';
   import CatalogueView from './catalogue-view.svelte';
   import FaultNote from './fault-note.svelte';
@@ -44,9 +45,19 @@
   onMount(() => {
     // Every move is followed: a link on this page, the back button, and the
     // rail entry the router took.
+    let held: Spot | undefined;
     const stop = navigation.onMove((next) => {
       void catalogue.follow(next);
-      window.scrollTo({ top: 0 });
+      // Only a move to another folder or part starts the page at its top.
+      // Opening another tab of the same part keeps the place in the scroll.
+      if (
+        held === undefined ||
+        held.part !== next.part ||
+        held.folder !== next.folder
+      ) {
+        window.scrollTo({ top: 0 });
+      }
+      held = next;
     });
     const detach = navigation.attach();
     void catalogue.follow(navigation.spot);
