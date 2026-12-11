@@ -4,6 +4,7 @@ export { default as PersonAccessScreen } from './person-access-screen.svelte';
 export { default as PrinterAccessCard } from './printer-access-card.svelte';
 export type {
   AccessGrantsSource,
+  AccessGroupsSource,
   AccessListProps,
   AccessPeopleSource,
   AccessPrintersSource,

@@ -132,6 +132,11 @@
     void ctx.deviceStates.read();
   });
 
+  // The groups this printer is in, for the Details card and the Access rows.
+  onMount(() => {
+    void ctx.printerGroups.load();
+  });
+
   // The id and not the principal object, so a session read again for the
   // same person keeps the readings gathered so far.
   const principal = $derived(ctx.session.principal?.id);
@@ -1275,6 +1280,7 @@
       ctx.go(printerHref(deviceId, 'commands'));
     }}
     access={accessCard}
+    groups={ctx.printerGroups}
     {telemetry}
     commands={port}
     material={MaterialsPositions ? materialCell : undefined}
@@ -1389,6 +1395,7 @@
       parent={device !== undefined && sourcePathOf(device) === undefined
         ? link.parent
         : undefined}
+      groups={ctx.printerGroups}
     />
   {/key}
 {/snippet}

@@ -10,7 +10,7 @@
   import { PersonAccessScreen } from '@prusa/connect-ui/shell';
 
   import { client } from '../client';
-  import { PATHS } from '../routes';
+  import { PATHS, printerGroupHref } from '../routes';
   import type { AppContext } from '../screens';
 
   let { ctx }: { ctx: AppContext } = $props();
@@ -48,5 +48,7 @@
     {grants}
     self={ctx.session.principal?.id}
     peopleHref={PATHS.settingsPeople}
+    groups={ctx.printerGroups}
+    groupHref={printerGroupHref}
   />
 {/key}

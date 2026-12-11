@@ -74,6 +74,7 @@ export const PATHS = {
   settingsPeople: '/settings/people',
   personAccess: '/settings/people/:id',
   settingsPrinterGroups: '/settings/printer-groups',
+  printerGroup: '/settings/printer-groups/:id',
   // A bookmark to this address is sent on to the People room.
   settingsOldPeople: '/settings/users',
   // Every page an installed module adds.
@@ -135,6 +136,10 @@ export const storageFileHref = (storage: string, path: string): string =>
 /** One person's page, with their access to every printer. */
 export const personHref = (id: string): string =>
   `${PATHS.settingsPeople}/${encodeURIComponent(id)}`;
+
+/** One printer group's page, with its printers and its people. */
+export const printerGroupHref = (id: string): string =>
+  `${PATHS.settingsPrinterGroups}/${encodeURIComponent(id)}`;
 
 /** The page of one installed module, at one of its tabs. */
 export const extensionDetailHref = (namespace: string, tab?: string): string =>

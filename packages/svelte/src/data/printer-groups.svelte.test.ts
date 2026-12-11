@@ -185,6 +185,59 @@ describe('PrinterGroups', () => {
     expect(groups.roles('g-1')).toEqual([]);
   });
 
+  it('adds several printers in one write and reads the group once after', async () => {
+    const { client, writes } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+
+    await groups.add('g-1', ['p1', 'p2']);
+
+    expect(groups.items[0]?.devices).toEqual(['p1', 'p2']);
+    expect(writes.slice(1)).toEqual([
+      'write device:p1#group@device_group:g-1',
+      'write device:p2#group@device_group:g-1',
+    ]);
+  });
+
+  it('answers the strongest role the groups give one person on one printer', async () => {
+    const { client } = stubServer();
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+    await groups.create('Annex');
+    await groups.add('g-1', ['p1']);
+    await groups.add('g-2', ['p1', 'p2']);
+    await groups.setRole('g-1', 'user:alice', 'viewer');
+    await groups.setRole('g-2', 'user:alice', 'operator');
+
+    expect(groups.reach('p1', 'user:alice')).toMatchObject({
+      role: 'operator',
+      group: { id: 'g-2' },
+    });
+    expect(groups.reach('p3', 'user:alice')).toBeUndefined();
+    expect(groups.reach('p1', 'user:bob')).toBeUndefined();
+    expect(groups.groupsOf('p1').map((group) => group.id)).toEqual([
+      'g-1',
+      'g-2',
+    ]);
+    // By name: Annex before Showroom.
+    expect(
+      groups
+        .heldBy('user:alice')
+        .map((held) => `${held.group.name} ${held.role}`),
+    ).toEqual(['Annex operator', 'Showroom viewer']);
+  });
+
+  it('names the groups of a printer whose roles it may not read', async () => {
+    const { client } = stubServer({ refuseRoles: ['g-2'] });
+    const groups = new PrinterGroups(client);
+    await groups.create('Showroom');
+    await groups.create('Annex');
+    await groups.add('g-1', ['p1']);
+    await groups.add('g-2', ['p1']);
+
+    expect(groups.unread('p1').map((group) => group.id)).toEqual(['g-2']);
+  });
+
   it('leaves the org edge out of the roles a group shows', async () => {
     const { client } = stubServer();
     const groups = new PrinterGroups(client);

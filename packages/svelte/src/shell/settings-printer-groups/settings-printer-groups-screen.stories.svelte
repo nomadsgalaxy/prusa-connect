@@ -5,9 +5,8 @@
     denied,
     fakeGroupsSource,
     groups,
+    managed,
     people,
-    printers,
-    readOnly,
   } from './printer-groups.fixtures';
   import SettingsPrinterGroupsScreen from './settings-printer-groups-screen.svelte';
 
@@ -15,46 +14,48 @@
     title: 'Parts/Screen components/Settings Printer Groups',
     component: SettingsPrinterGroupsScreen,
   });
+
+  const groupHref = (id: string): string => `#${id}`;
 </script>
 
-<!-- The groups, a reader who only sees them, the load, a server with none yet and a read that was refused. -->
+<!-- The groups, a group manager's view, the load, a server with none yet and a read that was refused. -->
 
 <Story name="Listing" asChild>
   <SettingsPrinterGroupsScreen
     groups={fakeGroupsSource(groups)}
-    {printers}
     {people}
+    {groupHref}
   />
 </Story>
 
-<Story name="Not An Administrator" asChild>
+<Story name="Group Manager" asChild>
   <SettingsPrinterGroupsScreen
-    groups={fakeGroupsSource(readOnly)}
-    {printers}
+    groups={fakeGroupsSource(managed)}
     {people}
+    {groupHref}
   />
 </Story>
 
 <Story name="Loading" asChild>
   <SettingsPrinterGroupsScreen
     groups={fakeGroupsSource([], { loading: true, loaded: false })}
-    {printers}
     {people}
+    {groupHref}
   />
 </Story>
 
 <Story name="Empty" asChild>
   <SettingsPrinterGroupsScreen
     groups={fakeGroupsSource([])}
-    {printers}
     {people}
+    {groupHref}
   />
 </Story>
 
 <Story name="Refused" asChild>
   <SettingsPrinterGroupsScreen
     groups={fakeGroupsSource([], { loaded: false, error: denied })}
-    {printers}
     {people}
+    {groupHref}
   />
 </Story>

@@ -164,6 +164,7 @@ const TITLES: Record<AppPath, Row> = {
   [PATHS.pair]: fixed('app.title.pair'),
   [PATHS.settingsPeople]: fixed('app.nav.settings.people'),
   [PATHS.settingsPrinterGroups]: fixed('app.nav.settings.printerGroups'),
+  [PATHS.printerGroup]: fixed('app.nav.settings.printerGroups'),
   [PATHS.personAccess]: (params, names) =>
     filled(names.person(params.id ?? '')) ?? t('app.title.person'),
   [PATHS.settingsOldPeople]: redirect,
