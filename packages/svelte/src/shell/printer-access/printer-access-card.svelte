@@ -16,7 +16,7 @@
     offersClaim,
     orgRoleOf,
   } from '../../domain';
-  import { t } from '../../i18n';
+  import { formatList, t } from '../../i18n';
   import {
     Alert,
     AlertDescription,
@@ -38,6 +38,7 @@
     self,
     store = browserStore(),
     onOwned,
+    groups,
   }: PrinterAccessCardProps = $props();
 
   let search = $state('');
@@ -51,7 +52,23 @@
       deviceId,
       callerActions,
       self,
+      groups === undefined
+        ? undefined
+        : (device: string, subject: string) => groups.reach(device, subject),
     ),
+  );
+
+  // A group whose roles this reader may not read would leave a row looking
+  // weaker than it is, so the card says which groups it cannot see into.
+  const hidden = $derived(
+    groups?.unread(deviceId).map((group) => group.name) ?? [],
+  );
+  const groupsNote = $derived(
+    hidden.length === 0
+      ? undefined
+      : t('printerAccess.groupsHidden', {
+          groups: formatList(hidden, 'conjunction'),
+        }),
   );
 
   const listing = new ListingState<AccessRow>({
@@ -88,6 +105,7 @@
   const reload = (): void => {
     void people.load();
     void grants.load();
+    void groups?.load();
   };
 
   onMount(() => {
@@ -116,12 +134,21 @@
   </Alert>
 {/snippet}
 
+{#snippet notices()}
+  {#if claimOffered}
+    {@render noOwner()}
+  {/if}
+  {#if groupsNote !== undefined}
+    <p class="text-sm text-muted-foreground">{groupsNote}</p>
+  {/if}
+{/snippet}
+
 {#if shown}
   <AccessList
     title={t('printerAccess.title')}
     description={t('printerAccess.description')}
     rows={listing.page}
-    notice={claimOffered ? noOwner : undefined}
+    notice={claimOffered || groupsNote !== undefined ? notices : undefined}
     waiting={!grants.loaded && grants.error === undefined}
     fault={grants.error}
     {search}
@@ -137,7 +164,13 @@
       ? undefined
       : { ...listing.pager, total: listing.total }}
     onOn={(row: AccessRow, on: boolean) => {
-      void grants.setOn(row.deviceId, row.subject, row.orgRole, on);
+      void grants.setOn(
+        row.deviceId,
+        row.subject,
+        row.orgRole,
+        on,
+        row.group?.role,
+      );
     }}
     onChoice={(row: AccessRow, choice: AccessChoice) => {
       void grants.setChoice(row.deviceId, row.subject, choice);
