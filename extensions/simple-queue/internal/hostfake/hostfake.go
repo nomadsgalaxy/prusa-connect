@@ -60,8 +60,9 @@ type Printer struct {
 	Refuse error
 	// Holds are the paths the printer already holds a file at. A send from a
 	// storage onto one of them is deviceapi.ErrNameTaken.
-	Holds map[string]bool
-	Jobs  deviceapi.Jobs
+	Holds   map[string]bool
+	Jobs    deviceapi.Jobs
+	JobsErr error
 }
 
 // Sent is one print the queue asked for.
@@ -155,6 +156,14 @@ func (h *Host) SetJobs(id string, jobs deviceapi.Jobs) {
 	defer h.mu.Unlock()
 
 	h.printers[id].Jobs = jobs
+}
+
+// SetJobsError makes the jobs question fail for this printer.
+func (h *Host) SetJobsError(id string, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.printers[id].JobsErr = err
 }
 
 // PutPrinterFile puts a file on the printer at path, as a copy that landed. A
@@ -495,6 +504,10 @@ func (f *Fleet) Jobs(_ context.Context, params deviceapi.JobsParams) (deviceapi.
 	printer, err := f.host.device(params.Principal, params.ID)
 	if err != nil {
 		return deviceapi.Jobs{}, err
+	}
+
+	if printer.JobsErr != nil {
+		return deviceapi.Jobs{}, printer.JobsErr
 	}
 
 	return printer.Jobs, nil

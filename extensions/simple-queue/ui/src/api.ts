@@ -26,6 +26,7 @@ export type QueueApi = Pick<
 };
 export type Queue = components['schemas']['Queue'];
 export type Entry = components['schemas']['Entry'];
+export type Current = components['schemas']['Current'];
 export type Printer = components['schemas']['Printer'];
 export type Summary = components['schemas']['Summary'];
 export type Overview = components['schemas']['Overview'];

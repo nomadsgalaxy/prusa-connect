@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -319,8 +320,288 @@ func TestThePrintingFileLearnsWhatItsSlicerWrote(t *testing.T) {
 	}
 }
 
+// The view includes a print started outside the queue, so its time is before
+// the waiting files in the estimate.
+func TestTheViewIncludesAPrintStartedOutsideTheQueue(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.add(t)
+	r.host.SetState(printer, "PRINTING")
+	started := time.Now().Add(-20 * time.Minute)
+	r.host.SetJobs(printer, deviceapi.Jobs{Current: &deviceapi.Job{
+		ID: "job-outside", Path: "/usb/outside.bgcode", DisplayName: "outside.bgcode",
+		State: "PRINTING", Started: started, TimeRemaining: 4020, Progress: 37,
+	}})
+	// The caller's observe grant must be enough for the request-time lookup.
+	r.host.Revoke(hostfake.Self, "observe", "device", printer)
+
+	var view routes.View
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue answered %d", status)
+	}
+
+	if view.Current == nil || view.Current.ID != "job-outside" || view.Current.Name != "outside.bgcode" ||
+		view.Current.QueueEntryID != "" || view.Current.RemainingSeconds != 4020 || view.Current.Progress != 37 {
+		t.Fatalf("the view says %+v for the current print", view.Current)
+	}
+}
+
+// A printer that says what its states take is not asked about, so a job it
+// reports is not read at all: it can take a print, and nothing is observed.
+func TestAFreeDeclaredPrinterIsNotAskedAbout(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.add(t)
+	r.host.SetState(printer, "READY")
+	r.host.SetJobs(printer, deviceapi.Jobs{Current: &deviceapi.Job{
+		ID: "job-outside", Path: "/usb/outside.bgcode", DisplayName: "outside.bgcode",
+		State: "PRINTING", Started: time.Now().Add(-20 * time.Minute), TimeRemaining: 4020,
+	}})
+
+	var view routes.View
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue answered %d", status)
+	}
+
+	if view.Current != nil || view.CurrentUnknown {
+		t.Fatalf("the view answered %+v with current_unknown=%t, want nothing", view.Current, view.CurrentUnknown)
+	}
+}
+
+// A printer whose connector declares no accepted verbs cannot be known to take
+// a print, so it is asked about whatever it reports.
+func TestAPrinterWithNoDeclaredVerbsIsAskedAbout(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.add(t)
+	r.host.Silent(printer, "IDLE", false)
+	r.host.SetJobs(printer, deviceapi.Jobs{Current: &deviceapi.Job{
+		ID: "job-outside", Path: "/usb/outside.bgcode", DisplayName: "outside.bgcode",
+		State: "PRINTING", Started: time.Now().Add(-20 * time.Minute), TimeRemaining: 4020, Progress: 37,
+	}})
+
+	var view routes.View
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue answered %d", status)
+	}
+
+	if view.Current == nil || view.Current.ID != "job-outside" {
+		t.Fatalf("the view says %+v, want the current print job-outside", view.Current)
+	}
+}
+
+// A printing entry with a job id is not matched to a different print the
+// printer reports: its time and controls stay with the queue.
+func TestAPrintingEntryIsNotMatchedToADifferentCurrentJob(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.add(t)
+
+	var entryID string
+	if _, err := r.module.store.Update(t.Context(), printer, func(q *queue.Queue) error {
+		if err := q.Begin(q.Next().ID, alice, "usb/bracket.bgcode", time.Now()); err != nil {
+			return err
+		}
+
+		if !q.Started("job-queue", "/usb/bracket.bgcode", time.Now()) {
+			return queue.ErrUnchanged
+		}
+
+		entryID = q.Entries[0].ID
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r.host.SetState(printer, "PRINTING")
+	r.host.SetJobs(printer, deviceapi.Jobs{Current: &deviceapi.Job{
+		ID: "job-other", Path: "/usb/other.bgcode", DisplayName: "other.bgcode",
+		State: "PRINTING", Started: time.Now().Add(-20 * time.Minute),
+		TimeRemaining: 4020, Progress: 37,
+	}})
+
+	var view routes.View
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue answered %d", status)
+	}
+
+	if view.Current == nil || view.Current.ID != "job-other" {
+		t.Fatalf("the view says %+v, want the current print job-other", view.Current)
+	}
+
+	if view.Current.QueueEntryID == entryID {
+		t.Fatalf("the current print is claimed by the queue entry: %+v", view.Current)
+	}
+
+	if view.RemainingSeconds != 0 || view.Progress != 0 {
+		t.Fatalf("the remaining time and progress moved to a print the queue did not make: %+v", view)
+	}
+}
+
+// A sending entry is matched to a print of its file only when the print
+// started at or after the send: an older print of the same file is not it,
+// but a newer one is.
+func TestASendingEntryIsMatchedOnlyToAPrintThatStartedAfterTheSend(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.add(t)
+
+	now := time.Now()
+	var entryID string
+	if _, err := r.module.store.Update(t.Context(), printer, func(q *queue.Queue) error {
+		if err := q.Begin(q.Next().ID, alice, "usb/bracket.bgcode", now); err != nil {
+			return err
+		}
+
+		entryID = q.Entries[0].ID
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r.host.SetState(printer, "PRINTING")
+
+	// An older print of the same file: started long before the send.
+	r.host.SetJobs(printer, deviceapi.Jobs{Current: &deviceapi.Job{
+		ID: "job-old", Path: "/usb/bracket.bgcode", DisplayName: "bracket.bgcode",
+		State: "PRINTING", Started: now.Add(-2 * time.Hour),
+		TimeRemaining: 60, Progress: 10,
+	}})
+
+	var view routes.View
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue answered %d", status)
+	}
+
+	if view.Current == nil || view.Current.QueueEntryID == entryID {
+		t.Fatalf("an older print of the same file is matched to the sending entry: %+v", view.Current)
+	}
+
+	if view.RemainingSeconds != 0 || view.Progress != 0 {
+		t.Fatalf("the old print moved the remaining time and progress: %+v", view)
+	}
+
+	// A newer print of the same file: started after the send.
+	r.host.SetJobs(printer, deviceapi.Jobs{Current: &deviceapi.Job{
+		ID: "job-new", Path: "/usb/bracket.bgcode", DisplayName: "bracket.bgcode",
+		State: "PRINTING", Started: now.Add(time.Minute),
+		TimeRemaining: 4020, Progress: 37,
+	}})
+
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue answered %d", status)
+	}
+
+	if view.Current == nil || view.Current.QueueEntryID != entryID {
+		t.Fatalf("the newer print of the same file is not matched: %+v", view.Current)
+	}
+
+	if view.RemainingSeconds != 4020 || view.Progress != 37 {
+		t.Fatalf("the view says %d s at %v %%,"+
+			" want the matched print's 4020 at 37", view.RemainingSeconds, view.Progress)
+	}
+}
+
 // While a file of the queue prints, the view says how long the printer says
 // it still takes, which is where the times of the files behind it start.
+func TestTheViewMarksABusyPrinterWithoutAJobSnapshot(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.add(t)
+	r.host.SetState(printer, "PRINTING")
+
+	var view routes.View
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue answered %d", status)
+	}
+
+	if !view.CurrentUnknown || view.Current != nil {
+		t.Fatalf("the view says %+v with current_unknown=%t", view.Current, view.CurrentUnknown)
+	}
+}
+
+func TestTheViewMarksAnActivePrintUnknownWithoutAJobSnapshot(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.add(t)
+	if _, err := r.module.store.Update(t.Context(), printer, func(q *queue.Queue) error {
+		if err := q.Begin(q.Next().ID, alice, "usb/bracket.bgcode", time.Now()); err != nil {
+			return err
+		}
+
+		if !q.Started("job-1", "/usb/bracket.bgcode", time.Now()) {
+			return queue.ErrUnchanged
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r.host.SetState(printer, "PRINTING")
+
+	var view routes.View
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue answered %d", status)
+	}
+
+	if !view.CurrentUnknown || view.Current != nil {
+		t.Fatalf("the view says %+v with current_unknown=%t", view.Current, view.CurrentUnknown)
+	}
+
+	r.host.SetJobsError(printer, errors.New("jobs unavailable"))
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the queue after a jobs error answered %d", status)
+	}
+
+	if !view.CurrentUnknown || view.Current != nil {
+		t.Fatalf("after a jobs error the view says %+v with current_unknown=%t", view.Current, view.CurrentUnknown)
+	}
+}
+
+func TestTheViewDoesNotReadRetainedJobsWhenPrinterOffline(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.add(t)
+	if _, err := r.module.store.Update(t.Context(), printer, func(q *queue.Queue) error {
+		if err := q.Begin(q.Next().ID, alice, "usb/bracket.bgcode", time.Now()); err != nil {
+			return err
+		}
+
+		if !q.Started("job-1", "/usb/bracket.bgcode", time.Now()) {
+			return queue.ErrUnchanged
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r.host.AddPrinter(printer, hostfake.Printer{
+		State: "PRINTING", Connected: false,
+		Jobs: deviceapi.Jobs{Current: &deviceapi.Job{ID: "retained-job", TimeRemaining: 4020}},
+	})
+
+	var view routes.View
+	if status := r.as(t, alice, http.MethodGet, queuePath, "", &view); status != http.StatusOK {
+		t.Fatalf("reading the offline queue answered %d", status)
+	}
+
+	if view.Current != nil || !view.CurrentUnknown {
+		t.Fatalf("the offline view says %+v with current_unknown=%t", view.Current, view.CurrentUnknown)
+	}
+}
+
 func TestTheViewSaysHowLongThePrintStillTakes(t *testing.T) {
 	t.Parallel()
 
@@ -352,8 +633,14 @@ func TestTheViewSaysHowLongThePrintStillTakes(t *testing.T) {
 		t.Fatalf("reading the queue answered %d", status)
 	}
 
-	if view.RemainingSeconds != 4020 || view.Progress != 37 {
-		t.Fatalf("the view says %d s remain at %v %%, want 4020 at 37", view.RemainingSeconds, view.Progress)
+	if view.RemainingSeconds != 4020 || view.Progress != 37 || view.Current == nil ||
+		view.Current.QueueEntryID != view.Entries[0].ID {
+		t.Fatalf(
+			"the view says %d s remain at %v %% and current %+v, want 4020 at 37 for the queue entry",
+			view.RemainingSeconds,
+			view.Progress,
+			view.Current,
+		)
 	}
 }
 

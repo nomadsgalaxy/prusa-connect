@@ -207,6 +207,8 @@ export interface components {
             free: boolean;
             /** @description A person told the printer its bed is clear. */
             ready: boolean;
+            /** @description The connector told the server what its states take. When it did not, nothing here says a job is absent, only that it may be. */
+            declares: boolean;
             /** @description The printer has a print paused: it takes the command that resumes one. */
             paused?: boolean;
         };
@@ -274,6 +276,31 @@ export interface components {
             /** Format: date-time */
             ended_at?: string;
         };
+        Current: {
+            /** @description The server's id of the print. */
+            id: string;
+            /** @description The file's display name. */
+            name: string;
+            /** @description The file's path on the printer. */
+            path: string;
+            /**
+             * Format: date-time
+             * @description When the server first saw the print start.
+             */
+            started_at: string;
+            /**
+             * Format: int64
+             * @description How many seconds the printer says the print still takes. Zero means the printer did not provide a positive estimate.
+             */
+            remaining_seconds: number;
+            /**
+             * Format: double
+             * @description How far the print has got, in whole percent.
+             */
+            progress: number;
+            /** @description The queue entry id when this is the queue's current print. */
+            queue_entry_id?: string;
+        };
         Limits: {
             /** @description How many files may wait on one printer. */
             max_waiting: number;
@@ -290,6 +317,10 @@ export interface components {
             /** @description The caller may print on the printer, so may change its queue. */
             may_change: boolean;
             limits: components["schemas"]["Limits"];
+            /** @description The print on the printer now, even when it was not started from this queue. */
+            current?: components["schemas"]["Current"];
+            /** @description The printer may be printing, but its current job is not available yet. */
+            current_unknown?: boolean;
             /**
              * Format: int64
              * @description How long the printer says the print from the queue still takes, in seconds. Absent when nothing from the queue prints, and when the printer does not say.

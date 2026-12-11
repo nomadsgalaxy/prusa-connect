@@ -19,7 +19,7 @@ Starting files by itself is reliable on a server with local accounts, where the 
 
 A printer marked ready belongs to the queue while the queue may start files by itself. A person who starts Print now on another file at that moment loses to it. Their file lands on the printer, and the printer refuses its start, because it already prints the queue's file. When the person's start reaches the printer first, the queue's start is refused. Its file goes back to the head of the queue with the note that the send failed.
 
-A send that failed is not tried again by itself. The file goes back to the head of the queue with the reason, and waits for a person. The Print queue page shows every printer's queue one under another, on a timeline or as cards, as each person last chose. It links to the routes a script reaches the queues with in the API reference.
+A send that failed is not tried again by itself. The file goes back to the head of the queue with the reason, and waits for a person. The Print queue page shows every printer's queue one under another, on a timeline or as cards, as each person last chose. The timeline puts a print the printer is already running before the queued files, even when that print was started outside this queue. If the printer is busy but its current job is unavailable, later times are shown as lower bounds. It links to the routes a script reaches the queues with in the API reference.
 
 The README in `extensions/simple-queue` describes the routes, the settings and the gate.
 
@@ -31,7 +31,7 @@ A queue of print files for each printer. The next file starts when the bed is cl
 
 | | |
 |---|---|
-| version | 0.1.3 |
+| version | 0.1.4 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/simple-queue` |
 | namespace | `com.github.aux.prusa3d.simple-queue` |

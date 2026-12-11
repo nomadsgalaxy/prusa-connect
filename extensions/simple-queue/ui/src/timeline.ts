@@ -4,7 +4,7 @@
 // Every time here is the earliest one possible. A printer takes the next
 // file only once somebody said its bed is clear, and nobody knows when that
 // will be, so the plan assumes it happens a few minutes after each print.
-import type { Entry, Queue } from './api';
+import type { Current, Entry, Queue } from './api';
 import { activeOf, waitingOf } from './queue-text';
 
 /** The pause the plan leaves between two prints, to take a print off the bed. */
@@ -98,19 +98,74 @@ export const planOf = (queue: Queue, now: number): Plan | undefined => {
   let firm = true;
 
   const active = activeOf(queue);
-  if (active !== undefined) {
-    const left = activeLeft(queue, active, now);
+  const current = queue.current;
+  const ownsCurrent =
+    active !== undefined && current?.queue_entry_id === active.id;
+
+  // A print started outside the queue still occupies the printer before the
+  // queued files. A queue-owned print is rendered once with its live ETA,
+  // even while the queue is still in its sending state.
+  if (current !== undefined) {
+    const entry = ownsCurrent ? active : currentEntry(current);
+    const live = current.remaining_seconds * SECOND_MS;
+    let left: number | undefined;
+    if (live > 0) {
+      left = live;
+    } else if (ownsCurrent) {
+      left = activeLeft(queue, entry, now);
+    }
+    const start = ownsCurrent
+      ? currentStart(current, activeStart(entry, now), now)
+      : currentStart(current, now, now);
     const end = now + (left ?? UNKNOWN_DRAWN_MS);
     slots.push({
-      entry: active,
+      entry,
       active: true,
-      start: activeStart(active, now),
+      start,
       end,
       known: left !== undefined,
       firm: true,
     });
     cursor = end + BETWEEN_PRINTS_MS;
     firm = left !== undefined;
+  } else if (queue.current_unknown && active?.state !== 'printing') {
+    slots.push({
+      entry: unknownCurrentEntry(),
+      active: true,
+      start: now,
+      end: now + UNKNOWN_DRAWN_MS,
+      known: false,
+      firm: true,
+    });
+    cursor += UNKNOWN_DRAWN_MS + BETWEEN_PRINTS_MS;
+    firm = false;
+  }
+
+  // A stale queue-owned printing entry is settled by the runner when the
+  // current job has a different id; it must not be scheduled a second time.
+  if (
+    active !== undefined &&
+    !ownsCurrent &&
+    !(current !== undefined && active.state === 'printing')
+  ) {
+    const left = activeLeft(queue, active, now);
+    const start =
+      active.state === 'printing' ? activeStart(active, now) : cursor;
+    const end =
+      active.state === 'printing'
+        ? now + (left ?? UNKNOWN_DRAWN_MS)
+        : start + (left ?? UNKNOWN_DRAWN_MS);
+    const activeFirm = firm && queue.current_unknown !== true;
+    slots.push({
+      entry: active,
+      active: true,
+      start,
+      end,
+      known: left !== undefined,
+      firm: activeFirm,
+    });
+    cursor = end + BETWEEN_PRINTS_MS;
+    firm = activeFirm && left !== undefined;
   }
 
   for (const entry of waitingOf(queue)) {
@@ -125,8 +180,52 @@ export const planOf = (queue: Queue, now: number): Plan | undefined => {
   const last = slots.at(-1);
   if (last === undefined) return undefined;
 
-  return { slots, end: last.end, firm, running: active !== undefined };
+  return {
+    slots,
+    end: last.end,
+    firm,
+    running:
+      active !== undefined ||
+      current !== undefined ||
+      queue.current_unknown === true,
+  };
 };
+
+const currentStart = (
+  current: Current,
+  fallback: number,
+  now: number,
+): number => {
+  const started = Date.parse(current.started_at);
+
+  return Number.isFinite(started) && started > 0
+    ? Math.min(started, now)
+    : fallback;
+};
+
+/** The queue entry shape needed to draw a print the queue did not start. */
+export const currentEntry = (current: Current): Entry => ({
+  id: current.id,
+  storage: '',
+  path: current.path,
+  name: current.name,
+  added_by: '',
+  added_at: current.started_at,
+  state: 'printing',
+  changed_at: current.started_at,
+});
+
+/** The placeholder shape used while the printer's current job is unavailable. */
+const unknownCurrentEntry = (): Entry => ({
+  id: 'current-unknown',
+  storage: '',
+  path: '',
+  name: '',
+  added_by: '',
+  added_at: new Date(0).toISOString(),
+  state: 'printing',
+  changed_at: new Date(0).toISOString(),
+});
 
 /** The slot of each file, by the entry's id. */
 export const slotsOf = (plan: Plan | undefined): ReadonlyMap<string, Slot> =>

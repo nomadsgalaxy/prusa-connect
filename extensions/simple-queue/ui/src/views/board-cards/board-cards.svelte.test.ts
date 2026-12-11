@@ -57,6 +57,52 @@ describe('the queues as cards', () => {
     ).toBe('e0');
   });
 
+  it('shows an external current print in the now slot', async () => {
+    const first = someBoard[0];
+    if (first === undefined) throw new Error('the fake board is empty');
+    const now = Date.UTC(2026, 10, 13, 9, 35);
+    const screen = await render(BoardCards, {
+      ...props,
+      now,
+      queues: [
+        {
+          ...first,
+          entries: first.entries.slice(1),
+          current: {
+            id: 'outside-job',
+            name: 'outside.bgcode',
+            path: '/usb/outside.bgcode',
+            started_at: new Date(now - 20 * 60 * 1000).toISOString(),
+            remaining_seconds: 4020,
+            progress: 37,
+          },
+        },
+      ],
+    });
+
+    const nowSlot = screen.container.querySelector(
+      '[data-device="mk4-1"] [data-part="board-now"]',
+    );
+    expect(nowSlot?.querySelector('[data-entry="outside-job"]')).not.toBeNull();
+    expect(nowSlot?.querySelector('[data-entry="e0"]')).toBeNull();
+    expect(
+      nowSlot?.querySelector('[data-part="entry-times"]')?.textContent,
+    ).toContain('1 hr, 7 min left');
+  });
+
+  it('marks the now slot when a busy printer has no current snapshot', async () => {
+    const first = someBoard[0];
+    if (first === undefined) throw new Error('the fake board is empty');
+    const screen = await render(BoardCards, {
+      ...props,
+      queues: [{ ...first, entries: [], current_unknown: true }],
+    });
+
+    expect(
+      screen.container.querySelector('[data-part="board-now-unknown"]'),
+    ).not.toBeNull();
+  });
+
   it('says when a printer works on nothing and nothing waits', async () => {
     const screen = await render(BoardCards, props);
 

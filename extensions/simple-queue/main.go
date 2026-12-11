@@ -60,7 +60,7 @@ import (
 // changelog_test.go holds the three together.
 const (
 	name    = "simple-queue"
-	release = extension.Version("0.1.3")
+	release = extension.Version("0.1.4")
 )
 
 // openAPI is the fragment describing the routes, with every path relative to

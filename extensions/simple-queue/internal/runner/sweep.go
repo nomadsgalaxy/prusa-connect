@@ -224,6 +224,22 @@ func (r *Runner) reconcile(ctx context.Context, device string, active queue.Entr
 	}
 }
 
+// MatchesCurrent reports whether the printer's current job is the active
+// queue entry. A sending entry has no job id until the start event is read, so
+// it is matched by the same file and start time as reconciliation uses.
+func MatchesCurrent(active queue.Entry, current deviceapi.Job) bool {
+	if active.State == queue.Printing {
+		if active.JobID != "" {
+			return active.JobID == current.ID
+		}
+
+		return queue.SameFile(active.Landing, current.Path) ||
+			queue.SameFile(active.Landing, current.DisplayName)
+	}
+
+	return active.State == queue.Sending && sentPrint(active, current)
+}
+
 // sentPrint reports whether the print the printer runs is the file the queue
 // sent: it has the file's name, and began no earlier than the send.
 func sentPrint(active queue.Entry, current deviceapi.Job) bool {

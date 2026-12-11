@@ -72,6 +72,126 @@ describe('when the files of a queue print', () => {
     expect(plan?.slots[1]?.start).toBe(NOW + 67 * MIN + BETWEEN_PRINTS_MS);
   });
 
+  it('puts a print started outside the queue before its waiting files', () => {
+    const plan = planOf(
+      {
+        ...timed(waitingQueue, [3600]),
+        current: {
+          id: 'job-1',
+          name: 'printer-file.bgcode',
+          path: '/usb/printer-file.bgcode',
+          started_at: new Date(NOW - 20 * MIN).toISOString(),
+          remaining_seconds: 67 * 60,
+          progress: 37,
+        },
+      },
+      NOW,
+    );
+
+    expect(plan?.running).toBe(true);
+    expect(plan?.slots[0]).toMatchObject({
+      active: true,
+      entry: { id: 'job-1', name: 'printer-file.bgcode' },
+      end: NOW + 67 * MIN,
+    });
+    expect(plan?.slots[1]?.start).toBe(NOW + 67 * MIN + BETWEEN_PRINTS_MS);
+  });
+
+  it('does not draw a queue-owned print twice while it is still sending', () => {
+    const active = printingQueue.entries[0];
+    if (active === undefined)
+      throw new Error('the fake queue has an active file');
+    const queue = {
+      ...printingQueue,
+      entries: [
+        {
+          ...active,
+          state: 'sending' as const,
+          estimated_seconds: 3600,
+          changed_at: new Date(NOW - MIN).toISOString(),
+        },
+        ...printingQueue.entries.slice(1),
+      ],
+      current: {
+        id: 'job-1',
+        name: active.name,
+        path: '/usb/benchy.bgcode',
+        started_at: new Date(NOW - MIN).toISOString(),
+        remaining_seconds: 67 * 60,
+        progress: 37,
+        queue_entry_id: active.id,
+      },
+    };
+
+    const plan = planOf(queue, NOW);
+
+    expect(plan?.slots.map((slot) => slot.entry.id)).toEqual([
+      active.id,
+      ...printingQueue.entries.slice(1).map((entry) => entry.id),
+    ]);
+    expect(plan?.slots[1]?.start).toBe(NOW + 67 * MIN + BETWEEN_PRINTS_MS);
+  });
+
+  it('keeps downstream times non-firm when an active print snapshot is missing', () => {
+    const active = printingQueue.entries[0];
+    if (active === undefined)
+      throw new Error('the fake queue has an active file');
+    const plan = planOf(
+      {
+        ...printingQueue,
+        entries: [
+          { ...active, estimated_seconds: 3600 },
+          ...printingQueue.entries.slice(1),
+        ],
+        current_unknown: true,
+      },
+      NOW,
+    );
+
+    expect(plan?.slots.map((slot) => slot.entry.id)).toEqual(
+      printingQueue.entries.map((entry) => entry.id),
+    );
+    expect(plan?.slots[0]).toMatchObject({ active: true, firm: false });
+    expect(plan?.slots[1]?.firm).toBe(false);
+    expect(plan?.firm).toBe(false);
+  });
+
+  it('does not schedule a stale queue print after a different current print', () => {
+    const plan = planOf(
+      {
+        ...timed(printingQueue, [3600]),
+        current: {
+          id: 'other-job',
+          name: 'other.bgcode',
+          path: '/usb/other.bgcode',
+          started_at: new Date(NOW - 10 * MIN).toISOString(),
+          remaining_seconds: 67 * 60,
+          progress: 37,
+        },
+      },
+      NOW,
+    );
+
+    expect(plan?.slots.map((slot) => slot.entry.id)).toEqual([
+      'other-job',
+      ...printingQueue.entries.slice(1).map((entry) => entry.id),
+    ]);
+  });
+
+  it('keeps waiting times non-firm while the current print is unavailable', () => {
+    const plan = planOf(
+      { ...timed(waitingQueue, [3600]), current_unknown: true },
+      NOW,
+    );
+
+    expect(plan?.slots[0]).toMatchObject({ active: true, known: false });
+    expect(plan?.slots[1]).toMatchObject({
+      firm: false,
+      start: NOW + UNKNOWN_DRAWN_MS + BETWEEN_PRINTS_MS,
+    });
+    expect(plan?.firm).toBe(false);
+  });
+
   it('draws a file of unknown length as an hour, and every start behind it is a lower bound', () => {
     const plan = planOf(timed(waitingQueue, [3600, 0, 1800]), NOW);
     const [first, unknown, last] = plan?.slots ?? [];

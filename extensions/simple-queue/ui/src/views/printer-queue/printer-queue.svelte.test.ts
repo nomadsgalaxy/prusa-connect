@@ -57,6 +57,44 @@ describe('the Queue tab', () => {
       .toContain('Started by');
   });
 
+  it('does not present a stale queue print as the current print', async () => {
+    const screen = await render(PrinterQueue, {
+      view: queueView({
+        ...printingQueue,
+        current: {
+          id: 'outside-job',
+          name: 'outside.bgcode',
+          path: '/usb/outside.bgcode',
+          started_at: '2026-10-29T08:00:00Z',
+          remaining_seconds: 3600,
+          progress: 37,
+        },
+      }),
+      t,
+      me: ME,
+    });
+
+    expect(
+      screen.container.querySelector('[data-part="active-entry"]'),
+    ).toBeNull();
+    expect(
+      screen.container.querySelector('[data-entry="outside-job"]'),
+    ).not.toBeNull();
+  });
+
+  it('hides active controls while the current print is unknown', async () => {
+    const screen = await render(PrinterQueue, {
+      view: queueView({ ...printingQueue, current_unknown: true }),
+      t,
+      me: ME,
+    });
+
+    expect(
+      screen.container.querySelector('[data-part="active-entry"]'),
+    ).not.toBeNull();
+    expect(screen.container.querySelector('[data-part="pause"]')).toBeNull();
+  });
+
   it('names under a file what its slicer wrote, and leaves out what it did not', async () => {
     const queue = {
       ...waitingQueue,

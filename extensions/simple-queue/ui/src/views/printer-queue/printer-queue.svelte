@@ -69,6 +69,20 @@
 
   const active = $derived(view.queue ? activeOf(view.queue) : undefined);
   const waiting = $derived(view.queue ? waitingOf(view.queue) : []);
+  const ownsCurrent = $derived(
+    active !== undefined && view.queue?.current?.queue_entry_id === active.id,
+  );
+  const activeForDetail = $derived.by(() => {
+    if (active === undefined || view.queue === undefined) return undefined;
+    if (view.queue.current !== undefined && !ownsCurrent) return undefined;
+
+    return active;
+  });
+  const mayControlActive = $derived(
+    view.queue?.may_change === true &&
+      view.queue.current_unknown !== true &&
+      (view.queue.current === undefined || ownsCurrent),
+  );
 
   // When each file prints, laid out again each time the queue is read, which
   // is every few seconds, so the plan moves with the clock. `now` is a prop
@@ -124,20 +138,20 @@
 </script>
 
 {#snippet onPrinter()}
-  {#if active && view.queue}
+  {#if activeForDetail && view.queue}
     <ActiveEntry
-      entry={active}
+      entry={activeForDetail}
       device={view.queue.device_id}
-      slot={slots.get(active.id)}
+      slot={slots.get(activeForDetail.id)}
       now={plan?.at}
       {t}
       {me}
-      progress={view.queue.progress}
+      progress={view.queue.current?.progress ?? view.queue.progress}
       paused={view.queue.printer.paused === true}
       busy={view.busy}
-      onPause={view.queue.may_change ? () => void view.pause() : undefined}
-      onResume={view.queue.may_change ? () => void view.resume() : undefined}
-      onStop={view.queue.may_change ? () => void view.stop() : undefined}
+      onPause={mayControlActive ? () => void view.pause() : undefined}
+      onResume={mayControlActive ? () => void view.resume() : undefined}
+      onStop={mayControlActive ? () => void view.stop() : undefined}
     />
   {/if}
 {/snippet}
@@ -211,7 +225,7 @@
             onAddFiles={picker && queue.may_change ? openPicker : undefined}
             {slots}
             now={plan?.at}
-            lead={active ? onPrinter : undefined}
+            lead={activeForDetail ? onPrinter : undefined}
           />
         </CardContent>
       </Card>
