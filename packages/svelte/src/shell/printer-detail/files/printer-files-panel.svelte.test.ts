@@ -171,6 +171,21 @@ const columnHeader = (
 const sortSelect = (container: HTMLElement): Element | null =>
   container.querySelector('[aria-label="Sort by"]');
 
+// Opens the row's menu and finds its Delete refused with the reason shown.
+// Pressing it opens no confirm dialog.
+const expectDeleteRefused = async (
+  name: string,
+  reason: string,
+): Promise<void> => {
+  await page.getByRole('button', { name: `Actions for ${name}` }).click();
+  const item = page.getByRole('menuitem', { name: /Delete/ });
+  await expect.element(item).toHaveAttribute('aria-disabled', 'true');
+  await expect.element(item.getByText(reason, { exact: true })).toBeVisible();
+  // A browser click waits for an enabled element, so it is forced.
+  await item.click({ force: true });
+  await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+};
+
 describe('PrinterFilesPanel', () => {
   // Wide enough for every column and every row action; a phone-width pane
   // folds them, which the narrow cases below set up for themselves.
@@ -557,12 +572,13 @@ describe('PrinterFilesPanel', () => {
       }),
     });
 
+    // Delete is refused on that printer but still offered, so both get items.
     const drawn = page.getByTestId('hosted');
     await expect
       .poll(() => drawn.all().map((one) => one.element().textContent))
       .toEqual([
         'bracket.bgcode with items',
-        'prusa_printer_settings.ini alone',
+        'prusa_printer_settings.ini with items',
       ]);
   });
 
@@ -704,14 +720,308 @@ describe('PrinterFilesPanel', () => {
       .not.toBeInTheDocument();
   });
 
-  it('offers nothing on a printer that declared no file verbs', async () => {
+  it.each([
+    { kind: 'file', row: PLATE, reason: 'This printer cannot delete files.' },
+    {
+      kind: 'folder',
+      row: FOLDER,
+      reason: 'This printer cannot delete folders.',
+    },
+  ])(
+    'keeps Delete on a $kind refused on a printer that declared no file verbs',
+    async ({ row, reason }) => {
+      await render(PrinterFilesPanel, {
+        props: props({
+          device: { ...printer(), capabilities: [] },
+          files: source({ entries: [row] }),
+        }),
+      });
+
+      await expectDeleteRefused(row.name, reason);
+    },
+  );
+
+  // Delete is never hidden: each refusal draws it disabled with its reason
+  // written under it, which a touch screen shows as well as a mouse.
+  it.each([
+    {
+      why: 'a file the printer holds read-only',
+      over: { files: source({ entries: [{ ...PLATE, read_only: true }] }) },
+      reason: 'The printer does not let this file be changed.',
+    },
+    {
+      why: 'another command on its way',
+      over: {
+        commands: {
+          onCommand: () => Promise.resolve({ kind: 'accepted' as const }),
+          sending: true,
+        },
+      },
+      reason: 'Waiting for the printer',
+    },
+    {
+      why: 'a caller the server would refuse it',
+      over: { device: { ...printer(), verbs: [] } },
+      reason: 'You are not allowed to do this on this printer.',
+    },
+    {
+      why: 'a locked printer',
+      over: {
+        commands: {
+          onCommand: () => Promise.resolve({ kind: 'accepted' as const }),
+          locked: true,
+        },
+      },
+      reason: 'This printer is locked.',
+    },
+    {
+      why: 'a printer that has not reported its state',
+      over: { device: { ...printer(), state: {} } },
+      reason: 'This printer is not reporting yet.',
+    },
+    // The printer's refusal comes before the file's, and the file's before
+    // a command still on its way.
+    {
+      why: 'a read-only file on a locked printer',
+      over: {
+        files: source({ entries: [{ ...PLATE, read_only: true }] }),
+        commands: {
+          onCommand: () => Promise.resolve({ kind: 'accepted' as const }),
+          locked: true,
+        },
+      },
+      reason: 'This printer is locked.',
+    },
+    {
+      why: 'a read-only file while another command is on its way',
+      over: {
+        files: source({ entries: [{ ...PLATE, read_only: true }] }),
+        commands: {
+          onCommand: () => Promise.resolve({ kind: 'accepted' as const }),
+          sending: true,
+        },
+      },
+      reason: 'The printer does not let this file be changed.',
+    },
+    {
+      why: 'a printer whose vocabulary takes a delete only when idle',
+      over: {
+        device: { ...printer(), state: { '/state': 'PRINTING' } },
+        commands: {
+          onCommand: () => Promise.resolve({ kind: 'accepted' as const }),
+          transitions: [
+            { verb: 'core.command.delete_file', from: 'IDLE', to: 'IDLE' },
+          ],
+        },
+      },
+      reason: 'This works when the printer is Idle.',
+    },
+  ])('draws Delete refused for $why', async ({ over, reason }) => {
     await render(PrinterFilesPanel, {
-      props: props({ device: { ...printer(), capabilities: [] } }),
+      props: props({ files: source({ entries: [PLATE] }), ...over }),
     });
 
-    expect(
-      document.querySelectorAll('[data-slot="dropdown-menu-trigger"]'),
-    ).toHaveLength(0);
+    await expectDeleteRefused('bracket.bgcode', reason);
+  });
+
+  it('says the printer does not let a read-only folder be changed', async () => {
+    await render(PrinterFilesPanel, {
+      props: props({
+        device: {
+          ...printer(),
+          capabilities: [
+            'core.command.start_print',
+            'core.command.delete_file',
+            'core.command.delete_folder',
+          ],
+        },
+        files: source({ entries: [{ ...FOLDER, read_only: true }] }),
+      }),
+    });
+
+    await expectDeleteRefused(
+      'models',
+      'The printer does not let this folder be changed.',
+    );
+  });
+
+  // A disabled item drops out of the menu's arrow-key order, which would
+  // leave a keyboard with nothing to reach in a menu holding only Delete.
+  it('lets the arrow keys reach a refused Delete', async () => {
+    await render(PrinterFilesPanel, {
+      props: props({
+        device: { ...printer(), capabilities: [] },
+        files: source({ entries: [FOLDER] }),
+      }),
+    });
+
+    await page.getByRole('button', { name: 'Actions for models' }).click();
+    const item = page.getByRole('menuitem', { name: /Delete/ });
+    const grey = getComputedStyle(item.element()).color;
+    // A live item takes the colour of the menu around it.
+    const surface = item
+      .element()
+      .closest('[data-slot="dropdown-menu-content"]');
+    if (surface === null) throw new Error('no menu surface rendered');
+    expect(grey).not.toBe(getComputedStyle(surface).color);
+    await userEvent.keyboard('{ArrowDown}');
+    await expect.element(item).toHaveFocus();
+    // Focused, it keeps the greyed colour rather than the live one.
+    expect(getComputedStyle(item.element()).color).toBe(grey);
+  });
+
+  it('keeps the bulk Delete and says why none of the ticked rows can go', async () => {
+    await render(PrinterFilesPanel, {
+      props: props({
+        files: source({ entries: [{ ...PLATE, read_only: true }, SETTINGS] }),
+      }),
+    });
+
+    await page.getByRole('checkbox', { name: 'Select bracket.bgcode' }).click();
+    const bulk = page.getByRole('button', { name: 'Delete', exact: true });
+    await expect.element(bulk).toBeDisabled();
+    await expect
+      .element(bulk)
+      .toHaveAccessibleDescription(
+        /The printer does not let this file be changed\./,
+      );
+    await page
+      .getByRole('button', { name: 'Why can it not be deleted?' })
+      .click();
+    await expect
+      .poll(
+        () =>
+          document.querySelector('[data-slot="popover-content"]')?.textContent,
+      )
+      .toMatch(/The printer does not let this file be changed\./);
+    await userEvent.keyboard('{Escape}');
+
+    // One that can go turns it back on, and the reason goes away.
+    await page
+      .getByRole('checkbox', { name: 'Select prusa_printer_settings.ini' })
+      .click();
+    await expect.element(bulk).toBeEnabled();
+    await expect
+      .element(page.getByRole('button', { name: 'Why can it not be deleted?' }))
+      .not.toBeInTheDocument();
+  });
+
+  // A send is over in a moment, so the bar says nothing about it.
+  it('disables the bulk Delete without a reason while a command is sending', async () => {
+    await render(PrinterFilesPanel, {
+      props: props({
+        files: source({ entries: [PLATE] }),
+        commands: {
+          onCommand: () => Promise.resolve({ kind: 'accepted' as const }),
+          sending: true,
+        },
+      }),
+    });
+
+    await page.getByRole('checkbox', { name: 'Select bracket.bgcode' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'Delete', exact: true }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole('button', { name: 'Why can it not be deleted?' }))
+      .not.toBeInTheDocument();
+  });
+
+  // The send ends in a moment; a row refused for its own reason stays refused.
+  it("keeps a row's own reason in the bar while a command is sending", async () => {
+    await render(PrinterFilesPanel, {
+      props: props({
+        files: source({ entries: [{ ...PLATE, read_only: true }] }),
+        commands: {
+          onCommand: () => Promise.resolve({ kind: 'accepted' as const }),
+          sending: true,
+        },
+      }),
+    });
+
+    await page.getByRole('checkbox', { name: 'Select bracket.bgcode' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'Delete', exact: true }))
+      .toHaveAccessibleDescription(
+        /The printer does not let this file be changed\./,
+      );
+  });
+
+  it('deletes only the ticked rows the printer would let go', async () => {
+    const onCommand = vi.fn(() =>
+      Promise.resolve({ kind: 'accepted' as const }),
+    );
+    await render(PrinterFilesPanel, {
+      props: props({
+        files: source({ entries: [{ ...PLATE, read_only: true }, SETTINGS] }),
+        commands: { onCommand },
+      }),
+    });
+
+    await page.getByRole('checkbox', { name: 'Select bracket.bgcode' }).click();
+    await page
+      .getByRole('checkbox', { name: 'Select prusa_printer_settings.ini' })
+      .click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click();
+
+    await expect.poll(() => onCommand.mock.calls.length).toBe(1);
+    expect(onCommand).toHaveBeenCalledWith(
+      'core.command.delete_file',
+      { path: 'usb/prusa_printer_settings.ini' },
+      { quiet: true },
+    );
+  });
+
+  it('sums up the reasons when the ticked rows are refused for different ones', async () => {
+    // The printer deletes files but not folders, and the file is read-only.
+    await render(PrinterFilesPanel, {
+      props: props({
+        files: source({ entries: [FOLDER, { ...PLATE, read_only: true }] }),
+      }),
+    });
+
+    await page.getByRole('checkbox', { name: 'Select models' }).click();
+    await page.getByRole('checkbox', { name: 'Select bracket.bgcode' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'Delete', exact: true }))
+      .toHaveAccessibleDescription('None of these can be deleted now.');
+  });
+
+  it('says the printer cannot delete folders when only folders are ticked', async () => {
+    const MORE = entry({
+      folder: true,
+      name: 'parts',
+      path: 'usb/parts',
+      size: 0,
+    });
+    await render(PrinterFilesPanel, {
+      props: props({ files: source({ entries: [FOLDER, MORE] }) }),
+    });
+
+    await page.getByRole('checkbox', { name: 'Select models' }).click();
+    await page.getByRole('checkbox', { name: 'Select parts' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'Delete', exact: true }))
+      .toHaveAccessibleDescription('This printer cannot delete folders.');
+  });
+
+  it('sums up a file and a folder the printer cannot delete', async () => {
+    await render(PrinterFilesPanel, {
+      props: props({
+        device: { ...printer(), capabilities: [] },
+        files: source({ entries: [FOLDER, PLATE] }),
+      }),
+    });
+
+    await page.getByRole('checkbox', { name: 'Select models' }).click();
+    await page.getByRole('checkbox', { name: 'Select bracket.bgcode' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'Delete', exact: true }))
+      .toHaveAccessibleDescription('None of these can be deleted now.');
   });
 
   // The panel waits in the shape of the listing it will draw.

@@ -1301,10 +1301,7 @@
 
 <!-- A module's device-file-action entries, in each file's menu beside the
      panel's own items. -->
-{#snippet deviceFileActions(
-  entry: PrinterFileEntry,
-  items: Snippet | undefined,
-)}
+{#snippet deviceFileActions(entry: PrinterFileEntry, items: Snippet)}
   <SlotActions
     name="device-file-action"
     printerFileRef={printerFileRefOf(deviceId, entry.path)}
