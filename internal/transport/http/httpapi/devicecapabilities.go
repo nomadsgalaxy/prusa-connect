@@ -62,16 +62,25 @@ type DeviceCapability struct {
 //
 //nolint:lll // the huma tags are each field's whole contract and do not wrap.
 type DeviceArgument struct {
-	Name      string   `json:"name"                 doc:"The name a command carries the value under, in args."`
-	Key       string   `json:"key"                  doc:"The capability key of this argument: the verb, a hash sign and the name."`
-	Type      string   `json:"type"                 doc:"How the value is read. Every value travels as text in args; this is what that text must parse as." enum:"string,integer,number,boolean,opaque"`
-	Required  bool     `json:"required"             doc:"Whether a command must carry it."`
-	Default   string   `json:"default,omitempty"    doc:"What the host sends when a command leaves it out. Absent when there is none."`
-	Minimum   *float64 `json:"minimum,omitempty"    doc:"The lowest value accepted, inclusive, for a number. Absent when there is no lower bound."`
-	Maximum   *float64 `json:"maximum,omitempty"    doc:"The highest value accepted, inclusive, for a number. Absent when there is no upper bound."`
-	MaxLength *int     `json:"max_length,omitempty" doc:"The longest value accepted, in bytes, for a string. Absent when there is no bound."`
-	Unit      string   `json:"unit,omitempty"       doc:"What a number counts in. Absent for a value with no unit, such as a count or an index."            enum:"celsius,percent,mm,mm/min,s,byte"`
-	Enum      []string `json:"enum,omitempty"       doc:"The only values accepted. Absent when any value of the type is accepted."`
+	Name        string                     `json:"name"                 doc:"The name a command carries the value under, in args."`
+	Key         string                     `json:"key"                  doc:"The capability key of this argument: the verb, a hash sign and the name."`
+	Type        string                     `json:"type"                 doc:"How the value is read. Every value travels as text in args; this is what that text must parse as." enum:"string,integer,number,boolean,opaque"`
+	Required    bool                       `json:"required"             doc:"Whether a command must carry it."`
+	Default     string                     `json:"default,omitempty"    doc:"What the host sends when a command leaves it out. Absent when there is none."`
+	Minimum     *float64                   `json:"minimum,omitempty"    doc:"The lowest value accepted, inclusive, for a number. Absent when there is no lower bound."`
+	Maximum     *float64                   `json:"maximum,omitempty"    doc:"The highest value accepted, inclusive, for a number. Absent when there is no upper bound."`
+	MaxLength   *int                       `json:"max_length,omitempty" doc:"The longest value accepted, in bytes, for a string. Absent when there is no bound."`
+	Unit        string                     `json:"unit,omitempty"       doc:"What a number counts in. Absent for a value with no unit, such as a count or an index."            enum:"celsius,percent,mm,mm/min,s,byte"`
+	Enum        []string                   `json:"enum,omitempty"       doc:"The only values accepted. Absent when any value of the type is accepted."`
+	StateSource *DeviceArgumentStateSource `json:"state_source,omitempty" doc:"Where a client reads this value: one field of one object in the device's own state, copied when a person arms the command and sent unchanged when they confirm it. The host never fills it in, and the driver refuses a stale copy. Absent for a value the caller types or chooses."`
+}
+
+// DeviceArgumentStateSource is the device state an argument is copied from.
+//
+//nolint:lll // the huma tags are each field's whole contract and do not wrap.
+type DeviceArgumentStateSource struct {
+	Path  string `json:"path"  doc:"The key in the device record's state tree."`
+	Field string `json:"field" doc:"The member of the object at that key holding the value."`
 }
 
 type deviceCapabilitiesOutput struct {
@@ -155,6 +164,10 @@ func deviceArgumentOf(key connectorapi.Capability, name string, value connectora
 		Default:  value.Default,
 		Unit:     value.Unit.String(),
 		Enum:     slices.Clone(value.Supported),
+	}
+
+	if value.StateSource != nil {
+		argument.StateSource = &DeviceArgumentStateSource{Path: value.StateSource.Path, Field: value.StateSource.Field}
 	}
 
 	switch {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // Problems reports every key the set cannot use: an invalid key, a constraint
@@ -123,6 +124,7 @@ func (s Set) valueProblems(key Capability) []error {
 	}
 
 	problems = append(problems, s.defaultProblems(key, value)...)
+	problems = append(problems, s.stateSourceProblems(key, value)...)
 
 	if name, isArgument := key.Argument(); isArgument && !s.Has(key.Verb()) {
 		problems = append(problems, fmt.Errorf(
@@ -176,4 +178,102 @@ func (s Set) defaultProblems(key Capability, value Value) []error {
 	}
 
 	return nil
+}
+
+// The bounds a state source is held to. A source names a key and a field the
+// driver already publishes, so these only keep a pointer short and plain.
+const (
+	stateSourcePathMax  = 64
+	stateSourceFieldMax = 32
+	stateSourceSegments = 4
+)
+
+// stateSourceProblems refuses a state source the client could not follow
+// safely: one on a verb or feature, on an argument that is optional, has a
+// default or a closed set, or is not a string or an integer, and a pointer
+// that is not a short lower-case path of plain segments.
+func (s Set) stateSourceProblems(key Capability, value Value) []error {
+	source := value.StateSource
+	if source == nil {
+		return nil
+	}
+
+	var problems []error
+
+	if _, isArgument := key.Argument(); !isArgument {
+		problems = append(problems, fmt.Errorf("%s declares a state source, which only an argument can", key))
+	}
+
+	if value.Kind != KindString && value.Kind != KindInteger {
+		problems = append(problems, fmt.Errorf("%s takes its value from state but is a %s, and only a string "+
+			"or an integer is copied", key, value.Kind))
+	}
+
+	if !value.Required || value.Default != "" || len(value.Supported) > 0 {
+		problems = append(problems, fmt.Errorf("%s takes its value from state, so it must be required and "+
+			"declare no default and no closed set", key))
+	}
+
+	if !stateSourcePath(source.Path) {
+		problems = append(problems, fmt.Errorf("%s reads state key %q, which is not a lower-case path of 1 to "+
+			"%d plain segments within %d bytes", key, source.Path, stateSourceSegments, stateSourcePathMax))
+	}
+
+	if !stateSourceName(source.Field, stateSourceFieldMax) {
+		problems = append(problems, fmt.Errorf("%s reads field %q, which is not a plain lower-case name within "+
+			"%d bytes", key, source.Field, stateSourceFieldMax))
+	}
+
+	if verb := key.Verb(); s.Has(verb) {
+		for _, other := range s.argumentsOf(verb) {
+			theirs := s[other].StateSource
+			if other != key && theirs != nil && theirs.Path != source.Path {
+				problems = append(problems, fmt.Errorf("%s reads %q but %s reads %q, and one confirmation "+
+					"reads one state object", key, source.Path, other, theirs.Path))
+			}
+		}
+	}
+
+	return problems
+}
+
+func stateSourcePath(path string) bool {
+	if len(path) < 2 || len(path) > stateSourcePathMax || path[0] != '/' {
+		return false
+	}
+
+	segments := strings.Split(path[1:], "/")
+	if len(segments) > stateSourceSegments {
+		return false
+	}
+
+	for _, segment := range segments {
+		if !stateSourceName(segment, stateSourcePathMax) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// stateSourceName is a lower-case letter followed by lower-case letters,
+// digits and underscores, never a name a JavaScript object inherits.
+func stateSourceName(name string, limit int) bool {
+	if name == "" || len(name) > limit || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+
+	switch name {
+	case "constructor", "prototype", "proto", "hasownproperty", "tostring", "valueof", "isprototypeof",
+		"propertyisenumerable", "tolocalestring":
+		return false
+	}
+
+	return true
 }

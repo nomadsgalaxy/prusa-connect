@@ -2809,6 +2809,10 @@
             "description": "Whether a command must carry it.",
             "type": "boolean"
           },
+          "state_source": {
+            "$ref": "#/components/schemas/DeviceArgumentStateSource",
+            "description": "Where a client reads this value: one field of one object in the device's own state, copied when a person arms the command and sent unchanged when they confirm it. The host never fills it in, and the driver refuses a stale copy. Absent for a value the caller types or chooses."
+          },
           "type": {
             "description": "How the value is read. Every value travels as text in args; this is what that text must parse as.",
             "enum": [
@@ -2838,6 +2842,24 @@
           "key",
           "type",
           "required"
+        ],
+        "type": "object"
+      },
+      "DeviceArgumentStateSource": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "The member of the object at that key holding the value.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The key in the device record's state tree.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "field"
         ],
         "type": "object"
       },

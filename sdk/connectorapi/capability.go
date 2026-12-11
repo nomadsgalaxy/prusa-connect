@@ -221,4 +221,19 @@ type Value struct {
 	// Unit is what a numeric value counts in. Empty for a value with no unit.
 	// The host does not check it. A client labels and converts the value by it.
 	Unit Unit `json:"unit,omitempty"`
+	// StateSource names the device state a person confirms before this
+	// argument is sent. A client copies the value from that state when the
+	// person arms the command and sends exactly that copy when they confirm.
+	// The host never fills it in, and the driver still refuses a stale value.
+	// Nil for an argument the caller types or chooses.
+	StateSource *StateSource `json:"state_source,omitempty"`
+}
+
+// StateSource points at one top-level field of one object in the device's
+// state tree, under a key the driver itself publishes.
+type StateSource struct {
+	// Path is the state key, such as /vendor/readiness.
+	Path string `json:"path"`
+	// Field is the member of the object at Path that holds the value.
+	Field string `json:"field"`
 }

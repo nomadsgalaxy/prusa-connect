@@ -4635,6 +4635,8 @@ export interface components {
             name: string;
             /** @description Whether a command must carry it. */
             required: boolean;
+            /** @description Where a client reads this value: one field of one object in the device's own state, copied when a person arms the command and sent unchanged when they confirm it. The host never fills it in, and the driver refuses a stale copy. Absent for a value the caller types or chooses. */
+            state_source?: components["schemas"]["DeviceArgumentStateSource"];
             /**
              * @description How the value is read. Every value travels as text in args; this is what that text must parse as.
              * @enum {string}
@@ -4645,6 +4647,12 @@ export interface components {
              * @enum {string}
              */
             unit?: "celsius" | "percent" | "mm" | "mm/min" | "s" | "byte";
+        };
+        DeviceArgumentStateSource: {
+            /** @description The member of the object at that key holding the value. */
+            field: string;
+            /** @description The key in the device record's state tree. */
+            path: string;
         };
         DeviceBuildVolume: {
             /**

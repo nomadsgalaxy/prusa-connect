@@ -190,6 +190,15 @@ func (s Set) Digest() string {
 		writeField(&b, optionalNumber(v.Limit, v.HasLimit))
 		writeField(&b, optionalNumber(v.Min, v.HasMin))
 		writeField(&b, v.Unit.String())
+
+		// Written only when present, so every digest of a set without a state
+		// source is unchanged. The marker cannot be a capability key, so it
+		// cannot be read as the start of the next record.
+		if v.StateSource != nil {
+			writeField(&b, "@state_source")
+			writeField(&b, v.StateSource.Path)
+			writeField(&b, v.StateSource.Field)
+		}
 	}
 
 	sum := sha256.Sum256([]byte(b.String()))
@@ -255,8 +264,22 @@ func meet(a, b Value) (merged Value, keep bool) {
 
 	out.Limit, out.HasLimit = meetLimit(a, b)
 	out.Min, out.HasMin = meetMin(a, b)
+	out.StateSource = meetStateSource(a.StateSource, b.StateSource)
 
 	return out, true
+}
+
+// meetStateSource keeps a state source only when both sides name the same
+// one. Otherwise the argument stays, as required as before, with no source, so
+// a client cannot fill it and must not offer the command as a one-tap action.
+func meetStateSource(a, b *StateSource) *StateSource {
+	if a == nil || b == nil || *a != *b {
+		return nil
+	}
+
+	source := *a
+
+	return &source
 }
 
 // meetSupported intersects two value sets, where an empty set means

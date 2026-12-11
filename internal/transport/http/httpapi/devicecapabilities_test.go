@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -159,4 +160,25 @@ func TestADeviceWithNoSessionServesAnEmptyList(t *testing.T) {
 	require.JSONEq(t,
 		`{"device_id":"printer-1","capability_epoch":0,"profile_matched":false,"capabilities":[]}`,
 		string(encoded))
+}
+
+func TestTheProjectionNamesAStateSourceOnlyWhereOneIsDeclared(t *testing.T) {
+	t.Parallel()
+
+	set := resolvedSet()
+	set["core.command.set_printer_ready"] = connectorapi.Value{Flag: true}
+	set["core.command.set_printer_ready#epoch"] = connectorapi.Value{
+		Flag: true, Kind: connectorapi.KindInteger, Required: true, Min: 1, HasMin: true,
+		StateSource: &connectorapi.StateSource{Path: "/vendor/readiness", Field: "epoch"},
+	}
+
+	out := deviceCapabilitiesOf("dev", DeviceCapabilitySet{Set: set, Epoch: 3})
+	raw, err := json.Marshal(out)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(raw), `"state_source"`), "only the bound argument names a source")
+	require.Contains(t, string(raw), `"state_source":{"path":"/vendor/readiness","field":"epoch"}`)
+
+	plain, err := json.Marshal(deviceCapabilitiesOf("dev", DeviceCapabilitySet{Set: resolvedSet(), Epoch: 3}))
+	require.NoError(t, err)
+	require.NotContains(t, string(plain), "state_source", "a set without sources projects exactly as before")
 }
