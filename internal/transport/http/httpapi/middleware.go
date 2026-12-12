@@ -92,6 +92,16 @@ func principalFrom(ctx context.Context) string {
 // no way to claim an identity.
 func PrincipalFrom(ctx context.Context) string { return principalFrom(ctx) }
 
+// RequestHost is the Host the request in ctx was sent to, empty outside one. A
+// login reads it to pick the callback for the host the browser is using.
+func RequestHost(ctx context.Context) string {
+	if request := requestFrom(ctx); request != nil {
+		return request.Host
+	}
+
+	return ""
+}
+
 // requestFrom returns the request the operation was called for, nil when it did
 // not pass through requestMiddleware.
 func requestFrom(ctx context.Context) *http.Request {

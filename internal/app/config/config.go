@@ -410,6 +410,12 @@ type Auth struct {
 	// whether the session cookie is marked Secure, because a browser never
 	// returns a Secure cookie to an origin it reaches over http.
 	RedirectURI string `yaml:"redirect_uri"`
+	// RedirectURIs are more callbacks, one per host a browser reaches this
+	// server at, such as a LAN name beside the public one. A login started on a
+	// host one names comes back there, so the session cookie is set on that
+	// host. Each must be registered at the issuer too. A plain-http one gets a
+	// session cookie without Secure on its host only.
+	RedirectURIs []string `yaml:"redirect_uris"`
 	// ProviderName is what the sign-in button calls the issuer, as in "Sign
 	// in with <name>". Empty takes the issuer's host name.
 	ProviderName string `yaml:"provider_name"`
@@ -1102,7 +1108,51 @@ func (a Auth) validate() error {
 			ErrInvalid, a.RedirectURI)
 	}
 
+	return a.validateRedirectURIs()
+}
+
+// validateRedirectURIs holds every extra callback to an absolute http or https
+// url, as redirect_uri is held.
+func (a Auth) validateRedirectURIs() error {
+	for _, extra := range a.RedirectURIs {
+		more, err := url.Parse(extra)
+		if err != nil || !more.IsAbs() || more.Host == "" ||
+			(more.Scheme != schemeHTTP && more.Scheme != schemeHTTPS) {
+			return fmt.Errorf("%w: core.auth.redirect_uris holds %q, expected an absolute http or https url",
+				ErrInvalid, extra)
+		}
+	}
+
 	return nil
+}
+
+// PlainHTTPHosts are the hosts of the extra callbacks that are plain http. A
+// session cookie set for a request to one of them drops Secure, because the
+// browser there would otherwise never send it back.
+func (a Auth) PlainHTTPHosts() []string {
+	var out []string
+
+	for _, extra := range a.RedirectURIs {
+		if parsed, err := url.Parse(extra); err == nil && parsed.Scheme == schemeHTTP {
+			out = append(out, strings.ToLower(parsed.Host))
+		}
+	}
+
+	return out
+}
+
+// CallbackOrigins are the scheme and host of each extra callback, so a page
+// that has to finish a sign-in can stay on the host the browser came in on.
+func (a Auth) CallbackOrigins() []string {
+	var out []string
+
+	for _, extra := range a.RedirectURIs {
+		if parsed, err := url.Parse(extra); err == nil && parsed.Host != "" {
+			out = append(out, parsed.Scheme+"://"+strings.ToLower(parsed.Host))
+		}
+	}
+
+	return out
 }
 
 // validAddr holds an address to what net.Listen will take, so a bad one is

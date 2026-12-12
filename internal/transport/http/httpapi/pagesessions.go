@@ -125,7 +125,7 @@ func registerOpenPageSession(api huma.API, cfg Config, limiter *addressLimiter) 
 			return nil, serverFault(err, "open the page session")
 		}
 
-		cookie := pageSessionCookie(cfg, opened)
+		cookie := pageSessionCookie(ctx, cfg, opened)
 		out := &openPageSessionOutput{SetCookie: cookie}
 		out.Body.ExpiresAt = opened.ExpiresAt
 		out.Body.Cookie = pageSessionCookieBody{
@@ -158,7 +158,7 @@ func bearerOf(r *http.Request) string {
 // pageSessionCookie is the page session as a browser holds it. It takes the
 // name of the session cookie, so every route that reads a session reads it,
 // and SameSite=Strict, so no request another site starts carries it.
-func pageSessionCookie(cfg Config, opened PageSession) http.Cookie {
+func pageSessionCookie(ctx context.Context, cfg Config, opened PageSession) http.Cookie {
 	//nolint:gosec // G124: Secure follows the deployment's own scheme, as sessionCookie explains.
 	return http.Cookie{
 		Name:     cfg.Sessions.Cookie(),
@@ -166,7 +166,7 @@ func pageSessionCookie(cfg Config, opened PageSession) http.Cookie {
 		Path:     cookiePath,
 		Expires:  opened.ExpiresAt,
 		HttpOnly: true,
-		Secure:   !cfg.InsecureCookies,
+		Secure:   cookieSecure(ctx, cfg),
 		SameSite: http.SameSiteStrictMode,
 	}
 }

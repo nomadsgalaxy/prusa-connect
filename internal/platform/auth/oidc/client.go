@@ -46,6 +46,10 @@ type Config struct {
 	ClientSecret string
 	// RedirectURI is compared exactly by the issuer and sent again at exchange.
 	RedirectURI string
+	// RedirectURIs are more callbacks the issuer accepts for this client, one
+	// per host a browser reaches this server at. A login started on a host one
+	// of them names comes back there; any other host uses RedirectURI.
+	RedirectURIs []string
 	// Scopes defaults to openid, profile, email.
 	Scopes []string
 	// HTTPClient defaults to one with a bounded timeout.
@@ -151,13 +155,33 @@ func (c *Client) PrincipalID(subject string) string {
 	return PrincipalID(c.config.Issuer, subject)
 }
 
+// RedirectFor is the callback for a login a browser started at host: the
+// configured one whose host is host, else RedirectURI. Only configured
+// callbacks are ever answered, so a forged Host header picks among them and
+// nothing else.
+func (c *Client) RedirectFor(host string) string {
+	for _, candidate := range c.config.RedirectURIs {
+		parsed, err := url.Parse(candidate)
+		if err == nil && host != "" && strings.EqualFold(parsed.Host, host) {
+			return candidate
+		}
+	}
+
+	return c.config.RedirectURI
+}
+
 // AuthorizationURL is where the browser is sent. The verifier stays in this
 // process; only its S256 challenge goes over the wire.
 func (c *Client) AuthorizationURL(state, nonce string, pkce PKCE) string {
+	return c.AuthorizationURLFor(state, nonce, pkce, c.config.RedirectURI)
+}
+
+// AuthorizationURLFor is AuthorizationURL with the callback a login uses.
+func (c *Client) AuthorizationURLFor(state, nonce string, pkce PKCE, redirect string) string {
 	query := url.Values{
 		"response_type":         {"code"},
 		"client_id":             {c.config.ClientID},
-		"redirect_uri":          {c.config.RedirectURI},
+		"redirect_uri":          {redirect},
 		"scope":                 {c.scopes},
 		"state":                 {state},
 		"nonce":                 {nonce},
@@ -177,7 +201,13 @@ func (c *Client) AuthorizationURL(state, nonce string, pkce PKCE) string {
 // verifier the challenge was derived from. An issuer that does not check the
 // verifier cannot be caught here.
 func (c *Client) Exchange(ctx context.Context, code string, pkce PKCE) (Tokens, error) {
-	response, err := c.postCode(ctx, code, pkce)
+	return c.ExchangeFor(ctx, code, pkce, c.config.RedirectURI)
+}
+
+// ExchangeFor is Exchange for a login that used the callback redirect, which
+// the issuer requires to be sent again.
+func (c *Client) ExchangeFor(ctx context.Context, code string, pkce PKCE, redirect string) (Tokens, error) {
+	response, err := c.postCode(ctx, code, pkce, redirect)
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -206,11 +236,11 @@ func (c *Client) Exchange(ctx context.Context, code string, pkce PKCE) (Tokens, 
 
 // postCode sends one authorization code to the token endpoint, with the
 // client's secret in HTTP Basic when it has one (RFC 6749 section 2.3.1).
-func (c *Client) postCode(ctx context.Context, code string, pkce PKCE) (*http.Response, error) {
+func (c *Client) postCode(ctx context.Context, code string, pkce PKCE, redirect string) (*http.Response, error) {
 	form := url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
-		"redirect_uri":  {c.config.RedirectURI},
+		"redirect_uri":  {redirect},
 		"client_id":     {c.config.ClientID},
 		"code_verifier": {pkce.Verifier},
 	}

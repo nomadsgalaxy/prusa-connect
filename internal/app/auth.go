@@ -185,6 +185,7 @@ func oidcConfig(auth config.Auth) oidc.Config {
 		ClientID:     auth.ClientID,
 		ClientSecret: auth.ClientSecret,
 		RedirectURI:  auth.RedirectURI,
+		RedirectURIs: auth.RedirectURIs,
 	}
 }
 
@@ -422,7 +423,7 @@ var _ httpapi.Sessions = sessions{}
 
 // Begin starts a login.
 func (s sessions) Begin(ctx context.Context) (httpapi.Redirect, error) {
-	redirect, err := s.login.Begin(ctx)
+	redirect, err := s.login.BeginFor(ctx, httpapi.RequestHost(ctx))
 	if err != nil {
 		return httpapi.Redirect{}, err
 	}

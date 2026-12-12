@@ -78,9 +78,10 @@ type Result struct {
 // pendingLogin is one login in flight. The verifier and the nonce never leave
 // this process, and they bind the callback to the request that started it.
 type pendingLogin struct {
-	pkce    oidc.PKCE
-	nonce   string
-	started time.Time
+	pkce     oidc.PKCE
+	nonce    string
+	redirect string
+	started  time.Time
 }
 
 // NewLogin returns a login runner over an issuer and a credential store. A nil
@@ -115,7 +116,15 @@ func (l *Login) WithFirstSignIn(first func(ctx context.Context, principal string
 }
 
 // Begin starts a login and returns where to send the browser.
-func (l *Login) Begin(_ context.Context) (Redirect, error) {
+func (l *Login) Begin(ctx context.Context) (Redirect, error) {
+	return l.BeginFor(ctx, "")
+}
+
+// BeginFor starts a login a browser asked for at host. The issuer sends it
+// back to the callback configured for that host, so the session cookie lands
+// on the host the person is using; the callback is kept with the state and
+// sent again at the exchange.
+func (l *Login) BeginFor(_ context.Context, host string) (Redirect, error) {
 	pkce, err := oidc.NewPKCE()
 	if err != nil {
 		return Redirect{}, err
@@ -135,10 +144,11 @@ func (l *Login) Begin(_ context.Context) (Redirect, error) {
 
 	l.mu.Lock()
 	l.sweep(now)
-	l.pending[state] = pendingLogin{pkce: pkce, nonce: nonce, started: now}
+	redirect := l.client.RedirectFor(host)
+	l.pending[state] = pendingLogin{pkce: pkce, nonce: nonce, redirect: redirect, started: now}
 	l.mu.Unlock()
 
-	return Redirect{URL: l.client.AuthorizationURL(state, nonce, pkce), State: state}, nil
+	return Redirect{URL: l.client.AuthorizationURLFor(state, nonce, pkce, redirect), State: state}, nil
 }
 
 // Complete finishes a login: it consumes the state, exchanges the code for
@@ -163,7 +173,7 @@ func (l *Login) Complete(ctx context.Context, state, code string) (Result, error
 		return Result{}, auth.Refuse(fmt.Errorf("%w after %s", ErrLoginExpired, now.Sub(entry.started)))
 	}
 
-	tokens, err := l.client.Exchange(ctx, code, entry.pkce)
+	tokens, err := l.client.ExchangeFor(ctx, code, entry.pkce, entry.redirect)
 	if err != nil {
 		return Result{}, auth.Refuse(err)
 	}

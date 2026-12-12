@@ -35,3 +35,15 @@ func TestVerificationURIFollowsTheSignInOrigin(t *testing.T) {
 		})
 	}
 }
+
+// An app that reached the server on the host of an extra callback is paired
+// there, since the sign-in can finish on that host as well.
+func TestVerificationURIStaysOnAnExtraCallbackHost(t *testing.T) {
+	cfg := Config{SignInOrigin: "https://farm.example", CallbackOrigins: []string{"http://farm.local"}}
+
+	lan := httptest.NewRequest(http.MethodPost, "http://farm.local/api/v1/app-pairings", nil)
+	require.Equal(t, "http://farm.local/pair", verificationURI(cfg, lan))
+
+	other := httptest.NewRequest(http.MethodPost, "http://10.0.0.5/api/v1/app-pairings", nil)
+	require.Equal(t, "https://farm.example/pair", verificationURI(cfg, other))
+}

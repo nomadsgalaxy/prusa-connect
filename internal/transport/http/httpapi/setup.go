@@ -447,7 +447,7 @@ func registerRecordSetup(api huma.API, cfg Config) {
 		}
 
 		if result.SignedIn {
-			out.SetCookie = sessionCookie(cfg, result.Session)
+			out.SetCookie = sessionCookie(ctx, cfg, result.Session)
 		}
 
 		return out, nil

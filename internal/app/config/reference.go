@@ -315,6 +315,12 @@ var Keys = map[string]Key{
 		DependsOn: "core.auth.issuer",
 		See:       "human-auth/",
 	},
+	"core.auth.redirect_uris": {
+		Doc: "More callbacks, one per host browsers use. A login started on a host one names returns there; " +
+			"a plain-http one sets its session cookie without Secure.",
+		DependsOn: "core.auth.issuer",
+		See:       "human-auth/",
+	},
 	"core.auth.local": {
 		Doc: "Serve a password login against this server's own account store. It cannot be set together with " +
 			"an issuer.",

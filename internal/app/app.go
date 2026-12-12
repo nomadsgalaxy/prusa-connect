@@ -713,6 +713,8 @@ func serveOver(
 		Retry:           core.Events.Retry,
 		InsecureCookies: !who.secureCookies,
 		SignInOrigin:    core.Auth.Origin(),
+		PlainHTTPHosts:  core.Auth.PlainHTTPHosts(),
+		CallbackOrigins: core.Auth.CallbackOrigins(),
 		Origins:         origins,
 		RequestBudget:   core.API.RequestTimeout,
 		StreamBudget:    core.API.StreamTimeout,

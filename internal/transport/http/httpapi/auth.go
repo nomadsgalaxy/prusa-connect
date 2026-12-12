@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -194,7 +196,7 @@ func registerCompleteLogin(api huma.API, cfg Config) {
 
 			return &callbackOutput{
 				Location:  signInFailedPath(SignInReasonProvider),
-				SetCookie: expiredCookie(cfg),
+				SetCookie: expiredCookie(ctx, cfg),
 			}, nil
 		}
 
@@ -205,7 +207,7 @@ func registerCompleteLogin(api huma.API, cfg Config) {
 
 			return &callbackOutput{
 				Location:  signInFailedPath(failed.Reason),
-				SetCookie: expiredCookie(cfg),
+				SetCookie: expiredCookie(ctx, cfg),
 			}, nil
 		}
 
@@ -217,7 +219,7 @@ func registerCompleteLogin(api huma.API, cfg Config) {
 
 		return &callbackOutput{
 			Location:  postLoginPath,
-			SetCookie: sessionCookie(cfg, session),
+			SetCookie: sessionCookie(ctx, cfg, session),
 		}, nil
 	})
 }
@@ -243,7 +245,7 @@ func registerLogout(api huma.API, cfg Config) {
 			return nil, identityFault(err)
 		}
 
-		return &logoutOutput{SetCookie: expiredCookie(cfg)}, nil
+		return &logoutOutput{SetCookie: expiredCookie(ctx, cfg)}, nil
 	})
 }
 
@@ -251,7 +253,7 @@ func registerLogout(api huma.API, cfg Config) {
 // the deployment told this server its own callback is plain HTTP. A browser
 // never sends a Secure cookie back to an origin it reaches over http. The
 // scheme comes from the redirect URI, so there is no second switch to set.
-func sessionCookie(cfg Config, session Session) http.Cookie {
+func sessionCookie(ctx context.Context, cfg Config, session Session) http.Cookie {
 	//nolint:gosec // G124: Secure follows the deployment's own callback scheme, for the reason above.
 	return http.Cookie{
 		Name:     cfg.Sessions.Cookie(),
@@ -259,7 +261,7 @@ func sessionCookie(cfg Config, session Session) http.Cookie {
 		Path:     cookiePath,
 		Expires:  session.ExpiresAt,
 		HttpOnly: true,
-		Secure:   !cfg.InsecureCookies,
+		Secure:   cookieSecure(ctx, cfg),
 		SameSite: http.SameSiteLaxMode,
 	}
 }
@@ -267,7 +269,7 @@ func sessionCookie(cfg Config, session Session) http.Cookie {
 // expiredCookie is the same cookie with nothing in it. Every attribute except
 // the value matches the one that was set, because a browser matches on name,
 // path and domain when it decides which cookie is being replaced.
-func expiredCookie(cfg Config) http.Cookie {
+func expiredCookie(ctx context.Context, cfg Config) http.Cookie {
 	//nolint:gosec // G124: Secure follows the deployment's own callback scheme, for the reason above.
 	return http.Cookie{
 		Name:     cfg.Sessions.Cookie(),
@@ -275,9 +277,22 @@ func expiredCookie(cfg Config) http.Cookie {
 		Path:     cookiePath,
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   !cfg.InsecureCookies,
+		Secure:   cookieSecure(ctx, cfg),
 		SameSite: http.SameSiteLaxMode,
 	}
+}
+
+// cookieSecure is whether a cookie set for this request is Secure: off when
+// the deployment is plain http, and off for a request to a host whose sign-in
+// callback is plain http, which is the only host that cookie is set on.
+func cookieSecure(ctx context.Context, cfg Config) bool {
+	if cfg.InsecureCookies {
+		return false
+	}
+
+	host := strings.ToLower(RequestHost(ctx))
+
+	return host == "" || !slices.Contains(cfg.PlainHTTPHosts, host)
 }
 
 // beginFault keeps a refusal the implementation raised and turns anything else

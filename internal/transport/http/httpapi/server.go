@@ -201,6 +201,14 @@ type Config struct {
 	// the browser back to, empty without an issuer. The app pairing page lives
 	// there because the sign-in can finish nowhere else.
 	SignInOrigin string
+	// PlainHTTPHosts are hosts whose sign-in callback is plain http. A session
+	// cookie set for a request to one of them drops Secure, whatever
+	// InsecureCookies says, so a LAN name beside an https public one works.
+	PlainHTTPHosts []string
+	// CallbackOrigins are the origins of the extra sign-in callbacks. An app
+	// that reached the server on one of their hosts is paired on that host,
+	// because the sign-in can finish there too.
+	CallbackOrigins []string
 	// Resources is the configured inventory the resource operations read and
 	// write. Its implementation owns the machine-owned overlay and merges the
 	// operator's hand-authored file over it.

@@ -64,7 +64,7 @@ func (c *Client) ProbeClient(ctx context.Context) Finding {
 		return Finding{Verdict: VerdictUnknown, Detail: err.Error()}
 	}
 
-	response, err := c.postCode(ctx, probeCode, pkce)
+	response, err := c.postCode(ctx, probeCode, pkce, c.config.RedirectURI)
 	if err != nil {
 		return Finding{Verdict: VerdictFailed, Detail: err.Error()}
 	}

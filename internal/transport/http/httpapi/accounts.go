@@ -402,7 +402,7 @@ func registerPasswordLogin(api huma.API, cfg Config) {
 		cfg.Logins.Passed(address, in.Body.Username)
 		warnIfTheCookieWillNotStick(ctx, cfg)
 
-		out := &loginOutput{SetCookie: sessionCookie(cfg, session)}
+		out := &loginOutput{SetCookie: sessionCookie(ctx, cfg, session)}
 		out.Body.ExpiresAt = session.ExpiresAt
 
 		return out, nil
@@ -609,7 +609,7 @@ func registerSetAccountPassword(api huma.API, cfg Config) {
 				return nil, serverFault(changeErr, "change the password")
 			}
 
-			return &setPasswordOutput{Status: http.StatusNoContent, SetCookie: sessionCookie(cfg, fresh)}, nil
+			return &setPasswordOutput{Status: http.StatusNoContent, SetCookie: sessionCookie(ctx, cfg, fresh)}, nil
 		}
 
 		if adminErr := requireSignedInAccountAdmin(ctx, cfg); adminErr != nil {
