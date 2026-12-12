@@ -845,8 +845,8 @@ func TestEveryCheckConstraintRefusesTheRowItWasWrittenFor(t *testing.T) {
 // statement that orders by a new column fails here until the name is added and
 // the column is held to NOT NULL below.
 var orderedColumns = []string{
-	"device_id", "group_id", "kind", "module", "object_id", "printer_job_id", "relation", "resource_id",
-	"seq", "sort_key", "started", "subject_id", "subject_relation", "subject_type", "verb",
+	"device_id", "group_id", "kind", "module", "new_person_group", "object_id", "printer_job_id", "relation",
+	"resource_id", "seq", "sort_key", "started", "subject_id", "subject_relation", "subject_type", "verb",
 }
 
 // orderByClause captures what follows ORDER BY on one line. Every ORDER BY in

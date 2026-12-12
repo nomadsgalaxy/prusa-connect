@@ -860,7 +860,7 @@ export interface paths {
         get?: never;
         /**
          * Make a printer group the default
-         * @description Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. With new_person_role, a person signing in for the first time gets that role on it. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.
+         * @description Makes this group the org's default. A printer registered for the first time joins it, and deleting another group moves each printer that delete leaves in no group into it. A printer the server already has is not moved, unless the body sets adopt_ungrouped: then every printer of the org that is in no group joins it now. With new_person_role, a person signing in for the first time gets that role on it, and with new_person_group they also join that group. The default group cannot be deleted until another group is the default. It takes the admin role on the group's org.
          */
         put: operations["set-default-device-group"];
         post?: never;
@@ -4523,6 +4523,8 @@ export interface components {
         DefaultGroupBody: {
             /** @description Also put every printer of the org that is in no group into this group now. It gives the group's roles on those printers, so it is off unless asked for. */
             adopt_ungrouped?: boolean;
+            /** @description The group, by id, a person signing in for the first time joins, so they get what the group holds, such as storage a printer group can't grant. An empty string joins none, and leaving it out keeps the group that is set. People who signed in before are not changed. */
+            new_person_group?: string;
             /**
              * @description The role a person signing in for the first time gets on this group. none gives no role, and leaving it out keeps the role that is set. People who signed in before are not changed.
              * @enum {string}
@@ -4814,6 +4816,8 @@ export interface components {
              * @example Showroom
              */
             name: string;
+            /** @description The group a person signing in for the first time joins while this is the default, beside the role. Empty joins none. Joining is done once, like the role. */
+            new_person_group: string;
             /**
              * @description The role a person signing in for the first time gets on this group while it is the default. none gives no role. It is given once, so a role an admin later takes away stays away.
              * @enum {string}
@@ -12812,6 +12816,7 @@ export interface operations {
                      *           "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
                      *           "manage": true,
                      *           "name": "Showroom",
+                     *           "new_person_group": "",
                      *           "new_person_role": "operator"
                      *         }
                      *       ]
@@ -12881,6 +12886,7 @@ export interface operations {
                      *       "id": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
                      *       "manage": true,
                      *       "name": "Showroom",
+                     *       "new_person_group": "",
                      *       "new_person_role": "none"
                      *     }
                      */

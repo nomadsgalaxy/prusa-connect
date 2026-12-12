@@ -18,6 +18,12 @@ const (
 
 	selectNewPersonRolesSQL = `SELECT group_id, new_person_role FROM authz_device_group_default
 		WHERE new_person_role <> '' ORDER BY group_id`
+
+	setNewPersonGroupSQL = `UPDATE authz_device_group_default SET new_person_group = ?
+		WHERE org_id = ? AND group_id = ? AND new_person_group <> ?`
+
+	selectNewPersonGroupsSQL = `SELECT DISTINCT new_person_group FROM authz_device_group_default
+		WHERE new_person_group <> '' ORDER BY new_person_group`
 )
 
 // SetNewPersonRole sets the role a person signing in for the first time gets
@@ -54,6 +60,53 @@ func (s *Store) SetNewPersonRole(ctx context.Context, who Subject, id string, ro
 		for _, org := range indexTuples(tuples).groupOrgs(group.id) {
 			written, writeErr := s.rowsAffected(ctx, tx, setNewPersonRoleSQL, "set the new person role",
 				string(role), org, group.id, string(role))
+			if writeErr != nil {
+				return 0, writeErr
+			}
+
+			changed += written
+		}
+
+		return changed, nil
+	})
+}
+
+// SetNewPersonGroup sets the group a person signing in for the first time
+// joins while this printer group is the default, beside the role it gives. A
+// group holds grants a printer group can't, such as the storage a person needs
+// to upload, so a server where everyone uploads grants that to the group once.
+// An empty name joins none. It takes the admin role on the printer group's org:
+// joining the group gives a new person everything the group holds.
+func (s *Store) SetNewPersonGroup(ctx context.Context, who Subject, id, name string) error {
+	if name != "" {
+		if _, err := NewObject(TypeGroup, name); err != nil {
+			return err
+		}
+	}
+
+	group, err := NewObject(TypeDeviceGroup, id)
+	if err != nil {
+		return err
+	}
+
+	return s.mutate(ctx, func(ctx context.Context, tx *sql.Tx, moved *scope) (int64, error) {
+		if refused := s.mayAdministerGroupOrg(ctx, tx, who, group); refused != nil {
+			return 0, refused
+		}
+
+		tuples, failed := loadTuples(ctx, tx, s.dialect)
+		if failed != nil {
+			return 0, failed
+		}
+
+		// The setting grants nothing by itself, so no row is recompiled.
+		moved.movedNoProjection()
+
+		var changed int64
+
+		for _, org := range indexTuples(tuples).groupOrgs(group.id) {
+			written, writeErr := s.rowsAffected(ctx, tx, setNewPersonGroupSQL, "set the new person group",
+				name, org, group.id, name)
 			if writeErr != nil {
 				return 0, writeErr
 			}
@@ -146,6 +199,49 @@ func (s *Store) newPersonGrants(ctx context.Context, tx *sql.Tx, subject Subject
 
 	if err = rows.Err(); err != nil {
 		return nil, storeFailure("read the new person roles", err)
+	}
+
+	groups, err := s.newPersonMemberships(ctx, tx, subject)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(out, groups...), nil
+}
+
+// newPersonMemberships is the membership of each group a default printer group
+// has new people join.
+func (s *Store) newPersonMemberships(ctx context.Context, tx *sql.Tx, subject Subject) ([]Tuple, error) {
+	rows, err := tx.QueryContext(ctx, s.q(selectNewPersonGroupsSQL))
+	if err != nil {
+		return nil, storeFailure("read the new person groups", err)
+	}
+
+	defer func() { _ = rows.Close() }() // the scan error below is the one worth reporting
+
+	var out []Tuple
+
+	for rows.Next() {
+		var name string
+		if err = rows.Scan(&name); err != nil {
+			return nil, storeFailure("scan a new person group", err)
+		}
+
+		object, objectErr := NewObject(TypeGroup, name)
+		if objectErr != nil {
+			return nil, objectErr
+		}
+
+		tuple, tupleErr := NewTuple(object, RelMember, subject)
+		if tupleErr != nil {
+			return nil, tupleErr
+		}
+
+		out = append(out, tuple)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, storeFailure("read the new person groups", err)
 	}
 
 	return out, nil

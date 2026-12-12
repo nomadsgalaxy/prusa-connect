@@ -97,6 +97,10 @@ type GrantStore interface {
 	// gets on the default group. Empty gives none.
 	SetNewPersonRole(ctx context.Context, who authz.Subject, id string, role authz.Relation) error
 
+	// SetNewPersonGroup sets the group a person signing in for the first time
+	// joins while id is the default. Empty joins none.
+	SetNewPersonGroup(ctx context.Context, who authz.Subject, id, name string) error
+
 	// ClearDefaultDeviceGroup stops a group being the default.
 	ClearDefaultDeviceGroup(ctx context.Context, who authz.Subject, id string) error
 }

@@ -833,3 +833,76 @@ func newPersonRoleOf(tb testing.TB, store *Store, name string) Relation {
 
 	return ""
 }
+
+// TestANewPersonJoinsTheGroupTheDefaultGroupNames holds the group a person
+// joins at their first sign-in. It is off until the org admin sets it, only
+// the org admin sets it, and joining gives the new person what the group holds:
+// here the storage a printer group can't grant.
+func TestANewPersonJoinsTheGroupTheDefaultGroupNames(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store := seedGroupFixture(t, e)
+		root := subjectOf(t, "user:root")
+		sam := subjectOf(t, "user:sam")
+		ctx := t.Context()
+		storage := objectOf(t, TypeResourceKind, "storage")
+
+		pool, err := store.CreateDeviceGroup(ctx, root, "Pool")
+		require.NoError(t, err)
+		require.NoError(t, store.SetDefaultDeviceGroup(ctx, root, pool.ID, false))
+		require.NoError(t, store.Write(ctx, mustTuples(t,
+			"resource_kind:storage#org@org:local", "resource_kind:storage#operator@group:members#member")...))
+
+		granted, err := store.GrantNewPerson(ctx, "nora")
+		require.NoError(t, err)
+		require.Empty(t, granted, "a default with no group set had a new person join one")
+
+		_, err = store.WriteGrant(ctx, root, onGroup(t, pool.ID, "manager", "user:sam"))
+		require.NoError(t, err)
+		requireCode(t, store.SetNewPersonGroup(ctx, sam, pool.ID, "members"), CodeAccessDenied())
+
+		require.NoError(t, store.SetNewPersonRole(ctx, root, pool.ID, RelOperator))
+		require.NoError(t, store.SetNewPersonGroup(ctx, root, pool.ID, "members"))
+		require.Equal(t, "members", newPersonGroupOf(t, store, "Pool"))
+
+		granted, err = store.GrantNewPerson(ctx, "otto")
+		require.NoError(t, err)
+		require.ElementsMatch(t, []Tuple{
+			onGroup(t, pool.ID, "operator", "user:otto"),
+			mustTuple(t, "group:members#member@user:otto"),
+		}, granted)
+
+		allowed, err := store.Can(ctx, subjectOf(t, "user:otto"), ActionWriteStorage, storage)
+		require.NoError(t, err)
+		require.True(t, allowed, "joining the group did not give its storage")
+		requireScopedMatchesWhole(t, store)
+
+		// Clearing it joins none.
+		require.NoError(t, store.SetNewPersonGroup(ctx, root, pool.ID, ""))
+		require.Empty(t, newPersonGroupOf(t, store, "Pool"))
+
+		granted, err = store.GrantNewPerson(ctx, "pia")
+		require.NoError(t, err)
+		require.Equal(t, []Tuple{onGroup(t, pool.ID, "operator", "user:pia")}, granted)
+	})
+}
+
+// newPersonGroupOf is the group the listing reports on one printer group, read
+// as the org admin.
+func newPersonGroupOf(tb testing.TB, store *Store, name string) string {
+	tb.Helper()
+
+	groups, err := store.DeviceGroups(tb.Context(), subjectOf(tb, "user:root"))
+	require.NoError(tb, err)
+
+	for _, group := range groups {
+		if group.Name == name {
+			return group.NewPersonGroup
+		}
+	}
+
+	tb.Fatalf("no group %q", name)
+
+	return ""
+}

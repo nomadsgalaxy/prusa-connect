@@ -27,7 +27,7 @@ func TestAGroupIsCreatedFromTheBodyAndAnsweredBack(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.JSONEq(
 		t,
-		`{"id":"g-1","name":"Showroom","devices":[],"administer":true,"default":false,"manage":true,"new_person_role":"none"}`,
+		`{"id":"g-1","name":"Showroom","devices":[],"administer":true,"default":false,"manage":true,"new_person_role":"none","new_person_group":""}`,
 		rec.Body.String(),
 	)
 	require.Equal(t, []string{"Showroom"}, graph.groupNames)
@@ -69,8 +69,8 @@ func TestTheGroupListIsWhatTheGraphAnswers(t *testing.T) {
 	rec := call(t, serverWithGrants(t, graph).Handler(), http.MethodGet, deviceGroups, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.JSONEq(t, `{"items":[
-		{"id":"g-1","name":"Annex","devices":[],"administer":true,"default":false,"manage":true,"new_person_role":"none"},
-		{"id":"g-2","name":"Floor","devices":["p1","p2"],"administer":false,"default":false,"manage":false,"new_person_role":"none"}
+		{"id":"g-1","name":"Annex","devices":[],"administer":true,"default":false,"manage":true,"new_person_role":"none","new_person_group":""},
+		{"id":"g-2","name":"Floor","devices":["p1","p2"],"administer":false,"default":false,"manage":false,"new_person_role":"none","new_person_group":""}
 	]}`, rec.Body.String())
 }
 
@@ -168,8 +168,15 @@ func TestTheNewPersonRoleIsSetWithTheDefault(t *testing.T) {
 	requireProblem(t, call(t, handler, http.MethodPut, deviceGroups+"/g-1/default", `{"new_person_role":"admin"}`),
 		http.StatusUnprocessableEntity)
 
+	// The group is set only when the body names it; an empty name clears it.
+	rec = call(t, handler, http.MethodPut, deviceGroups+"/g-1/default", `{"new_person_group":"members"}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	rec = call(t, handler, http.MethodPut, deviceGroups+"/g-1/default", `{"new_person_group":""}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
 	require.Equal(t, []string{
 		"default g-1 false", "new person g-1 operator", "default g-1 false", "new person g-1 ",
+		"default g-1 false", "new person group g-1 members", "default g-1 false", "new person group g-1 ",
 	}, graph.groupChanges)
 }
 
@@ -184,7 +191,7 @@ func TestTheDefaultGroupIsMarkedInTheList(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.JSONEq(
 		t,
-		`{"items":[{"id":"g-1","name":"Pool","devices":[],"administer":false,"default":true,"manage":false,"new_person_role":"none"}]}`,
+		`{"items":[{"id":"g-1","name":"Pool","devices":[],"administer":false,"default":true,"manage":false,"new_person_role":"none","new_person_group":""}]}`,
 		rec.Body.String(),
 	)
 }

@@ -54,6 +54,9 @@ const (
 			) THEN 1 ELSE 0 END,
 			COALESCE((
 				SELECT MAX(d.new_person_role) FROM authz_device_group_default d WHERE d.group_id = g.group_id
+			), ''),
+			COALESCE((
+				SELECT MAX(d.new_person_group) FROM authz_device_group_default d WHERE d.group_id = g.group_id
 			), '')
 		FROM authz_device_group g
 		ORDER BY g.sort_key, g.group_id`
@@ -112,6 +115,10 @@ type DeviceGroup struct {
 	// NewPersonRole is the role a person signing in for the first time gets on
 	// this group while it is the default. Empty gives none.
 	NewPersonRole Relation
+
+	// NewPersonGroup is the group a person signing in for the first time
+	// joins while this is the default. Empty joins none.
+	NewPersonGroup string
 }
 
 // CreateDeviceGroup makes an empty group in this server's org and returns it.
@@ -555,7 +562,7 @@ func (s *Store) DeviceGroups(ctx context.Context, who Subject) ([]DeviceGroup, e
 			isDefault int
 			role      string
 		)
-		if err = rows.Scan(&group.ID, &group.Name, &isDefault, &role); err != nil {
+		if err = rows.Scan(&group.ID, &group.Name, &isDefault, &role, &group.NewPersonGroup); err != nil {
 			return nil, storeFailure("scan device group", err)
 		}
 
