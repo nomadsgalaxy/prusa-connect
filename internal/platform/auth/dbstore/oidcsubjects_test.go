@@ -141,3 +141,41 @@ func TestOnlyThePeopleOfOneIssuerAreListed(t *testing.T) {
 		require.Empty(t, listed, "the store does not normalise; its caller does")
 	})
 }
+
+// A name an administrator sets is what a read answers, a sign-in doesn't undo
+// it, and clearing it goes back to what the provider last said.
+func TestASetNameOutlastsTheNextSignIn(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		store, err := dbstore.NewOIDCSubjects(e.Open(t), e.Engine)
+		require.NoError(t, err)
+
+		seen := time.Date(2026, time.December, 12, 1, 0, 0, 0, time.UTC)
+		person := auth.OIDCSubject{
+			Principal: "oidc-7mbaxj7egpajptni23vcf6asjmv56h7e", Issuer: "https://farm.example/dex",
+			Subject: "shared", DisplayName: "Hive76Music", FirstSeen: seen, LastSeen: seen,
+		}
+		require.NoError(t, store.Record(t.Context(), person))
+		require.NoError(t, store.SetDisplayName(t.Context(), person.Principal, "Shared Workstation"))
+
+		person.LastSeen = seen.Add(time.Hour)
+		require.NoError(t, store.Record(t.Context(), person))
+
+		read, err := store.Get(t.Context(), person.Principal)
+		require.NoError(t, err)
+		require.Equal(t, "Shared Workstation", read.DisplayName)
+
+		listed, err := store.List(t.Context(), person.Issuer)
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		require.Equal(t, "Shared Workstation", listed[0].DisplayName)
+
+		require.NoError(t, store.SetDisplayName(t.Context(), person.Principal, ""))
+		read, err = store.Get(t.Context(), person.Principal)
+		require.NoError(t, err)
+		require.Equal(t, "Hive76Music", read.DisplayName)
+
+		require.ErrorIs(t, store.SetDisplayName(t.Context(), "nobody", "x"), auth.ErrNoOIDCSubject)
+	})
+}

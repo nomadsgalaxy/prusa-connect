@@ -176,6 +176,7 @@ export const operationTable = {
   "send-device-command": { id: "send-device-command", method: "POST", path: "/api/v1/devices/{device_id}/commands", body: "application/json", response: "json", anonymous: false },
   "send-device-file": { id: "send-device-file", method: "POST", path: "/api/v1/devices/{device_id}/files", body: "application/json", response: "json", anonymous: false, longRunning: true },
   "send-printer-gcode": { id: "send-printer-gcode", method: "POST", path: "/api/v1/devices/{device_id}/gcode", body: "application/json", response: "json", anonymous: false },
+  "set-account-display-name": { id: "set-account-display-name", method: "PUT", path: "/api/v1/auth/accounts/{account}/display-name", body: "application/json", response: "none", anonymous: false },
   "set-account-password": { id: "set-account-password", method: "POST", path: "/api/v1/auth/accounts/{account}/password", body: "application/json", response: "none", anonymous: false },
   "set-account-role": { id: "set-account-role", method: "PUT", path: "/api/v1/auth/accounts/{account}/role", body: "application/json", response: "none", anonymous: false },
   "set-allowed-origins": { id: "set-allowed-origins", method: "PUT", path: "/api/v1/allowed-origins", body: "application/json", response: "json", anonymous: false },
@@ -2243,6 +2244,19 @@ export interface Operations {
   ): Promise<operations["send-printer-gcode"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * PUT /api/v1/auth/accounts/{account}/display-name
+   *
+   * Set the name a person is shown under
+   */
+  setAccountDisplayName(
+    request: {
+      path: operations["set-account-display-name"]["parameters"]["path"];
+      body: NonNullable<operations["set-account-display-name"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
    * POST /api/v1/auth/accounts/{account}/password
    *
    * Set an account's password
@@ -2761,6 +2775,7 @@ export function bindOperations(transport: Transport): Operations {
     sendDeviceCommand: (request, signal) => transport.call(operationTable["send-device-command"], request, signal),
     sendDeviceFile: (request, signal) => transport.call(operationTable["send-device-file"], request, signal),
     sendPrinterGcode: (request, signal) => transport.call(operationTable["send-printer-gcode"], request, signal),
+    setAccountDisplayName: (request, signal) => transport.call(operationTable["set-account-display-name"], request, signal),
     setAccountPassword: (request, signal) => transport.call(operationTable["set-account-password"], request, signal),
     setAccountRole: (request, signal) => transport.call(operationTable["set-account-role"], request, signal),
     setAllowedOrigins: (request, signal) => transport.call(operationTable["set-allowed-origins"], request, signal),

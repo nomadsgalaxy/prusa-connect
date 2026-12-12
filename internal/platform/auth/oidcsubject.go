@@ -40,4 +40,8 @@ type OIDCSubjects interface {
 	// first. The issuer is compared as Record wrote it, so a caller passes it
 	// the way the login records it.
 	List(ctx context.Context, issuer string) ([]OIDCSubject, error)
+	// SetDisplayName sets the name a person is shown under in place of the
+	// provider's, kept across their sign-ins. Empty goes back to the
+	// provider's. A person nobody signed in as is ErrNoOIDCSubject.
+	SetDisplayName(ctx context.Context, principal, name string) error
 }

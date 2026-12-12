@@ -1202,6 +1202,23 @@ Deletes the credential, so it is refused on the next request rather than at its 
 
 This operation has no sample: 204, for the same reason the resource delete is.
 
+### `set-account-display-name` {#set-account-display-name}
+
+`PUT /api/v1/auth/accounts/{account}/display-name`. Set the name a person is shown under.
+
+Gives a person who signs in through the identity provider a name of this server's choosing, such as a shared account at a workstation. A sign-in rewrites the name from the provider's token, so the name set here is kept apart and shown in its place, in the people list and wherever a person is named. An empty name goes back to the provider's. A local account is refused: its name is set where it is made. It takes the same administrator check and sign-in as set-account-role.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `account` | path | `string` | yes | The account's id, as the listing renders it. |
+
+- credential: bearer token. The client method is `setAccountDisplayName`
+- request body: `application/json` (`SetAccountNameInputBody`), required
+- response `204`: No Content, no body
+- errors: `400`, `401`, `403`, `404`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+This operation has no sample: 204. The account listing shows the name from now on, whatever the next sign-in's token says.
+
 ### `set-account-password` {#set-account-password}
 
 `POST /api/v1/auth/accounts/{account}/password`. Set an account's password.

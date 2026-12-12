@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -28,6 +29,7 @@ const (
 	accountPath         = "/api/v1/auth/accounts/{account}"
 	accountPasswordPath = "/api/v1/auth/accounts/{account}/password" //nolint:gosec // a route, not a password
 	accountRolePath     = "/api/v1/auth/accounts/{account}/role"
+	accountNamePath     = "/api/v1/auth/accounts/{account}/display-name"
 )
 
 // Accounts is the local credential store as this surface uses it. It is
@@ -70,6 +72,10 @@ type Accounts interface {
 	// ends every credential the account holds or minted, and every pairing to
 	// it. It is the administrator's, for somebody who has lost theirs.
 	ResetPassword(ctx context.Context, id string, next string) error
+	// SetDisplayName sets the name a person signing in through the identity
+	// provider is shown under, kept across their sign-ins. Empty goes back to
+	// the name the provider sends.
+	SetDisplayName(ctx context.Context, id, name string) error
 }
 
 // Profiles reads what an identity provider said about a person who signed in
@@ -278,6 +284,7 @@ func registerAccounts(api huma.API, cfg Config) {
 	registerDeleteAccount(api, cfg)
 	registerSetAccountPassword(api, cfg)
 	registerSetAccountRole(api, cfg)
+	registerSetAccountName(api, cfg)
 }
 
 func registerAuthInfo(api huma.API, cfg Config) {
@@ -665,6 +672,46 @@ func registerSetAccountRole(api huma.API, cfg Config) {
 
 		if err = cfg.Grants.SetOrgRole(ctx, who, subject, authz.Relation(in.Body.Role)); err != nil {
 			return nil, err
+		}
+
+		return &setRoleOutput{Status: http.StatusNoContent}, nil
+	})
+}
+
+type setAccountNameInput struct {
+	AccountRef
+
+	Body struct {
+		//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+		DisplayName string `json:"display_name" maxLength:"120" doc:"The name the person is shown under. Empty goes back to the name the identity provider sends."`
+	}
+}
+
+func registerSetAccountName(api huma.API, cfg Config) {
+	register(api, huma.Operation{
+		OperationID: "set-account-display-name",
+		Method:      http.MethodPut,
+		Path:        accountNamePath,
+		Summary:     "Set the name a person is shown under",
+		Description: "Gives a person who signs in through the identity provider a name of this server's " +
+			"choosing, such as a shared account at a workstation. A sign-in rewrites the name from the " +
+			"provider's token, so the name set here is kept apart and shown in its place, in the people " +
+			"list and wherever a person is named. An empty name goes back to the provider's. A local " +
+			"account is refused: its name is set where it is made. It takes the same administrator " +
+			"check and sign-in as set-account-role.",
+		Tags:          []string{"auth"},
+		DefaultStatus: http.StatusNoContent,
+		Errors: []int{
+			http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+		},
+	}, func(ctx context.Context, in *setAccountNameInput) (*setRoleOutput, error) {
+		if err := requireSignedInAccountAdmin(ctx, cfg); err != nil {
+			return nil, err
+		}
+
+		name := strings.TrimSpace(in.Body.DisplayName)
+		if err := cfg.Accounts.SetDisplayName(ctx, in.Account, name); err != nil {
+			return nil, serverFault(err, "set the name")
 		}
 
 		return &setRoleOutput{Status: http.StatusNoContent}, nil

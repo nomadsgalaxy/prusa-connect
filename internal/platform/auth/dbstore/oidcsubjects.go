@@ -20,10 +20,17 @@ const (
 		ON CONFLICT (principal) DO UPDATE SET issuer = excluded.issuer, subject = excluded.subject,
 			display_name = excluded.display_name, email = excluded.email, last_seen = excluded.last_seen`
 
-	selectOIDCSubjectSQL = `SELECT ` + oidcSubjectColumns + ` FROM auth_oidc_subject WHERE principal = ?`
+	// A read answers the name an administrator set in place of the provider's.
+	// Record never writes display_name_set, so a sign-in can't undo it.
+	readOIDCSubjectColumns = `principal, issuer, subject,
+		CASE WHEN display_name_set <> '' THEN display_name_set ELSE display_name END, email, first_seen, last_seen`
 
-	listOIDCSubjectsSQL = `SELECT ` + oidcSubjectColumns + ` FROM auth_oidc_subject WHERE issuer = ?
+	selectOIDCSubjectSQL = `SELECT ` + readOIDCSubjectColumns + ` FROM auth_oidc_subject WHERE principal = ?`
+
+	listOIDCSubjectsSQL = `SELECT ` + readOIDCSubjectColumns + ` FROM auth_oidc_subject WHERE issuer = ?
 		ORDER BY first_seen, principal`
+
+	setOIDCDisplayNameSQL = `UPDATE auth_oidc_subject SET display_name_set = ? WHERE principal = ?`
 )
 
 // OIDCSubjects is auth.OIDCSubjects over the host's database.
@@ -58,6 +65,26 @@ func (s *OIDCSubjects) Record(ctx context.Context, subject auth.OIDCSubject) err
 		subject.FirstSeen.UTC(), subject.LastSeen.UTC())
 	if err != nil {
 		return fmt.Errorf("record the sign-in of %q: %w", subject.Principal, err)
+	}
+
+	return nil
+}
+
+// SetDisplayName sets the name a person is shown under, kept across their
+// sign-ins. An empty name goes back to the provider's.
+func (s *OIDCSubjects) SetDisplayName(ctx context.Context, principal, name string) error {
+	result, err := s.db.ExecContext(ctx, s.engine.Q(setOIDCDisplayNameSQL), name, principal)
+	if err != nil {
+		return fmt.Errorf("set the name of %q: %w", principal, err)
+	}
+
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set the name of %q: %w", principal, err)
+	}
+
+	if changed == 0 {
+		return auth.ErrNoOIDCSubject
 	}
 
 	return nil

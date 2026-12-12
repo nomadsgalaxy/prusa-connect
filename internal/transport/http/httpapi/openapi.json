@@ -11637,6 +11637,20 @@
         ],
         "type": "object"
       },
+      "SetAccountNameInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "description": "The name the person is shown under. Empty goes back to the name the identity provider sends.",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name"
+        ],
+        "type": "object"
+      },
       "SetAllowedOriginsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -13792,6 +13806,108 @@
           "auth"
         ],
         "x-sample-excuse": "204, for the same reason the resource delete is"
+      }
+    },
+    "/api/v1/auth/accounts/{account}/display-name": {
+      "put": {
+        "description": "Gives a person who signs in through the identity provider a name of this server's choosing, such as a shared account at a workstation. A sign-in rewrites the name from the provider's token, so the name set here is kept apart and shown in its place, in the people list and wherever a person is named. An empty name goes back to the provider's. A local account is refused: its name is set where it is made. It takes the same administrator check and sign-in as set-account-role.",
+        "operationId": "set-account-display-name",
+        "parameters": [
+          {
+            "description": "The account's id, as the listing renders it.",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account's id, as the listing renders it.",
+              "examples": [
+                "u4k2p9z1m7x3c8v5b0nq"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAccountNameInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set the name a person is shown under",
+        "tags": [
+          "auth"
+        ],
+        "x-sample-excuse": "204. The account listing shows the name from now on, whatever the next sign-in's token says"
       }
     },
     "/api/v1/auth/accounts/{account}/password": {

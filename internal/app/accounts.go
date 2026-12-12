@@ -173,6 +173,17 @@ func (a accounts) ChangePassword(ctx context.Context, id, current, next string) 
 	return httpapi.Session{Token: string(token), ExpiresAt: cred.ExpiresAt}, nil
 }
 
+// SetDisplayName is refused for a local account: its name is set where it is
+// made. The name override is for people an identity provider names.
+func (a accounts) SetDisplayName(ctx context.Context, id, _ string) error {
+	if _, err := a.Get(ctx, id); err != nil {
+		return err
+	}
+
+	return httpfault.RequestInvalid("body.display_name", "local account",
+		"a local account's name is set where it is made; this sets the name of a person an identity provider signs in")
+}
+
 // ResetPassword replaces a password without the current one and ends every
 // session and api credential the account holds.
 func (a accounts) ResetPassword(ctx context.Context, id, next string) error {
@@ -319,6 +330,10 @@ func (noAccounts) ResetPassword(context.Context, string, string) error {
 	return httpfault.ResourceNotFound(httpfault.Reference("account", ""))
 }
 
+func (noAccounts) SetDisplayName(context.Context, string, string) error {
+	return httpfault.ResourceNotFound(httpfault.Reference("account", ""))
+}
+
 // oidcAccounts is the account surface of a deployment with an OpenID Connect
 // issuer: the people the server recorded at their sign-in, so People lists them
 // and set-account-role can name them. Adding a person, a password and removal
@@ -368,6 +383,17 @@ func (o oidcAccounts) Get(ctx context.Context, id string) (httpapi.Account, erro
 	}
 
 	return accountOfSubject(found), nil
+}
+
+// SetDisplayName gives a person who signed in at the issuer a name of the
+// server's choosing, kept across their sign-ins.
+func (o oidcAccounts) SetDisplayName(ctx context.Context, id, name string) error {
+	err := o.subjects.SetDisplayName(ctx, id, name)
+	if errors.Is(err, auth.ErrNoOIDCSubject) {
+		return httpfault.ResourceNotFound(httpfault.Reference("account", id))
+	}
+
+	return err
 }
 
 // accountOfSubject renders a sign-in as an account row. The address is the

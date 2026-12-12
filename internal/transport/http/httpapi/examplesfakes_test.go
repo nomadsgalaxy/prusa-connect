@@ -620,6 +620,8 @@ func (a exampleAccounts) ChangePassword(context.Context, string, string, string)
 
 func (a exampleAccounts) ResetPassword(context.Context, string, string) error { return nil }
 
+func (a exampleAccounts) SetDisplayName(context.Context, string, string) error { return nil }
+
 // exampleCredentials mints the credential the sample shows and lists the
 // caller's own.
 type exampleCredentials struct {

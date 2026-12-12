@@ -83,6 +83,8 @@ func (noAccountStore) ChangePassword(context.Context, string, string, string) (h
 
 func (noAccountStore) ResetPassword(context.Context, string, string) error { return errNoAccounts }
 
+func (noAccountStore) SetDisplayName(context.Context, string, string) error { return errNoAccounts }
+
 type alwaysReady struct{}
 
 func (alwaysReady) Ready(context.Context, string) httpapi.ReadinessReport {

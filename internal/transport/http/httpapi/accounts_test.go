@@ -39,6 +39,7 @@ type fakeAccounts struct {
 	deleted  []string
 	changed  []string
 	reset    []string
+	named    []string
 	loggedIn []string
 }
 
@@ -150,6 +151,15 @@ func (a *fakeAccounts) ResetPassword(_ context.Context, id, _ string) error {
 	}
 
 	a.reset = append(a.reset, id)
+
+	return nil
+}
+
+func (a *fakeAccounts) SetDisplayName(_ context.Context, id, name string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.named = append(a.named, id+"="+name)
 
 	return nil
 }
@@ -553,6 +563,11 @@ func TestACallerWithNoGrantAdministersNothing(t *testing.T) {
 			path:   accountsPath + "/u0123456789abcdefghij/role",
 			body:   `{"role":"admin"}`,
 		},
+		"name": {
+			method: http.MethodPut,
+			path:   accountsPath + "/u0123456789abcdefghij/display-name",
+			body:   `{"display_name":"Shared Workstation"}`,
+		},
 	}
 
 	for name, tc := range cases {
@@ -569,6 +584,7 @@ func TestACallerWithNoGrantAdministersNothing(t *testing.T) {
 	require.Empty(t, accounts.created, "a refused caller created an account")
 	require.Empty(t, accounts.deleted, "a refused caller deleted an account")
 	require.Empty(t, accounts.reset, "a refused caller reset a password")
+	require.Empty(t, accounts.named, "a refused caller renamed a person")
 }
 
 // TestChangingYourOwnPasswordTakesTheCurrentOne is the door on the reset path.

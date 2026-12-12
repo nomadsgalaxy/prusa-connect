@@ -399,6 +399,21 @@ func (r *recordedSubjects) Get(_ context.Context, principal string) (auth.OIDCSu
 	return found, nil
 }
 
+func (r *recordedSubjects) SetDisplayName(_ context.Context, principal, name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	found, ok := r.rows[principal]
+	if !ok {
+		return auth.ErrNoOIDCSubject
+	}
+
+	found.DisplayName = name
+	r.rows[principal] = found
+
+	return nil
+}
+
 func (r *recordedSubjects) List(_ context.Context, issuer string) ([]auth.OIDCSubject, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
