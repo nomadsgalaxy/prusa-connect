@@ -10,7 +10,11 @@ import {
   shownOf,
   type StepId,
 } from './model';
-import { encryptionErrors } from './encryption';
+import {
+  effectiveEncryption,
+  encryptionErrors,
+  webTlsFromFile,
+} from './encryption';
 import type { SetupDraft } from './setup-draft.svelte';
 
 /** The core hashes with argon2id over at most 72 bytes, and at least 8. */
@@ -121,7 +125,11 @@ export const stepIsComplete = (
     }
     case 'encryption':
       return Object.values(
-        encryptionErrors(draft.encryption, contract?.printers === true),
+        encryptionErrors(
+          effectiveEncryption(draft.encryption, contract),
+          contract?.printers === true,
+          webTlsFromFile(contract) !== undefined,
+        ),
       ).every((error) => error === '');
     case 'storage':
       return (

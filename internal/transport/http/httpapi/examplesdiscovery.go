@@ -35,6 +35,13 @@ func discoveryExamples() map[string]operationExample {
 			Response: workshopTimeServer(),
 		},
 
+		"get-printer-address": {Response: workshopPrinterAddress()},
+
+		"set-printer-address": {
+			Request:  map[string]any{"address": "http://192.168.1.10:8080"},
+			Response: workshopPrinterAddress(),
+		},
+
 		"list-allowed-origins": {
 			Response: map[string]any{"items": workshopOrigins(), "version": workshopOriginsVersion},
 		},
@@ -87,4 +94,16 @@ func workshopOrigins() []AllowedOrigin {
 // workshop network has no internet.
 func workshopTimeServer() TimeServerState {
 	return TimeServerState{Enabled: true, State: "serving", Port: timeServerPort}
+}
+
+// workshopPrinterAddress is the address the workshop's printers dial: the
+// server's own address on the workshop network, stored through Settings.
+func workshopPrinterAddress() PrinterAddressState {
+	return PrinterAddressState{
+		Address: "http://192.168.1.10:8080",
+		Source:  PrinterAddressFromSettings,
+		Hosts: []PrinterAddressHost{{
+			Address: "192.168.1.10", Interface: "eth0", Kind: "network", Origin: "http://192.168.1.10:8080",
+		}},
+	}
 }

@@ -96,6 +96,7 @@ func TestTheHostSchemaRecordsEveryOwnersBaselineOnce(t *testing.T) {
 			"devicestore/20261030T005519_printer_job_outcome.sql",
 			"devicestore/20261116T120000_camera.sql",
 			"devicestore/20261201T121205_registration_waiting_beside_approved.sql",
+			"devicestore/20261207T135319_printer_job_size.sql",
 			"instanceid/0001_schema.sql",
 		}, ledgerNames(t, db))
 
@@ -111,7 +112,7 @@ func TestTheSchemaVersionCountsTheShippedMigrations(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, e engine) {
 		version, err := migrator(t, e.OpenEmpty(t), e).Version()
 		require.NoError(t, err)
-		require.Equal(t, 13, version)
+		require.Equal(t, 14, version)
 		require.LessOrEqual(t, Schema().Compat, version, "the floor is above what this build understands")
 	})
 }
@@ -400,7 +401,7 @@ func TestConcurrentFirstMigrationsAgainstOneDatabaseAllSurvive(t *testing.T) {
 		running.Wait()
 
 		require.Empty(t, errs, "a concurrent migration refused to bring the process up")
-		require.Len(t, ledgerNames(t, handles[0]), 13,
+		require.Len(t, ledgerNames(t, handles[0]), 14,
 			"the ledger does not hold exactly one row per shipped migration")
 		require.False(t, migrator(t, handles[0], e).MigrationLockHeld(t.Context()),
 			"a finished run left the migration lock held")

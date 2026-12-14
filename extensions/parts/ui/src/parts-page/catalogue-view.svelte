@@ -2,9 +2,7 @@
   The catalogue with no part open: the folder tree beside the listing of the
   folder on screen.
 
-  The header holds the act the screen exists for, a new part, put in the
-  folder on screen. The folder column offers the rest: the dropzone at its
-  head, the way the Storage screen has it, and a new folder beside the tree.
+  The header offers a new folder and a new part in the folder on screen.
   Each is drawn only for a person who may write.
 
   The dialogs are held open by this view rather than hung off a trigger, so a
@@ -18,6 +16,7 @@
 <script lang="ts">
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
   import CloudUploadIcon from '@lucide/svelte/icons/cloud-upload';
+  import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import {
     Button,
@@ -72,18 +71,32 @@
   };
 </script>
 
-<PageHeader
-  title={t('parts.title')}
-  action={mayWrite
-    ? {
-        label: t('parts.action.newPart'),
-        icon: PlusIcon,
-        onclick: () => {
+<PageHeader title={t('parts.title')}>
+  {#snippet actions()}
+    {#if mayWrite}
+      <Button
+        variant="secondary"
+        size="md"
+        data-part="header-new-folder"
+        onclick={() => {
+          folderAct = { kind: 'create', parent: here };
+        }}
+      >
+        <FolderPlusIcon aria-hidden="true" />
+        {t('parts.action.newFolder')}
+      </Button>
+      <Button
+        size="md"
+        onclick={() => {
           creatingPart = true;
-        },
-      }
-    : undefined}
-/>
+        }}
+      >
+        <PlusIcon aria-hidden="true" />
+        {t('parts.action.newPart')}
+      </Button>
+    {/if}
+  {/snippet}
+</PageHeader>
 
 {#if catalogue.allowedRead && !mayWrite}
   <p data-part="viewer" class="text-sm text-muted-foreground">
@@ -117,11 +130,7 @@
         ]}
       >
         <FolderUpload folder={here} />
-        <FolderTree
-          onNewFolder={() => {
-            folderAct = { kind: 'create', parent: here };
-          }}
-        />
+        <FolderTree />
         <TagList />
         <UsageMeter />
       </div>

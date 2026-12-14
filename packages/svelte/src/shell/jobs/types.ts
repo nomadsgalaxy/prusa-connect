@@ -26,6 +26,8 @@ export interface JobRecord {
   /** What the machine shows on its screen for the file. */
   display_name: string;
   path: string;
+  /** The file's length in bytes. Absent when the machine reported none. */
+  size?: number;
   /** The machine's own word. Open: the states belong to the device kind. */
   state: string;
   /** Whole percent when the row was last written. */
@@ -61,6 +63,8 @@ export interface JobRow {
   id: string;
   fileName: string;
   path: string;
+  /** The file's length in bytes, which with the name says which file it is. */
+  size: number | undefined;
   state: PrinterState;
   printerId: string;
   printerName: string;

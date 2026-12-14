@@ -196,6 +196,25 @@ describe('startPrint', () => {
     ]);
   });
 
+  // A print's record names its file by path and size, and the core refuses
+  // a file of another size, so the size goes in the body.
+  it('sends the size a file the printer holds must have', async () => {
+    const { client, sent } = fakeClient([usb]);
+
+    await startPrint(client, {
+      deviceId: 'mk4',
+      path: 'usb/bracket.bgcode',
+      size: 482_113,
+    });
+
+    expect(sent).toStrictEqual([
+      {
+        path: { device_id: 'mk4' },
+        body: { path: 'usb/bracket.bgcode', size: 482_113 },
+      },
+    ]);
+  });
+
   it('lands a file from this server under the printer storage', async () => {
     const { client, sent } = fakeClient([rom, usb]);
 

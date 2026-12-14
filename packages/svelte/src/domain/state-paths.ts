@@ -218,8 +218,32 @@ export const nozzlePath = (head: number): string =>
 export const nozzleTargetPath = (head: number): string =>
   toolPath(String(head), 'nozzle_target_temp');
 
+const HEATER_PATHS: ReadonlySet<string> = new Set([
+  BED_PATH,
+  BED_TARGET_PATH,
+  CHAMBER_PATH,
+  CHAMBER_TARGET_PATH,
+]);
+
+/**
+ * Whether a path is a heater a card draws: a head's nozzle, the bed or the
+ * chamber, or the target of one.
+ */
+export const isHeaterPath = (path: string): boolean => {
+  if (HEATER_PATHS.has(path)) return true;
+  const head = HEAD_PATH.exec(path)?.[1];
+  if (head === undefined) return false;
+
+  return (
+    path === nozzlePath(Number(head)) || path === nozzleTargetPath(Number(head))
+  );
+};
+
 /** The active member of a tool, such as `/tools/0.2/active`. */
 const ACTIVE_PATH = /^\/tools\/((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))*)\/active$/;
+
+/** Whether a path says if a head or a slot of its feeder is picked. */
+export const isActivePath = (path: string): boolean => ACTIVE_PATH.test(path);
 
 /** The live value of a path first, and the snapshot's second. */
 const valueOf = (

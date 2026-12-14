@@ -49,9 +49,9 @@ const (
 	eventFailed   = "FAILED"
 )
 
-// eventAccepted is the first answer to a G-code frame. It completes the
-// command for its caller, and it does not free the printer: see running. For
-// any other command it answers nothing: see answer.
+// eventAccepted is the first answer to a G-code frame, and it does not free
+// the printer: see running. It answers the caller of a G-code verb, except one
+// marked settlesOnFinish. It answers no other command: see answer.
 const eventAccepted = "ACCEPTED"
 
 // patchBacklog is the least number of state patches that may be waiting for
@@ -71,10 +71,9 @@ const maxFrameBytes = 1 << 20
 // that answers pings and never answers the command keeps a connection no
 // timeout ends. The length is the read deadline's, because a command
 // outstanding longer than the silence this dialect already calls a dead printer
-// is not going to be answered. The caller is answered when the firmware accepts
-// a verb, and the same length then bounds how long the queue is held while an
-// accepted G-code command runs. See Session.awaitRunning. A verb marked
-// answersLate waits for the start deadline instead: see latestart.go.
+// is not going to be answered. The same length bounds how long the queue is
+// held while an accepted G-code command runs: see Session.awaitRunning. A verb
+// marked answersLate or settlesOnFinish waits longer: see latestart.go.
 const defaultCommandDeadline = readDeadline
 
 // Session is one printer, which is not the same thing as one websocket.
@@ -205,6 +204,9 @@ type Session struct {
 	// toolBase is where the firmware starts counting tools in a setter key,
 	// as the last INFO said: one of the toolBase values. See toolsetter.go.
 	toolBase atomic.Int32
+	// slotsOn is set when the last INFO that described the tools enabled a
+	// feeder slot, which is an MMU switched on. See refuseLoadWithoutSlot.
+	slotsOn atomic.Bool
 	// toolsMu guards the tool fields below it, up to activity.
 	toolsMu sync.Mutex
 	// soleHead is the one enabled head the last INFO named, and empty when it
@@ -320,6 +322,10 @@ type call struct {
 	// background marks a command no person is waiting for. It is guarded by
 	// the queue's lock and cleared when the command is promoted.
 	background bool
+	// started is the host's mark for a command the printer has taken, closed
+	// on the ACCEPTED of a verb marked settlesOnFinish. It is nil when the
+	// host did not ask.
+	started *lane.Started
 
 	// result carries exactly one outcome and is buffered, so whoever settles
 	// the call never blocks on a caller that has already given up.
@@ -526,6 +532,10 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 			With(fault.StringParam("verb", cmd.Verb.String()))
 	}
 
+	if err := s.refuseLoadWithoutSlot(cmd); err != nil {
+		return connectorapi.Result{}, err
+	}
+
 	cmd, answer, answered, err := s.shortNamed(ctx, cmd)
 	if answered {
 		return answer, err
@@ -538,6 +548,7 @@ func (s *Session) Do(ctx context.Context, cmd connectorapi.Command) (connectorap
 
 	bg := lane.BackgroundOf(ctx)
 	pending.background = bg != nil
+	pending.started = lane.StartedOf(ctx)
 
 	if !s.queue.push(pending) {
 		// A registered code and not a bare sentinel. The sentinel is kept as the
@@ -704,7 +715,7 @@ func (s *Session) deliver(pending *call) {
 
 		// After the wait for a connection and not before it: a printer that was
 		// away may have started a print meanwhile.
-		if err := s.refuseInState(pending.verb); err != nil {
+		if err := s.refuseInStateOn(current, pending.verb); err != nil {
 			pending.settle(outcome{err: err})
 
 			return
@@ -868,8 +879,14 @@ func (s *Session) settleAnswer(id uint32, name string, settled func(*call) outco
 	// it carries the answer. Buddy firmware sends it for a G-code command alone,
 	// and a printer on the Prusa Connect SDK sends it before every answer, so a
 	// FILE_INFO arrives after it.
-	if waiting && !pending.gcode && name == eventAccepted {
+	//
+	// A verb marked settlesOnFinish waits for that event too. Its call stays
+	// filed and holds the pump, so nothing is filed as running. Its started
+	// mark tells the host the printer took it, so the host can answer its own
+	// caller before the load ends.
+	if waiting && name == eventAccepted && (!pending.gcode || wireTable[pending.verb].settlesOnFinish) {
 		s.mu.Unlock()
+		pending.markStarted()
 
 		return
 	}

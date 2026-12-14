@@ -42,6 +42,11 @@ export interface PrintRequest {
    * `usb/bracket.bgcode`. With a storage it is where the file lands.
    */
   readonly path: string;
+  /**
+   * Without a storage, the length the printer's file must have. The core
+   * refuses a file of another length and starts nothing.
+   */
+  readonly size?: number | undefined;
   /** A storage on this server holding the file. Without one the printer already has the file. */
   readonly storage?: string;
   /** The file's path inside that storage. The core refuses a storage without it. */

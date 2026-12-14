@@ -37,7 +37,10 @@
     Popover,
     SpeedIcon,
     SpoolIcon,
+    Spinner,
     TemperatureReading,
+    ToggleGroup,
+    ToggleGroupItem,
     ValueEditor,
     type ValueChoice,
     type ValuePreset,
@@ -55,7 +58,8 @@
     textOf,
     VERBS,
   } from './controls/machine-controls';
-  import { toolLabel } from '../printers/tool-label';
+  import { slotLabel, toolLabel } from '../printers/tool-label';
+  import { toolRowsOf } from './tool-rows';
   import NozzleEditor from './controls/nozzle-editor.svelte';
   import type { CommandPort, TelemetrySource } from './types';
 
@@ -109,6 +113,91 @@
     declaresArgument(device, VERBS.loadFilament, 'filament'),
   );
   let filamentOpen = $state(false);
+
+  /** A head or an MMU slot a load goes to, and the argument it is sent as. */
+  interface FilamentTarget {
+    label: string;
+    argument: 'slot' | 'tool';
+    value: string;
+    active: boolean;
+  }
+
+  // An MMU loads only the slot it is sent, so a printer whose load takes a
+  // slot is offered its slots. A tool changer whose verbs take a head is
+  // offered its heads. Either list opens on the one in use.
+  const slotTargets = $derived<FilamentTarget[]>(
+    declaresArgument(device, VERBS.loadFilament, 'slot')
+      ? toolRowsOf(device.tools)
+          .filter((row) => row.slot && row.tool !== null)
+          .map((row) => {
+            const value = row.id.slice(row.id.lastIndexOf('.') + 1);
+            const live = telemetry.value(`/tools/${row.id}/active`);
+
+            return {
+              label: slotLabel(value),
+              argument: 'slot',
+              value,
+              active:
+                typeof live === 'boolean' ? live : row.tool?.active === true,
+            };
+          })
+      : [],
+  );
+  const headTargets = $derived<FilamentTarget[]>(
+    tools.length > 1 && declaresArgument(device, VERBS.loadFilament, 'tool')
+      ? tools.map((tool) => ({
+          label: toolLabel(tool.index),
+          argument: 'tool',
+          value: toolArgument(tool.index),
+          active: tool.active,
+        }))
+      : [],
+  );
+  const targets = $derived(slotTargets.length > 0 ? slotTargets : headTargets);
+  // A pick belongs to the printer it was made on. The page keeps this
+  // component when the reader moves to another printer.
+  let picked = $state<{ device: string; value: string }>();
+  const target = $derived(
+    targets.find(
+      (entry) => picked?.device === device.id && entry.value === picked.value,
+    ) ??
+      targets.find((entry) => entry.active) ??
+      targets[0],
+  );
+  const targetArgument = $derived<Record<string, string>>(
+    target === undefined ? {} : { [target.argument]: target.value },
+  );
+
+  /** What a load sends: the type, if any, and the target, if any. */
+  const loadArguments = (
+    filamentType?: string,
+  ): Record<string, string> | undefined => {
+    const args = {
+      ...(filamentType === undefined ? {} : { filament: filamentType }),
+      ...targetArgument,
+    };
+
+    return Object.keys(args).length === 0 ? undefined : args;
+  };
+
+  // An unload takes a head and never a slot: the head holds the filament of
+  // one slot at a time.
+  const unloadArguments = $derived(
+    target?.argument === 'tool' &&
+      declaresArgument(device, VERBS.unloadFilament, 'tool')
+      ? targetArgument
+      : undefined,
+  );
+
+  // A load or unload runs until the printer finishes it, which may wait for
+  // a person at the printer.
+  const RUNNING: Readonly<Record<string, string>> = {
+    [VERBS.loadFilament]: 'printerDetail.filament.loading',
+    [VERBS.unloadFilament]: 'printerDetail.filament.unloading',
+  };
+  const filamentRunning = $derived(
+    commands?.pending === undefined ? undefined : RUNNING[commands.pending],
+  );
 
   const sendFilament = (verb: string, args?: Record<string, string>): void => {
     filamentOpen = false;
@@ -406,7 +495,12 @@
                       role="img"
                       aria-label={t('printerDetail.chip.material')}
                     />
-                    <span>{t('printerDetailInfo.filament.handling')}</span>
+                    {#if filamentRunning === undefined}
+                      <span>{t('printerDetailInfo.filament.handling')}</span>
+                    {:else}
+                      <Spinner />
+                      <span>{t(filamentRunning)}</span>
+                    {/if}
                     <ChevronDownIcon aria-hidden="true" />
                   </button>
                 {/snippet}
@@ -416,10 +510,37 @@
           <PopoverContent class="flex flex-col gap-3">
             <PopoverHeader>
               <PopoverTitle>{t('printerDetail.filament.heading')}</PopoverTitle>
-              {#if filamentReason !== undefined}
+              {#if filamentRunning !== undefined}
+                <PopoverDescription>
+                  {t('printerDetail.filament.atPrinter')}
+                </PopoverDescription>
+              {:else if filamentReason !== undefined}
                 <PopoverDescription>{filamentReason}</PopoverDescription>
               {/if}
             </PopoverHeader>
+            {#if targets.length > 1}
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                aria-label={t(
+                  target?.argument === 'slot'
+                    ? 'printerDetail.filament.slot'
+                    : 'printerDetail.filament.tool',
+                )}
+                class="flex-wrap justify-start"
+                value={target?.value ?? ''}
+                onValueChange={(next: string) => {
+                  if (next !== '') picked = { device: device.id, value: next };
+                }}
+              >
+                {#each targets as entry (entry.value)}
+                  <ToggleGroupItem value={entry.value}
+                    >{entry.label}</ToggleGroupItem
+                  >
+                {/each}
+              </ToggleGroup>
+            {/if}
             <!-- A filament type, never a material from a catalogue. -->
             {#if load.kind !== 'absent' && !typed}
               <Button
@@ -427,12 +548,25 @@
                 size="sm"
                 disabled={blocked(load, busy)}
                 onclick={() => {
-                  sendFilament(VERBS.loadFilament);
+                  sendFilament(VERBS.loadFilament, loadArguments());
                 }}
               >
                 {t('printerDetail.filament.load')}
               </Button>
             {:else if load.kind !== 'absent'}
+              <!-- A load that names no type lets the printer read the tag of
+                   the spool on its holder, or ask for the type on its screen.
+                   A type named here wins over the tag. -->
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={blocked(load, busy)}
+                onclick={() => {
+                  sendFilament(VERBS.loadFilament, loadArguments());
+                }}
+              >
+                {t('printerDetail.filament.loadFromPrinter')}
+              </Button>
               <div class="grid grid-cols-3 gap-2">
                 {#each PREHEAT_PRESETS as preset (preset.material)}
                   <Button
@@ -440,9 +574,10 @@
                     size="sm"
                     disabled={blocked(load, busy)}
                     onclick={() => {
-                      sendFilament(VERBS.loadFilament, {
-                        filament: preset.material,
-                      });
+                      sendFilament(
+                        VERBS.loadFilament,
+                        loadArguments(preset.material),
+                      );
                     }}
                   >
                     {preset.material}
@@ -456,7 +591,7 @@
                 size="sm"
                 disabled={blocked(unload, busy)}
                 onclick={() => {
-                  sendFilament(VERBS.unloadFilament);
+                  sendFilament(VERBS.unloadFilament, unloadArguments);
                 }}
               >
                 {t('printerDetail.filament.unload')}

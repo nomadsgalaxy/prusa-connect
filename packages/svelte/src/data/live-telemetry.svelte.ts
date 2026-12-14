@@ -53,10 +53,10 @@ const instantOf = (event: StreamEvent): number => {
  * A shared store, so a class (svelte-5.md). The client comes in through the
  * constructor, which lets a test pass a fake.
  *
- * One store per printer. The fleet store subscribes to six event types and
- * telemetry is not one of them: a fleet of four hundred printers reports
- * several times a second, and the fleet list draws none of it. This store
- * subscribes for one printer, so the cost is one subscription per open page.
+ * One store per printer. The fleet store keeps only the few readings a card
+ * draws, and writes its heaters once per stream window, because a fleet of four
+ * hundred printers reports several times a second. This store keeps every
+ * path of one printer, so the cost is one subscription per open page.
  *
  * The map and each history are `$state.raw` and are replaced whole, so a frame
  * is one recomputation for the readers of that map and not one per path

@@ -21,10 +21,59 @@ const (
 	digestLength = 64
 )
 
-// reserved reports whether a caller-supplied name is inside metaDir. Such a
-// name is refused.
+// tempSuffixLength is the exact number of base32 characters after tempMarker.
+// The exact length keeps a user's file such as ".photo.part-SUMMERHOLIDAYS..."
+// that merely ends in a long upper-case word from being taken for a leftover.
+const tempSuffixLength = 26
+
+// ownerLength is the number of leading suffix characters that tag the process
+// that created a temporary file.
+const ownerLength = 8
+
+// reserved reports whether a caller-supplied name is inside metaDir or has a
+// path segment that names an upload's temporary file, so neither the file nor
+// anything under a directory of that shape is addressable. Such a name is
+// refused.
 func reserved(clean string) bool {
-	return clean == metaDir || strings.HasPrefix(clean, metaDir+"/")
+	if clean == metaDir || strings.HasPrefix(clean, metaDir+"/") {
+		return true
+	}
+
+	for segment := range strings.SplitSeq(clean, "/") {
+		if isTemp(segment) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// isTemp reports whether base has the shape createTemp gives a temporary file:
+// a dot, a non-empty name, tempMarker and exactly tempSuffixLength characters
+// of upper-case base32. The shape is strict so that a user's file which only
+// contains tempMarker stays visible.
+func isTemp(base string) bool {
+	if !strings.HasPrefix(base, ".") {
+		return false
+	}
+
+	at := strings.LastIndex(base, tempMarker)
+	if at <= 1 {
+		return false
+	}
+
+	suffix := base[at+len(tempMarker):]
+	if len(suffix) != tempSuffixLength {
+		return false
+	}
+
+	for _, c := range suffix {
+		if (c < 'A' || c > 'Z') && (c < '2' || c > '7') {
+			return false
+		}
+	}
+
+	return true
 }
 
 // sidecarOf is where the digest of the object at target is kept.
@@ -134,4 +183,10 @@ func move(root *os.Root, from, to string) {
 
 	_ = root.RemoveAll(to)
 	_ = root.Rename(from, to)
+}
+
+// ownTemp reports whether base is a temporary file of this process: it has the
+// temporary shape and its suffix starts with owner.
+func ownTemp(base string) bool {
+	return isTemp(base) && strings.HasPrefix(base[strings.LastIndex(base, tempMarker)+len(tempMarker):], owner)
 }

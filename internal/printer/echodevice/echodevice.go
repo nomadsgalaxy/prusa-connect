@@ -1,6 +1,8 @@
 // Package echodevice is a fake printer that speaks the echo connector's
 // dialect: it dials the server, says what it is, answers the command poll and
-// posts what it reads.
+// posts what it reads. It has one storage, held in memory, that takes a file
+// straight from the server and keeps its name, its size and its time, never
+// its bytes.
 //
 // It is the far end of adapters/connector/echo. internal/printer/simulator is
 // the far end of the xBuddy dialect and simulates a whole printer; this one
@@ -26,6 +28,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -107,6 +110,8 @@ type Config struct {
 	// value is a machine whose figures nobody knows, and the device then
 	// reports none.
 	BuildVolume BuildVolume
+	// Capacity is how many bytes of files the storage takes. Zero is 64 MiB.
+	Capacity int64
 }
 
 // BuildVolume is the width, depth and height a print may fill, in millimetres.
@@ -141,6 +146,24 @@ type Device struct {
 	// described is set once the server has taken every fact of the machine
 	// that does not change. It is confined to the reporting goroutine.
 	described bool
+	// filed is set once the server has taken the file tree. It is confined to
+	// the reporting goroutine.
+	filed bool
+
+	// files is the one storage. The command poll and the goroutine that
+	// fetches files both change it, so it has its own lock.
+	files *storage
+	// reporting holds one report of the file tree at a time, from its
+	// snapshot to the server's answer, so an older tree never lands after a
+	// newer one.
+	reporting sync.Mutex
+	// incoming hands an upload from the command poll to the goroutine that
+	// fetches it. It holds one, so an upload that arrives while the last is
+	// still moving waits, and one more is refused.
+	incoming chan wireCommand
+	// fetcher reads the bytes of a file. It has no timeout of its own, because
+	// a file takes as long as it takes, and each fetch carries its own bound.
+	fetcher *http.Client
 }
 
 // New builds a device without dialing anything, so a configuration nobody can
@@ -159,12 +182,21 @@ func New(cfg Config) (*Device, error) {
 		cfg.Report = reportEvery
 	}
 
+	if cfg.Capacity <= 0 {
+		cfg.Capacity = defaultCapacity
+	}
+
+	// The timeout is the longest request this device makes, and every call
+	// carries a context of its own below it.
+	client := clientOf(cfg.TLS)
+
 	return &Device{
-		cfg:  cfg,
-		root: strings.TrimSuffix(cfg.BaseURL, "/") + "/connectors/" + cfg.Connector,
-		// The timeout is the longest request this device makes, and every call
-		// carries a context of its own below it.
-		client: clientOf(cfg.TLS),
+		cfg:      cfg,
+		root:     strings.TrimSuffix(cfg.BaseURL, "/") + "/connectors/" + cfg.Connector,
+		client:   client,
+		files:    newStorage(cfg.Capacity),
+		incoming: make(chan wireCommand, 1),
+		fetcher:  &http.Client{Transport: client.Transport},
 	}, nil
 }
 
@@ -187,6 +219,7 @@ func (d *Device) Run(ctx context.Context) error {
 
 	group.Go(func() error { return d.answerCommands(runCtx) })
 	group.Go(func() error { return d.reportReadings(runCtx) })
+	group.Go(func() error { return d.receiveFiles(runCtx) })
 
 	if err := group.Wait(); err != nil && !errors.Is(err, context.Canceled) {
 		return err
@@ -199,11 +232,32 @@ func (d *Device) Run(ctx context.Context) error {
 // echo dialect's, and a device that spelled one of them differently would be
 // admitted as a machine that reported nothing.
 type connectRequest struct {
-	Vendor   string `json:"vendor"`
-	Model    string `json:"model"`
-	Firmware string `json:"firmware"`
-	Serial   string `json:"serial"`
-	UnitUID  string `json:"unit_uid"`
+	Vendor   string                    `json:"vendor"`
+	Model    string                    `json:"model"`
+	Firmware string                    `json:"firmware"`
+	Serial   string                    `json:"serial"`
+	UnitUID  string                    `json:"unit_uid"`
+	Probe    []connectorapi.Capability `json:"probe"`
+}
+
+// probe is every key this machine has. The connector keeps only these of its
+// baseline, so a key it learns later reaches this machine once it is named
+// here.
+//
+//nolint:gochecknoglobals // a fixed list, read-only.
+var probe = []connectorapi.Capability{
+	"core.command.get_status",
+	"core.command.set_nozzle_temperature",
+	"core.command.set_nozzle_temperature#celsius",
+	"core.command.start_print",
+	"core.command.start_print#path",
+	"core.feature.state_stream",
+	connectorapi.VerbSendInfo,
+	connectorapi.VerbSendFileInfo,
+	connectorapi.VerbDeleteFile,
+	"core.command.delete_file#path",
+	connectorapi.VerbFileUpload,
+	connectorapi.VerbFileUploadSequential,
 }
 
 // connectResponse is the connection the server gave this device.
@@ -213,13 +267,18 @@ type connectResponse struct {
 
 // wireCommand is one command the server sent.
 type wireCommand struct {
-	ID uint64 `json:"id"`
+	ID   uint64                  `json:"id"`
+	Verb connectorapi.Capability `json:"verb"`
+	Args map[string]string       `json:"args,omitempty"`
 }
 
-// wireResult is what this device made of one command.
+// wireResult is what this device made of one command. A refusal says why, in
+// the device's own word and in a sentence for a person.
 type wireResult struct {
-	ID uint64 `json:"id"`
-	OK bool   `json:"ok"`
+	ID            uint64 `json:"id"`
+	OK            bool   `json:"ok"`
+	MachineReason string `json:"machine_reason,omitempty"`
+	Reason        string `json:"reason,omitempty"`
 }
 
 // connect is the handshake. Nothing else runs until it has answered, so the
@@ -234,6 +293,7 @@ func (d *Device) connect(ctx context.Context) error {
 		Firmware: d.cfg.Firmware,
 		Serial:   d.cfg.Serial,
 		UnitUID:  d.cfg.Serial,
+		Probe:    probe,
 	})
 	if err != nil {
 		return fmt.Errorf("echodevice: write the identity of %s: %w", d.cfg.Serial, err)
@@ -256,10 +316,11 @@ func (d *Device) connect(ctx context.Context) error {
 	return nil
 }
 
-// answerCommands is the long poll. It answers every command the same way,
-// because this machine moves nothing: a demonstration reads the command path
-// working, and a fake outcome for a motion that did not happen would be a
-// reading nobody can tell from a real one.
+// answerCommands is the long poll. It answers every command that would move
+// the machine the same way, because this machine moves nothing: a
+// demonstration reads the command path working, and a fake outcome for a
+// motion that did not happen would be a reading nobody can tell from a real
+// one. The file commands change the storage, which is real.
 func (d *Device) answerCommands(ctx context.Context) error {
 	for ctx.Err() == nil {
 		var command wireCommand
@@ -277,17 +338,37 @@ func (d *Device) answerCommands(ctx context.Context) error {
 		}
 
 		if status == http.StatusOK {
-			d.answer(ctx, command.ID)
+			d.carryOut(ctx, command)
 		}
 	}
 
 	return nil
 }
 
-// answer reports one command done. A result the server is no longer waiting for
-// is dropped by the driver, so nothing here retries it.
-func (d *Device) answer(ctx context.Context, id uint64) {
-	body, err := json.Marshal(wireResult{ID: id, OK: true})
+// carryOut answers one command. An upload goes to the goroutine that fetches
+// files, so a long file does not hold the poll.
+func (d *Device) carryOut(ctx context.Context, command wireCommand) {
+	switch command.Verb {
+	case connectorapi.VerbFileUpload:
+		select {
+		case d.incoming <- command:
+		default:
+			d.answer(ctx, declined(command.ID, machineBusy, "the device is already taking a file"))
+		}
+	case connectorapi.VerbDeleteFile:
+		d.answer(ctx, d.remove(ctx, command))
+	case connectorapi.VerbSendInfo, connectorapi.VerbSendFileInfo:
+		d.reportFiles(ctx)
+		d.answer(ctx, wireResult{ID: command.ID, OK: true})
+	default:
+		d.answer(ctx, wireResult{ID: command.ID, OK: true})
+	}
+}
+
+// answer reports one outcome. A result the server is no longer waiting for is
+// dropped by the driver, so nothing here retries it.
+func (d *Device) answer(ctx context.Context, result wireResult) {
+	body, err := json.Marshal(result)
 	if err != nil {
 		return
 	}
@@ -318,10 +399,15 @@ func (d *Device) reportReadings(ctx context.Context) error {
 
 // report sends one reading, as one patch per node. The facts that never
 // change go first, and again with each reading until the server has taken
-// all of them.
+// all of them. The file tree goes the same way until the server has taken it
+// once, and after that with each change.
 func (d *Device) report(ctx context.Context) {
 	if !d.described {
 		d.described = d.post(ctx, d.facts())
+	}
+
+	if !d.filed {
+		d.filed = d.reportFiles(ctx)
 	}
 
 	drift := math.Sin(float64(d.ticks)) * wobbleCelsius

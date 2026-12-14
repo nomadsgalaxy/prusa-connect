@@ -379,17 +379,50 @@ func storageType(stores *storageapi.Registry, qualified string) (registry.Type, 
 	return adoptStore(registered)
 }
 
+// sweeper is implemented by a built storage whose directory can hold
+// temporary files of an earlier run of the server.
+type sweeper interface {
+	Sweep(ctx context.Context) (int, error)
+}
+
+// sweepLeftovers lets a freshly built storage remove what an earlier run left
+// behind. A failure is logged and does not stop the storage from being used.
+func sweepLeftovers(ctx context.Context, handle host.Handle, provider storageapi.Provider) {
+	s, ok := provider.(sweeper)
+	if !ok {
+		return
+	}
+
+	removed, err := s.Sweep(ctx)
+	if err != nil {
+		handle.Logger.WarnContext(ctx, "upload leftovers could not all be removed", "removed", removed, "error", err)
+
+		return
+	}
+
+	if removed > 0 {
+		handle.Logger.InfoContext(ctx, "upload leftovers removed", "removed", removed)
+	}
+}
+
 // adoptStore declares one storage registration as a resource type. It is split
 // from the lookup so a caller holding a registration can adopt it directly.
 func adoptStore(store storageapi.Registration) (registry.Type, error) {
 	return adopt(ref.KindStorage, store.Qualified(), store.Descriptor(),
-		func(_ context.Context, _ host.Handle, spec registry.Spec) (storageapi.Provider, error) {
+		func(ctx context.Context, handle host.Handle, spec registry.Spec) (storageapi.Provider, error) {
 			settings, decodeErr := storageSpecOf(spec)
 			if decodeErr != nil {
 				return nil, decodeErr
 			}
 
-			return store.Build(settings)
+			provider, buildErr := store.Build(settings)
+			if buildErr != nil {
+				return nil, buildErr
+			}
+
+			sweepLeftovers(ctx, handle, provider)
+
+			return provider, nil
 		})
 }
 

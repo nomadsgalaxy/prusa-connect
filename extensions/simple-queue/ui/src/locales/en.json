@@ -86,6 +86,7 @@
   "simple-queue.card.printingAndWaiting": "Queue: printing {name}, {count} more waiting",
   "simple-queue.card.sending": "Queue: sending {name}",
   "simple-queue.cards.nothingNow": "Nothing on the printer now",
+  "simple-queue.cards.currentUnknown": "The current print is not available yet",
   "simple-queue.entry.addedBy": "Added by {name}, {when}",
   "simple-queue.entry.addedByYou": "Added by you, {when}",
   "simple-queue.entry.attempts": "{count, plural, one {sent once} other {sent # times}}",

@@ -10,6 +10,8 @@
     source: CertificateSource;
     certificate: string;
     key: string;
+    /** The operator's file sets both paths: they are then shown fixed. */
+    locked?: boolean;
     error: string;
     onsource: (source: CertificateSource) => void;
     oncertificate: (path: string) => void;
@@ -21,6 +23,7 @@
     source,
     certificate,
     key,
+    locked = false,
     error,
     onsource,
     oncertificate,
@@ -43,8 +46,33 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <ChoiceCards {label} value={source} {options} onchange={onsource} />
-  {#if source === 'own'}
+  {#if locked}
+    <Field
+      label={t('setupWizard.encryption.certificate')}
+      control={Input}
+      controlProps={{
+        value: certificate,
+        type: 'text',
+        class: 'font-mono',
+        spellcheck: false,
+        readonly: true,
+      }}
+    />
+    <Field
+      label={t('setupWizard.encryption.key')}
+      control={Input}
+      controlProps={{
+        value: key,
+        type: 'text',
+        class: 'font-mono',
+        spellcheck: false,
+        readonly: true,
+      }}
+    />
+  {:else}
+    <ChoiceCards {label} value={source} {options} onchange={onsource} />
+  {/if}
+  {#if !locked && source === 'own'}
     <Field
       label={t('setupWizard.encryption.certificate')}
       control={Input}

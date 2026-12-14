@@ -52,6 +52,8 @@ func newFilesystem(ctx context.Context, handle host.Handle, spec registry.Spec) 
 		return nil, fmt.Errorf("%w: root %q: %w", ErrFilesystemConfig, settings.Root, err)
 	}
 
+	sweepLeftovers(ctx, handle, provider)
+
 	handle.Logger.InfoContext(ctx, "storage root ready", "root", provider.Root())
 
 	return provider, nil

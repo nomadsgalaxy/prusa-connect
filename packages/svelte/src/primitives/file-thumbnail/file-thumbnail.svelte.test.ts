@@ -357,4 +357,50 @@ describe('FileThumbnail', () => {
     // take a hovering reader's keyboard somewhere they never asked to be.
     expect(document.activeElement).toBe(box(container));
   });
+
+  // A table cell is where WebKit lost the picture's height: the box's height
+  // comes only from its aspect ratio, and the picture, a 4:3 plate with a pixel
+  // size of its own, was drawn at that size instead of fitting the box. This
+  // runs in Chromium, which resolves it either way, so it guards the geometry
+  // and does not by itself show the WebKit failure.
+  it('fits the picture to the box inside a table cell', async () => {
+    const plate4x3 =
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480">' +
+          '<rect width="640" height="480" fill="orange"/></svg>',
+      );
+    const table = document.createElement('table');
+    const cell = table
+      .appendChild(document.createElement('tbody'))
+      .appendChild(document.createElement('tr'))
+      .appendChild(document.createElement('td'));
+    document.body.appendChild(table);
+
+    try {
+      await render(FileThumbnail, {
+        target: cell,
+        props: {
+          name,
+          glyph: FolderIcon,
+          thumbnailUrl: plate4x3,
+          size: 'wide',
+          class: 'w-36',
+        },
+      });
+      const image = await vi.waitUntil(() => cell.querySelector('img'));
+      await vi.waitUntil(() => image.complete);
+
+      // Out of flow is what lets WebKit size it from the box, so a revert to
+      // `size-full` in flow fails here even in a browser that copes.
+      expect(getComputedStyle(image).position).toBe('absolute');
+
+      const frame = box(cell).getBoundingClientRect();
+      const drawn = image.getBoundingClientRect();
+      expect(drawn.width).toBeCloseTo(frame.width, 0);
+      expect(drawn.height).toBeCloseTo(frame.height, 0);
+    } finally {
+      table.remove();
+    }
+  });
 });

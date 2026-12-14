@@ -119,7 +119,7 @@
     {:else if settings.size === 'row'}
       <ul
         data-part="printer-rows"
-        class="scroller me-0 min-h-0 flex-1 divide-y divide-border overflow-y-auto pe-0"
+        class="scroller min-h-0 flex-1 divide-y divide-border overflow-y-auto"
         {@attach countBelow}
       >
         {#each views as view (view.id)}
@@ -159,7 +159,7 @@
     {:else}
       <ul
         data-part="printer-cards"
-        class="printer-cards scroller me-0 min-h-0 flex-1 overflow-y-auto pe-0"
+        class="printer-cards scroller min-h-0 flex-1 overflow-y-auto"
         {@attach countBelow}
       >
         {#each views as view (view.id)}

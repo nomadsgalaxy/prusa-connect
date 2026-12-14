@@ -5,7 +5,8 @@ import type { EventType, StreamEvent } from '@prusa/connect';
 
 import type { Device } from '../domain/command';
 import type { NotificationKind } from '../domain/notification';
-import { deviceIdOf, type Fleet } from './fleet.svelte';
+import { DIALOG_ID_PATH } from '../domain/state-paths';
+import { deviceIdOf, type Fleet, FLEET_ISSUES_EVENT } from './fleet.svelte';
 import {
   type RefusalReason,
   REGISTRATION_EVENTS,
@@ -94,10 +95,89 @@ export const moduleNoticesOf = (event: StreamEvent): NoticeDraft[] => {
     : [{ kind: 'module-switched-off', printer: '', module }];
 };
 
+const AWAITING_OPERATOR = 'awaiting_operator';
+
+/**
+ * The question a printer is waiting on: the dialog id an issues frame
+ * carries, else the one on the printer's row.
+ */
+const dialogIdOf = (
+  event: StreamEvent | undefined,
+  device: Device | undefined,
+): string | undefined => {
+  const id =
+    event?.type === FLEET_ISSUES_EVENT
+      ? fieldOf(fieldOf(event.payload, 'dialog'), 'id')
+      : device?.state[DIALOG_ID_PATH];
+
+  return typeof id === 'number' || typeof id === 'string'
+    ? String(id)
+    : undefined;
+};
+
+/**
+ * The token one issue is known by. A question is known by its dialog too, so
+ * a new question is news even when the printer was asking one before.
+ */
+const keyOf = (reason: string, dialog: string | undefined): string =>
+  reason === AWAITING_OPERATOR && dialog !== undefined
+    ? `${reason}#${dialog}`
+    : reason;
+
+/**
+ * Whether a printer already carried an issue. A question whose dialog one of
+ * the two readings does not name is matched by its reason alone.
+ */
+const knew = (before: ReadonlySet<string>, key: string): boolean => {
+  if (before.has(key)) return true;
+  const [reason, dialog] = key.split('#');
+
+  return [...before].some((held) => {
+    const [heldReason, heldDialog] = held.split('#');
+
+    return (
+      heldReason === reason &&
+      (heldDialog === undefined || dialog === undefined)
+    );
+  });
+};
+
+/** The tokens of every issue a printer carries now. */
+const issueKeysOf = (
+  event: StreamEvent | undefined,
+  device: Device | undefined,
+): ReadonlySet<string> => {
+  const dialog = dialogIdOf(event, device);
+
+  return new Set(
+    (device?.issues ?? []).map((issue) => keyOf(issue.reason, dialog)),
+  );
+};
+
+/**
+ * The tokens to keep after a reading. A question this reading names no
+ * dialog for keeps the dialog it was known by: the row loses its dialog id
+ * before the issues frame says the question closed, and the next question
+ * must still be news.
+ */
+const keptKeys = (
+  before: ReadonlySet<string> | undefined,
+  now: ReadonlySet<string>,
+): ReadonlySet<string> =>
+  new Set(
+    [...now].map((key) =>
+      key.includes('#')
+        ? key
+        : ([...(before ?? [])].find((held) => held.startsWith(`${key}#`)) ??
+          key),
+    ),
+  );
+
 /**
  * The notices one applied event raises. `before` is the set of issue tokens
  * the printer carried before the event, or undefined when this page has no
- * earlier reading of it: an issue it already had then is not news.
+ * earlier reading of it: an issue it already had then is not news. A
+ * question is known by its dialog, so each new question is news.
  */
 export const noticesOf = (
   event: StreamEvent,
@@ -129,8 +209,10 @@ export const noticesOf = (
 
   if (before === undefined) return [];
 
+  const dialog = dialogIdOf(event, device);
+
   return (device?.issues ?? [])
-    .filter((issue) => !before.has(issue.reason))
+    .filter((issue) => !knew(before, keyOf(issue.reason, dialog)))
     .map((issue) => ({
       kind: issue.severity === 'error' ? 'printer-error' : 'printer-attention',
       deviceId,
@@ -138,9 +220,6 @@ export const noticesOf = (
       issue: issue.reason,
     }));
 };
-
-const issuesOf = (device: Device | undefined): ReadonlySet<string> =>
-  new Set((device?.issues ?? []).map((issue) => issue.reason));
 
 /** What the feed reads of the fleet. */
 export type NoticeFleet = Pick<Fleet, 'device' | 'devices' | 'subscribe'>;
@@ -238,7 +317,10 @@ export class Notices {
         id === undefined ? undefined : this.#known.get(id),
       );
       if (id !== undefined && device !== undefined) {
-        this.#known.set(id, issuesOf(device));
+        this.#known.set(
+          id,
+          keptKeys(this.#known.get(id), issueKeysOf(event, device)),
+        );
       }
       this.#add(drafts);
       if (event.type === ARRIVED && id !== undefined) this.#arrived(id, device);
@@ -251,7 +333,9 @@ export class Notices {
    * not news.
    */
   seed(devices: readonly Device[]): void {
-    for (const device of devices) this.#known.set(device.id, issuesOf(device));
+    for (const device of devices) {
+      this.#known.set(device.id, issueKeysOf(undefined, device));
+    }
   }
 
   toggleRead(id: string): void {

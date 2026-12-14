@@ -404,6 +404,24 @@ describe('the material page', () => {
       .toBe(JSON.stringify({ remaining_weight_g: 742.5 }));
   });
 
+  it('keeps Save off for a weight left over 100 kg', async () => {
+    const stub = started('a', standard({}));
+    await draw(stub);
+    await expect.element(page.getByText('note 1')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Edit spool 1' }).click();
+    const dialog = page.getByRole('dialog');
+    const field = dialog.getByRole('textbox', { name: 'Weight left (g)' });
+    await field.fill('100001');
+    await expect
+      .element(dialog.getByRole('button', { name: 'Save' }))
+      .toBeDisabled();
+    await field.fill('100000');
+    await expect
+      .element(dialog.getByRole('button', { name: 'Save' }))
+      .toBeEnabled();
+  });
+
   it('picks the location typed when Enter is pressed with no row walked to', async () => {
     const stub = started(
       'a',

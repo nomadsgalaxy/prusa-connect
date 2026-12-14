@@ -7,6 +7,24 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.3.6 - 2026-12-11
+
+### Fixed
+
+- The page calls the module's routes under the namespace the module is installed under. Before, a copy installed under another namespace, such as a fork, sent them to `com.github.aux.prusa3d.materials`.
+
+## 0.3.5 - 2026-12-10
+
+### Added
+
+- The Materials list sorts by a click on the Name, Brand, Type, Spools or Weight left header, as the Jobs list does, and a second click reverses it. The Sort by menu shows the order a header picked, and gains Brand Z–A, Type Z–A and Fewest spools, with Material type renamed Type A–Z.
+
+### Fixed
+
+- A spool takes a weight left above the filament its package names, up to 100 kg, as cloud Connect allows. Before, Add material, Edit spool, `POST /spools` and `PATCH /spools/{id}` refused a 500 g spool that held 513 g.
+- An empty Materials list with only an order set invites a person to add a material. Before, it showed "Nothing matches", and Clear could not clear the order.
+- A favourite material shows a solid orange star, and any other an outline star, on a button with no fill of its own. Before, a favourite filled the whole button in the list and on the material's page.
+
 ## 0.3.4 - 2026-12-10
 
 ### Fixed

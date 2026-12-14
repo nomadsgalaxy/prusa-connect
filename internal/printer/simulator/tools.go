@@ -31,13 +31,13 @@ const standardNozzle = 0.4
 //nolint:gochecknoglobals // a fixed table, read-only.
 var mmuSlots = [...]string{"PLA", "PETG", "PLA", "ASA", ""}
 
-// canTakeMMU reports whether the model's firmware is built with MMU support.
-func canTakeMMU(model string) bool {
+// CanTakeMMU reports whether the model's firmware is built with MMU support.
+func CanTakeMMU(model string) bool {
 	return slices.Contains(mmuModels, strings.ToUpper(model))
 }
 
 // hasMMU reports whether this printer has an MMU fitted and enabled.
-func (p *Printer) hasMMU() bool { return p.cfg.MMU && canTakeMMU(p.model.Name) }
+func (p *Printer) hasMMU() bool { return p.cfg.MMU && CanTakeMMU(p.model.Name) }
 
 // simTool is one tool as this simulator describes it.
 type simTool struct {
@@ -200,7 +200,7 @@ func (p *Printer) infoTools(into map[string]any) {
 	}
 	into["slots"] = len(tools)
 
-	if canTakeMMU(p.model.Name) {
+	if CanTakeMMU(p.model.Name) {
 		version := noMMUVersion
 		if p.hasMMU() {
 			version = mmuVersion

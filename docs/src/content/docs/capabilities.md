@@ -188,13 +188,33 @@ A verb accepts exactly the arguments for which the descriptor carries an argumen
 
 ### `core.command.load_filament` {#core-command-load-filament}
 
-- **arguments** `filament`
+- **arguments** `filament`, `slot`, `tool`
 - **declared by** 13 of 13
 
 #### `filament` {#core-command-load-filament-filament}
 
 - **key** `core.command.load_filament#filament`
 - **kind** `string`
+- **required** no
+- **default** none
+- **min** none
+- **limit** none
+- **supported** any
+
+#### `slot` {#core-command-load-filament-slot}
+
+- **key** `core.command.load_filament#slot`
+- **kind** `integer`
+- **required** no
+- **default** none
+- **min** none
+- **limit** none
+- **supported** any
+
+#### `tool` {#core-command-load-filament-tool}
+
+- **key** `core.command.load_filament#tool`
+- **kind** `integer`
 - **required** no
 - **default** none
 - **min** none
@@ -877,8 +897,18 @@ A verb accepts exactly the arguments for which the descriptor carries an argumen
 
 ### `core.command.unload_filament` {#core-command-unload-filament}
 
-- **arguments** none
+- **arguments** `tool`
 - **declared by** 13 of 13
+
+#### `tool` {#core-command-unload-filament-tool}
+
+- **key** `core.command.unload_filament#tool`
+- **kind** `integer`
+- **required** no
+- **default** none
+- **min** none
+- **limit** none
+- **supported** any
 
 ### `core.command.upgrade` {#core-command-upgrade}
 
@@ -947,16 +977,16 @@ The profile tier narrows a driver's baseline for a model running a firmware rang
 
 | model | firmware from | firmware to | keys |
 | --- | --- | --- | --- |
-| `CoreOne` | `6.4.0-0` | open | 118 |
-| `CoreOneL` | `6.4.0-0` | open | 118 |
-| `CoreOneL_INDX` | `6.4.0-0` | open | 119 |
-| `CoreOne_INDX` | `6.4.0-0` | open | 119 |
+| `CoreOne` | `6.4.0-0` | open | 119 |
+| `CoreOneL` | `6.4.0-0` | open | 119 |
+| `CoreOneL_INDX` | `6.4.0-0` | open | 121 |
+| `CoreOne_INDX` | `6.4.0-0` | open | 121 |
 | `IX` | `6.4.0-0` | open | 108 |
 | `MINI` | `6.4.0-0` | open | 104 |
-| `MK3.5` | `6.4.0-0` | open | 108 |
-| `MK3.5S` | `6.4.0-0` | open | 108 |
-| `MK3.9` | `6.4.0-0` | open | 108 |
-| `MK3.9S` | `6.4.0-0` | open | 108 |
-| `MK4` | `6.4.0-0` | open | 108 |
-| `MK4S` | `6.4.0-0` | open | 108 |
-| `XL` | `6.4.0-0` | open | 120 |
+| `MK3.5` | `6.4.0-0` | open | 109 |
+| `MK3.5S` | `6.4.0-0` | open | 109 |
+| `MK3.9` | `6.4.0-0` | open | 109 |
+| `MK3.9S` | `6.4.0-0` | open | 109 |
+| `MK4` | `6.4.0-0` | open | 109 |
+| `MK4S` | `6.4.0-0` | open | 109 |
+| `XL` | `6.4.0-0` | open | 122 |

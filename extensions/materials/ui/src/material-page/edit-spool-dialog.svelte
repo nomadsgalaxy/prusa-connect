@@ -38,7 +38,11 @@
   import { OWN_MODULE } from '../own-module';
   import LocationField from '../location-field.svelte';
   import FaultNote from '../materials-page/fault-note.svelte';
-  import { typedWeight, unweighed } from '../materials-page/weights';
+  import {
+    MAX_WEIGHT_G,
+    typedWeight,
+    unweighed,
+  } from '../materials-page/weights';
 
   let {
     spool,
@@ -100,7 +104,9 @@
   });
 
   const weight = $derived(typedWeight(remaining) ?? NaN);
-  const valid = $derived(Number.isFinite(weight) && weight >= 0);
+  const valid = $derived(
+    Number.isFinite(weight) && weight >= 0 && weight <= MAX_WEIGHT_G,
+  );
 
   const submit = (event: SubmitEvent): void => {
     event.preventDefault();

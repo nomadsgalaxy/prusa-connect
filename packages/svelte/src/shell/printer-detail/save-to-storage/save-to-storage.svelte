@@ -23,6 +23,7 @@
   let {
     keep,
     onKeepChange,
+    straight = false,
     storages,
     storage,
     onStorageChange,
@@ -105,6 +106,10 @@
       </Button>
     </div>
     <p class="text-xs text-muted-foreground">{t('saveToStorage.keptNote')}</p>
+  {:else if straight}
+    <p class="text-xs text-muted-foreground">
+      {t('saveToStorage.straightNote')}
+    </p>
   {:else}
     <p class="text-xs text-muted-foreground">
       {t('saveToStorage.forgetNote')}

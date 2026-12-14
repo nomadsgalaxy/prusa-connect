@@ -13,9 +13,25 @@ export type DeviceStorages = components['schemas']['DeviceStorages'];
  *   Prusa printer means no USB drive is in it
  * - `storagesUnknown`: the printer has not said what storages it holds yet
  * - `noServerStorage`: this server has no storage to hold the file on its way
- *   to the printer
+ *   to the printer, and the printer takes no file straight from the browser
  */
 export type UploadBlock = 'noStorage' | 'storagesUnknown' | 'noServerStorage';
+
+/**
+ * The capability key of a printer that reads a file once, from its first
+ * byte. A browser then sends it a file straight, with no copy on this server.
+ */
+export const FILE_UPLOAD_SEQUENTIAL = 'core.feature.file_upload_sequential';
+
+/**
+ * Whether a printer's capabilities say it takes a file straight from a
+ * browser. The server asks for the upload key beside the sequential one.
+ */
+export const takesFileStraight = (
+  capabilities: readonly string[] | null | undefined,
+): boolean =>
+  (capabilities ?? []).includes('core.feature.file_upload') &&
+  (capabilities ?? []).includes(FILE_UPLOAD_SEQUENTIAL);
 
 /**
  * The storage a file lands on: the first one that takes a write, which is the
@@ -59,12 +75,16 @@ const refused = (error: Error): boolean => {
  * first read still on its way says nothing, because the printer is asked for
  * a few seconds at most and a page that opens on a ready printer should not
  * flash a warning first.
+ *
+ * `straight` is a printer that takes a file straight from the browser, which
+ * needs no storage on this server.
  */
 export const uploadBlockOf = (
   printer: PrinterStoragesRead,
   serverStorage: string | undefined,
+  straight = false,
 ): UploadBlock | undefined => {
-  if (serverStorage === undefined) return 'noServerStorage';
+  if (serverStorage === undefined && !straight) return 'noServerStorage';
 
   const { storages, error } = printer;
   if (storages === undefined) {

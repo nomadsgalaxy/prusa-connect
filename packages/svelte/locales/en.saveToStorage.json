@@ -6,5 +6,6 @@
   "saveToStorage.forgetNote": "The file goes to the printer and is then deleted from this server.",
   "saveToStorage.keptNote": "The file stays in this folder after it reaches the printer.",
   "saveToStorage.storage": "Storage",
+  "saveToStorage.straightNote": "The file goes straight to the printer, and this server keeps no copy.",
   "saveToStorage.toggle": "Save to storage"
 }

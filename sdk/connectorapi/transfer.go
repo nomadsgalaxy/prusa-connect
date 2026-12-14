@@ -10,6 +10,13 @@ import (
 // file. It is a feature, not a command. A driver maps it to its own protocol.
 const VerbFileUpload Capability = CorePrefix + "feature.file_upload"
 
+// VerbFileUploadSequential is the feature a device declares beside
+// VerbFileUpload when its driver reads a file once, from its first byte to its
+// last. The driver first makes room for the file. When it cannot, it refuses
+// the file and never opens it. A host may then send it a file it does not
+// store, such as the body of a request.
+const VerbFileUploadSequential Capability = CorePrefix + "feature.file_upload_sequential"
+
 // VerbSetPrinterReady is the command that makes a device ready for its next
 // job. A state a transition of this verb leads to is the device's ready state.
 const VerbSetPrinterReady Capability = CorePrefix + "command.set_printer_ready"
@@ -27,11 +34,19 @@ var (
 	// ErrTransferBusy reports a device already running a transfer. A device
 	// runs one at a time.
 	ErrTransferBusy = errors.New("connectorapi: the device is already running a transfer")
+	// ErrContentSequential reports a second open, or an open past offset 0, of
+	// a Content that can be read only once, from its start.
+	ErrContentSequential = errors.New("connectorapi: the file can be read only once, from its start")
 )
 
 // Content is the bytes of one file a host offers to a device. A device may
 // ask for any range in any order. An implementation must not keep the whole
 // file in memory.
+//
+// A driver that declares VerbFileUploadSequential may be given a Content that
+// can be read once, from offset 0. Any other Open fails the transfer. In the
+// host's process it returns ErrContentSequential. A driver in a module sees
+// the failure at its first read.
 type Content interface {
 	// Size is the file's length in bytes. It is known before the first read.
 	Size() int64
@@ -89,6 +104,12 @@ type Transfers interface {
 	// and the length there before it returns, and return TransferNotOnStorage
 	// when they do not match. A driver that cannot list it returns nil and
 	// sets Progress.Warning on its last report.
+	//
+	// A driver that declares VerbFileUploadSequential makes room for the file
+	// first, or refuses it with ErrTransferRefused without opening up.Content.
+	// Then it opens up.Content once, at offset 0, and reads it to the end. A
+	// read that fails ends the transfer, and no part of the file stays on the
+	// device.
 	Send(ctx context.Context, up Upload) error
 }
 

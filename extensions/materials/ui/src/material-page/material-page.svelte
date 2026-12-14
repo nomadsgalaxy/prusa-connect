@@ -35,7 +35,6 @@
     PageHeader,
     PageTrail,
     Selection,
-    Toggle,
     toast,
   } from '@prusa/connect-ui/primitives';
   import { STATE_PATH, textAt } from '@prusa/connect-ui/domain';
@@ -63,6 +62,7 @@
   import { holdPrinterMaterials } from '../printer-material/printer-material-state.svelte';
   import { unloadFilament } from '../printer-material/tool-offer';
   import EditSpoolDialog from './edit-spool-dialog.svelte';
+  import FavouriteStar from '../favourite-star.svelte';
   import SpoolTable from './spool-table.svelte';
 
   const host = heldHost();
@@ -524,25 +524,13 @@
     <PageHeader title={detail?.name ?? t('materials.material.page.title')}>
       {#snippet actions()}
         {#if detail !== undefined && (known || detail.spools > 0)}
-          <Toggle
-            size="md"
-            bind:pressed={
-              () => detail?.is_favourite ?? false, () => void star()
-            }
-            aria-label={t('materials.row.star', { name: detail.name })}
+          <FavouriteStar
+            size="icon-md"
+            on={detail.is_favourite}
+            label={t('materials.row.star', { name: detail.name })}
             disabled={!list.mayWrite || list.busy}
-          >
-            <span
-              class={[
-                'text-base',
-                detail.is_favourite &&
-                  'text-(--color-orange-light-9) dark:text-(--color-orange-dark-9)',
-              ]}
-              aria-hidden="true"
-            >
-              {detail.is_favourite ? '★' : '☆'}
-            </span>
-          </Toggle>
+            onpress={() => void star()}
+          />
         {/if}
         {#if mayEditMaterial}
           <Button

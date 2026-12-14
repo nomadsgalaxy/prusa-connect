@@ -14,7 +14,8 @@ export interface DropChoiceProps {
   /**
    * The choices modules add in the device-upload-action slot, such as adding
    * the file to a queue. The file is copied to the printer and the module's
-   * action runs while it is on its way.
+   * action runs while it is on its way, or once it lands when it goes
+   * straight to the printer.
    */
   actions?: readonly DropAction[] | undefined;
   /**

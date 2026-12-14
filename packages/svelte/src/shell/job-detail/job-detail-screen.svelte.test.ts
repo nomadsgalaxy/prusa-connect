@@ -27,6 +27,7 @@ const finished: JobRow = {
   device_job_id: '412',
   device_id: 'printer-1',
   path: '/usb/examples/bracket.bgcode',
+  size: 482_113,
   progress: 100,
   started: '2026-08-19T07:02:00Z',
   state: 'FINISHED',
@@ -321,8 +322,14 @@ describe('JobDetailScreen', () => {
     await page.getByRole('button', { name: 'Print again' }).click();
     await page.getByRole('dialog').getByRole('button', { name: PRINT }).click();
 
-    expect(sent).toEqual([
-      { deviceId: 'printer-1', path: '/usb/examples/bracket.bgcode' },
+    // The size names the file with its name, so the core starts no file of
+    // another size at that path.
+    expect(sent).toStrictEqual([
+      {
+        deviceId: 'printer-1',
+        path: '/usb/examples/bracket.bgcode',
+        size: 482_113,
+      },
     ]);
   });
 

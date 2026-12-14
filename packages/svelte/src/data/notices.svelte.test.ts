@@ -2,7 +2,8 @@ import type { StreamEvent } from '@prusa/connect';
 import { describe, expect, it } from 'vitest';
 
 import type { Device } from '../domain/command';
-import { fakeDevice } from '../test/fakes';
+import { fakeDevice, fakeFleetClient } from '../test/fakes';
+import { createFleet } from './fleet.svelte';
 import { type Notice, type NoticeFleet, Notices } from './notices.svelte';
 
 const eventOf = (
@@ -126,6 +127,109 @@ describe('Notices', () => {
       kind: 'printer-error',
       issue: 'AUTH_REJECTED',
     });
+  });
+
+  // A question on the printer's screen stops it until somebody answers, which
+  // is what the bell and its toast are for. The frame carries the whole list.
+  it('lists and toasts a question a printer raised, from the issues frame, once per question', async () => {
+    const heard: Notice[] = [];
+    const notices = new Notices({ onNotice: (one) => heard.push(one) });
+    const { client } = fakeFleetClient([fakeDevice('a', 'Alpha')]);
+    const fleet = createFleet(client);
+    await fleet.load();
+    notices.seed(fleet.devices);
+    notices.watch(fleet);
+    // The frame carries the whole list and the dialog the printer waits on.
+    const issues = (list: readonly unknown[], dialog?: number) =>
+      eventOf('com.prusa.connect.device.issues.changed', 'a', {
+        device_id: 'a',
+        driver: 'fake',
+        issues: list,
+        ...(dialog === undefined
+          ? {}
+          : { dialog: { id: dialog, title: 'Filament runout' } }),
+      });
+    const asking = [
+      {
+        reason: 'awaiting_operator',
+        severity: 'error',
+        detail: 'Filament runout',
+      },
+    ];
+
+    await fleet.apply(issues(asking, 7));
+    await fleet.apply(issues(asking, 7));
+
+    expect(heard).toHaveLength(1);
+    expect(notices.items[0]).toMatchObject({
+      kind: 'printer-error',
+      printer: 'Alpha',
+      issue: 'awaiting_operator',
+    });
+
+    await fleet.apply(issues([]));
+    await fleet.apply(issues(asking, 8));
+
+    expect(heard).toHaveLength(2);
+
+    // One question closed and the next opened within one frame of the
+    // server: the reason stays, the dialog is new.
+    await fleet.apply(issues(asking, 9));
+
+    expect(heard).toHaveLength(3);
+  });
+
+  // The fleet writes the dialog id at once, and the server folds the issues
+  // frame over a short wait, so the row names the next dialog first.
+  it('lists the next question when the dialog id moves before the issues frame', async () => {
+    const heard: Notice[] = [];
+    const notices = new Notices({ onNotice: (one) => heard.push(one) });
+    const { client } = fakeFleetClient([fakeDevice('a', 'Alpha')]);
+    const fleet = createFleet(client);
+    await fleet.load();
+    notices.seed(fleet.devices);
+    notices.watch(fleet);
+    const dialogId = (value: number | null) =>
+      eventOf('com.prusa.connect.device.telemetry.sampled', 'a', {
+        path: '/dialog/id',
+        value,
+      });
+    const asking = (dialog: number) =>
+      eventOf('com.prusa.connect.device.issues.changed', 'a', {
+        device_id: 'a',
+        driver: 'fake',
+        issues: [{ reason: 'awaiting_operator', severity: 'error' }],
+        dialog: { id: dialog },
+      });
+
+    await fleet.apply(dialogId(7));
+    await fleet.apply(asking(7));
+    expect(heard).toHaveLength(1);
+
+    await fleet.apply(dialogId(null));
+    await fleet.apply(dialogId(8));
+    await fleet.apply(asking(8));
+
+    expect(heard).toHaveLength(2);
+  });
+
+  it('takes a question one reading names no dialog for as the same question', () => {
+    const notices = new Notices();
+    const { fleet, set, emit } = fakeFleet();
+    const asking = withIssue(fakeDevice('a'), 'awaiting_operator', 'error');
+    set([asking]);
+    notices.seed(fleet.devices);
+    notices.watch(fleet);
+
+    emit(
+      eventOf('com.prusa.connect.device.issues.changed', 'a', {
+        issues: asking.issues,
+        dialog: { id: 7 },
+      }),
+    );
+    emit(eventOf('com.prusa.connect.device.record.changed', 'a'));
+
+    expect(notices.items).toEqual([]);
   });
 
   it('marks one read, then all, and forgets everything on reset', () => {

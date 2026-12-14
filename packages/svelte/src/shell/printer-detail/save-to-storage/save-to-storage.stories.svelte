@@ -36,6 +36,22 @@
   }}
 />
 
+<!-- The default on a printer that takes a file straight from the browser:
+     nothing is stored on this server. -->
+<Story
+  name="Straight To The Printer"
+  args={{
+    ...quiet,
+    keep: false,
+    straight: true,
+    storages: one,
+    storage: 'local',
+    folder: '',
+    pickerAt: '',
+    pickerFolders: [],
+  }}
+/>
+
 <!-- Kept at the root of the one storage, so no storage is offered. -->
 <Story
   name="Kept At The Root"

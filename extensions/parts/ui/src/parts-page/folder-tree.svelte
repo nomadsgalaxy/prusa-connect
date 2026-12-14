@@ -7,14 +7,12 @@
   folders above the one on screen open by themselves, so the reader always
   sees where they are. What the person closed is kept for them.
 
-  Files dropped onto a row become parts of that folder. A person who may
-  write makes a new folder from the header, inside the folder on screen.
+  Files dropped onto a row become parts of that folder.
 -->
 <script lang="ts">
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import ChevronsDownUpIcon from '@lucide/svelte/icons/chevrons-down-up';
   import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
-  import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
   import LibraryIcon from '@lucide/svelte/icons/library';
   import { Button } from '@prusa/connect-ui/primitives';
 
@@ -32,8 +30,6 @@
     ROW_CURRENT,
     ROW_IDLE,
   } from './tree-row';
-
-  let { onNewFolder }: { onNewFolder: () => void } = $props();
 
   const { catalogue, navigation, tree, drop, host } = heldSession();
   const t = host.t;
@@ -69,16 +65,6 @@
       {t('parts.tree.heading')}
     </h2>
     <span class="flex items-center gap-1">
-      {#if catalogue.allowed.write}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          label={t('parts.action.newFolder')}
-          onclick={onNewFolder}
-        >
-          <FolderPlusIcon aria-hidden="true" />
-        </Button>
-      {/if}
       {#if branches.length > 0}
         <Button
           variant="ghost"

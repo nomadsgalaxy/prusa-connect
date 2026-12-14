@@ -25,7 +25,7 @@ it('measures the account form', async () => {
   expect(getComputedStyle(input).fontSize).toBe('13.9994px');
   expect(getComputedStyle(input).borderRadius).toBe('3px');
   expect(getComputedStyle(label).fontSize).toBe('13.9994px');
-  expect(header.getBoundingClientRect().height).toBe(36);
+  expect(header.getBoundingClientRect().height).toBe(40);
   expect(getComputedStyle(input.closest('form')!).gap).toBe('20px');
   expect(getComputedStyle(input).fontFamily).toContain('Inter');
 });

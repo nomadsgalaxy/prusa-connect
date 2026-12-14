@@ -48,7 +48,8 @@ const (
 	// any of them moves over a slow link, and a stream cut at it costs its
 	// reader one reconnection.
 	DefaultStreamTimeout = 6 * time.Hour
-	// DefaultMaxUploadSize is the largest file the storage upload routes take.
+	// DefaultMaxUploadSize is the largest file one upload to a storage or a
+	// printer may be.
 	// A reverse proxy in front of the server has a body limit of its own, so
 	// a deployment that raises this raises the proxy's too.
 	DefaultMaxUploadSize = 200 << 20
@@ -387,8 +388,8 @@ type Listener struct {
 	// It must be at least RequestTimeout.
 	StreamTimeout time.Duration `yaml:"stream_timeout"`
 	// MaxUploadSize is the largest file, in bytes, the storage upload routes
-	// take. It is a key because what a print farm sends depends on its
-	// printers and models.
+	// and the upload straight to a printer take. It is a key because what a
+	// print farm sends depends on its printers and models.
 	MaxUploadSize int64 `yaml:"max_upload_size"`
 }
 
@@ -1194,6 +1195,18 @@ func CheckOrigin(origin string) error {
 	return nil
 }
 
+// validPort reports whether a URL's port is empty or a plain decimal number
+// from 1 to 65535, without a sign or leading zeros.
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+
+	number, err := strconv.Atoi(port)
+
+	return err == nil && number >= 1 && number <= 65535 && strconv.Itoa(number) == port
+}
+
 // browserHost reports whether the host and the port are in the one form a
 // browser writes them in its Origin header: an ASCII host (a browser sends a
 // name in punycode), an IP address in its shortest form, and a port as a plain
@@ -1204,11 +1217,8 @@ func browserHost(parsed *url.URL) bool {
 		return false
 	}
 
-	if port := parsed.Port(); port != "" {
-		number, err := strconv.Atoi(port)
-		if err != nil || number < 1 || number > 65535 || strconv.Itoa(number) != port {
-			return false
-		}
+	if !validPort(parsed.Port()) {
+		return false
 	}
 
 	host := parsed.Hostname()

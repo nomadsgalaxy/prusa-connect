@@ -235,9 +235,9 @@ export const SEVERITY_LABEL_KEY: Readonly<
   info: 'printers.severity.info',
 };
 
-/** Only the two loudest tiers colour a card. The rest stay plain. */
+/** Only the two loudest tiers colour a card. The rest stay plain, on the page ground. */
 export const cardToneOf = (tier: PrinterSeverityTier): CardTone =>
-  tier === 'critical' || tier === 'attention' ? tier : 'default';
+  tier === 'critical' || tier === 'attention' ? tier : 'ground';
 
 /**
  * Where a browser product keeps what a reader chose. `localStorage` throws

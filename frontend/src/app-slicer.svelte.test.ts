@@ -155,19 +155,24 @@ describe('the app inside PrusaSlicer', () => {
       .not.toBeInTheDocument();
   });
 
-  it('tells the slicer nothing when the person signs out on the page', async () => {
+  // The slicer holds the account and has a sign-out of its own. One on the
+  // page would end only the page's session and leave the slicer signed in,
+  // because the slicer gets no message when the page signs out.
+  it('offers no sign-out on the page', async () => {
     const host: HostWindow = window;
-    const sent: unknown[] = [];
-    host._prusaSlicer = { postMessage: (message) => sent.push(message) };
+    host._prusaSlicer = { postMessage: () => undefined };
     bridge.installed = true;
     serve();
     const { default: App } = await import('./app.svelte');
 
     await render(App, { props: { startPage } });
-    await signOutOnThePage();
+    await page.viewport(1280, 800);
+    await page.getByRole('button', { name: 'user:operator' }).click();
 
-    await expect.poll(() => startPage).toHaveBeenCalledExactlyOnceWith('/');
-    expect(sent).toEqual([]);
+    await expect.element(page.getByRole('menu')).toBeVisible();
+    await expect
+      .element(page.getByRole('menuitem', { name: 'Sign out' }))
+      .not.toBeInTheDocument();
   });
 });
 

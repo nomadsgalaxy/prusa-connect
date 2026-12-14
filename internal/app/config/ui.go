@@ -134,7 +134,7 @@ func (f Frontend) validate() error {
 			ErrInvalid, f.Theme, themes)
 	}
 
-	if err := validPrinterAddress(f.PrinterAddress); err != nil {
+	if err := ValidPrinterAddress(f.PrinterAddress); err != nil {
 		return err
 	}
 
@@ -158,12 +158,12 @@ func validSupportURL(address string) error {
 	return nil
 }
 
-// validPrinterAddress refuses an address the printer could not dial: one that
+// ValidPrinterAddress refuses an address the printer could not dial: one that
 // is not a bare http or https origin, a loopback or unspecified address that on
 // the printer names the printer itself, and one whose hostname the firmware
 // would cut short. Only names ending in prusa3d.com are shortened by the
 // firmware and may be longer, so those are left to it.
-func validPrinterAddress(address string) error {
+func ValidPrinterAddress(address string) error {
 	if address == "" {
 		return nil
 	}
@@ -183,9 +183,16 @@ func validPrinterAddress(address string) error {
 			ErrInvalid, host)
 	}
 
-	if !strings.HasSuffix(host, "prusa3d.com") && len(host) > MaxPrinterHostBytes {
+	if !validPort(parsed.Port()) {
+		return fmt.Errorf("%w: core.frontend.printer_address port %q is not a number from 1 to 65535",
+			ErrInvalid, parsed.Port())
+	}
+
+	// The printer stores the host as written, so an IPv6 literal counts with its brackets.
+	stored := strings.TrimSuffix(parsed.Host, ":"+parsed.Port())
+	if !strings.HasSuffix(host, "prusa3d.com") && len(stored) > MaxPrinterHostBytes {
 		return fmt.Errorf("%w: core.frontend.printer_address host %q is %d bytes, a printer keeps %d",
-			ErrInvalid, host, len(host), MaxPrinterHostBytes)
+			ErrInvalid, stored, len(stored), MaxPrinterHostBytes)
 	}
 
 	return nil

@@ -94,8 +94,8 @@ var Keys = map[string]Key{
 			"It may not be shorter than request_timeout.",
 	},
 	"core.api.max_upload_size": {
-		Doc: "The largest file, in bytes, one upload to a storage may be, from 1 MiB to just under 4 GiB. " +
-			"A reverse proxy in front has its own limit.",
+		Doc: "The largest file, in bytes, one upload to a storage or a printer may be, " +
+			"from 1 MiB to just under 4 GiB. A reverse proxy has its own limit.",
 	},
 	"core.log.level": {
 		Doc:     "How much the process writes to its log: debug, info, warn or error.",
@@ -129,8 +129,8 @@ var Keys = map[string]Key{
 		DependsOn: "core.frontend.enabled",
 	},
 	"core.frontend.printer_address": {
-		Doc: "The origin printers dial, such as http://192.168.1.50:8080, written into the add-printer " +
-			"page's settings file. Not a loopback name. Empty uses the page's own address.",
+		Doc: "The origin printers dial, such as http://192.168.1.50:8080. It wins over an address stored in Settings. " +
+			"Not a loopback name. Empty lets the address follow the server.",
 		DependsOn: "core.frontend.enabled",
 		See:       "printer-configuration/",
 	},

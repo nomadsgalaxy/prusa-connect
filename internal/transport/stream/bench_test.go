@@ -34,10 +34,13 @@ const allocationTolerance = 10.0
 // process and noise from other goroutines only ever adds to it.
 const allocationRounds = 5
 
-// fanOutHub attaches n subscribers to one printer. The coalescing window is far
-// beyond any benchmark's runtime on purpose: the pump is rate-limited to at most
-// ten batches a second by design, so the benchmark drives the drain itself and
-// prices the work rather than the waiting.
+// fanOutHub attaches n subscribers to one printer and starts no pump for them.
+// A pump sends at most ten batches a second by design, so the benchmarks and
+// tests drive the drain themselves and price the work rather than the waiting.
+// A pump left running would also drain on its own once its window closes, and
+// the hub holds every window at MaxInterval or less. A run under the race
+// detector lasts longer than that, so the pump would empty a queue the test is
+// about to drain.
 func fanOutHub(tb testing.TB, subscribers int) (*Hub, []*Subscription) {
 	tb.Helper()
 
@@ -59,16 +62,31 @@ func fanOutHub(tb testing.TB, subscribers int) (*Hub, []*Subscription) {
 	subs := make([]*Subscription, 0, subscribers)
 
 	for i := range subscribers {
-		sub, subErr := hub.Subscribe(context.Background(), SubscribeRequest{
-			Principal: strconv.Itoa(i),
-			Interval:  time.Hour,
-		})
-		require.NoError(tb, subErr)
-
-		subs = append(subs, sub)
+		subs = append(subs, attachWithoutPump(tb, hub, strconv.Itoa(i)))
 	}
 
 	return hub, subs
+}
+
+// attachWithoutPump does what Subscribe does for a reader with no cursor and
+// no narrowing, except that it starts no pump: the same authorization, the same
+// subscription and the same channels.
+func attachWithoutPump(tb testing.TB, hub *Hub, principal string) *Subscription {
+	tb.Helper()
+
+	visibility, err := hub.authz.VisibleOrigins(context.Background(), principal)
+	require.NoError(tb, err)
+
+	origins, err := selectOrigins(nil, visibility.Origins)
+	require.NoError(tb, err)
+
+	sub := hub.newSubscription(SubscribeRequest{Principal: principal}, origins, visibility.Epoch)
+
+	for _, ch := range sub.routing() {
+		ch.attach(sub)
+	}
+
+	return sub
 }
 
 // drainAll runs the work a pump does when its window closes: encode, build

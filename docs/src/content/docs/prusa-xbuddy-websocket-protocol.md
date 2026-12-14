@@ -726,6 +726,26 @@ other command with a `REJECTED` that carries no reason
 the server answers the caller on `ACCEPTED` and sends nothing else until the
 G-code ends, for at most the command deadline.
 
+A filament load or unload, `M701` or `M702`, settles on `FINISHED`, `FAILED`
+or `REJECTED` instead, because it runs for minutes and `ACCEPTED` says nothing
+about whether the filament moved. The server waits for it for at most ten
+minutes, or the command deadline if that is longer. An unload heats the nozzle
+first, and a load waits for a person at the printer. Other commands wait in the
+queue meanwhile. The HTTP caller of `POST /api/v1/devices/{id}/commands` does
+not wait that long. It is answered on `ACCEPTED` with `"ok": true`,
+`"pending": true` and the `command_id`, and reads how the load ended from
+`GET /api/v1/commands/{command_id}` once its `status` is set.
+
+The server sends a load as `M701 [S"<filament>"] [T<tool>] [P<slot>] W2` and an
+unload as `M702 [T<tool>] W2`. `T` is the head on a tool changer, from the
+`tool` argument. `P` is the MMU slot, from the `slot` argument, counted from 0.
+With an MMU on, the firmware loads only the slot `P` names and ignores an
+`M701` without it, so the server refuses such a load with
+`core.validation/ARGUMENT_MISSING`. A load with no `S` lets the printer read
+the tag of the spool on its holder, or ask for the type on its screen. Each
+part is left out when its argument is. The server sends both only in IDLE,
+READY, PAUSED, STOPPED and FINISHED, as Prusa Connect does.
+
 A query command is answered by its data event alone. `SEND_INFO` is answered by `INFO`, `SEND_FILE_INFO` by `FILE_INFO`, `SEND_JOB_INFO` by `JOB_INFO`, `SEND_STATE_INFO` by `STATE_CHANGED`, and `SEND_TRANSFER_INFO` by `TRANSFER_INFO`. An `ACCEPTED` answers only a G-code command. For any other command the server skips it and takes the next event that carries the `command_id` as the answer. Buddy firmware sends no `ACCEPTED` before a data event, and a printer on the Prusa Connect SDK, such as the HT90, sends one before every answer. A command answered by `ACCEPTED` alone waits until the command deadline and fails as unanswered.
 
 Transfers similarly use `transfer_id` and transfer-specific events.

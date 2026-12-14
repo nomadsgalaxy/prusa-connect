@@ -719,6 +719,8 @@ func (s *Session) reportTools(data json.RawMessage) {
 		return
 	}
 
+	s.slotsOn.Store(enablesSlot(report.patches))
+
 	// An INFO describes every tool the printer has, so what the previous one
 	// said and this one does not is gone: a tool it no longer names, such as
 	// the slots of an MMU switched off or a head of a model whose tool count
@@ -738,6 +740,20 @@ func (s *Session) reportTools(data json.RawMessage) {
 	}
 
 	s.reportActivity(report.activity())
+}
+
+// enablesSlot reports whether patches enable a feeder slot, a tool such as
+// 0.2 below a head. Both INFO shapes write one for each slot of an MMU that is
+// switched on, and none for a printer without one.
+func enablesSlot(patches []connectorapi.StatePatch) bool {
+	for _, patch := range patches {
+		id, member, ok := connectorapi.SplitToolPath(patch.Path)
+		if ok && !id.IsHead() && member == connectorapi.ToolEnabled && string(patch.Value) == "true" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // activity is what an INFO of the numbered shape says about which tools are

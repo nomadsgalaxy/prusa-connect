@@ -98,3 +98,17 @@
     <ToggleGroupItem value="italic">Italic</ToggleGroupItem>
   </ToggleGroup>
 </Story>
+
+<Story name="Field height" asChild>
+  <ToggleGroup
+    type="single"
+    size="field"
+    variant="outline"
+    value="jobs"
+    aria-label="Chart metric"
+  >
+    <ToggleGroupItem value="jobs">Jobs</ToggleGroupItem>
+    <ToggleGroupItem value="success">Success</ToggleGroupItem>
+    <ToggleGroupItem value="hours">Print hours</ToggleGroupItem>
+  </ToggleGroup>
+</Story>

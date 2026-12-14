@@ -3,11 +3,21 @@ import type {
   EventsOptions,
   StreamEvent,
 } from '@prusa/connect';
+import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
 
+import {
+  BED_PATH,
+  BED_TARGET_PATH,
+  CHAMBER_PATH,
+  CHAMBER_TARGET_PATH,
+  NOZZLE_PATH,
+  NOZZLE_TARGET_PATH,
+} from '../domain/state-paths';
 import { FAKE_PAGE_REST, fakeDevice, fakeFleetClient } from '../test/fakes';
 import {
   createFleet,
+  FLEET_HEATER_WINDOW_MS,
   FLEET_JOB_EVENTS,
   FLEET_STREAM_EVENTS,
   FLEET_STREAM_INTERVAL_MS,
@@ -15,9 +25,11 @@ import {
   type FleetIdentity,
   ORIGIN_WITHDRAWN,
 } from './fleet.svelte';
+import { fakeClock } from './stubs';
 
 const CHANGED = 'com.prusa.connect.device.record.changed';
 const SAMPLED = 'com.prusa.connect.device.telemetry.sampled';
+const ISSUES = 'com.prusa.connect.device.issues.changed';
 
 const envelopeOf = (deviceId: string | undefined) => ({
   specversion: '1.0',
@@ -55,6 +67,17 @@ const sampled = (
   id: '2',
   payload: { path, value },
   envelope: { ...envelopeOf(deviceId), type: SAMPLED, evclass: 'telemetry' },
+});
+
+/** The issues of one printer, as the core publishes them when they change. */
+const issuesChanged = (
+  deviceId: string,
+  issues: readonly unknown[],
+): StreamEvent => ({
+  type: ISSUES,
+  id: '3',
+  payload: { device_id: deviceId, driver: 'fake', issues },
+  envelope: { ...envelopeOf(deviceId), type: ISSUES },
 });
 
 /**
@@ -465,14 +488,182 @@ describe('Fleet', () => {
   });
 
   it('drops a reading the fleet list does not draw', async () => {
+    const clock = fakeClock();
     const { client } = fakeFleetClient([fakeDevice('printer-1')]);
-    const fleet = createFleet(client);
+    const fleet = createFleet(client, undefined, clock);
     await fleet.load();
     const before = fleet.devices;
 
-    await fleet.apply(sampled('printer-1', '/tools/0/nozzle_temp', 214.8));
+    await fleet.apply(sampled('printer-1', '/axis/x', 120));
+    clock.advance(FLEET_HEATER_WINDOW_MS);
 
     expect(fleet.devices).toBe(before);
+    expect(clock.pending).toBe(0);
+  });
+
+  // A machine with no chamber may still have its chamber removed.
+  it('keeps the rows when a heater the row does not hold is removed', async () => {
+    const clock = fakeClock();
+    const { client } = fakeFleetClient([fakeDevice('printer-1')]);
+    const fleet = createFleet(client, undefined, clock);
+    await fleet.load();
+    const before = fleet.devices;
+
+    await fleet.apply(sampled('printer-1', CHAMBER_PATH, null));
+    clock.advance(FLEET_HEATER_WINDOW_MS);
+
+    expect(fleet.devices).toBe(before);
+  });
+
+  // A card draws the nozzle, the bed and the chamber, and they move on nearly
+  // every frame of every printer.
+  it('writes the heater readings once per window, and asks the API for nothing', async () => {
+    const clock = fakeClock();
+    const { client, calls } = fakeFleetClient([
+      {
+        ...fakeDevice('printer-1'),
+        state: { [NOZZLE_PATH]: 25, [BED_PATH]: 24 },
+      },
+      fakeDevice('printer-2'),
+    ]);
+    const fleet = createFleet(client, undefined, clock);
+    await fleet.load();
+    const before = fleet.devices;
+    const seen: (readonly unknown[])[] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen.push(fleet.devices);
+      });
+    });
+    flushSync();
+
+    await fleet.apply(sampled('printer-1', NOZZLE_PATH, 180.2));
+    await fleet.apply(sampled('printer-1', NOZZLE_PATH, 214.8));
+    await fleet.apply(sampled('printer-1', NOZZLE_TARGET_PATH, 215));
+    await fleet.apply(sampled('printer-1', BED_PATH, 59.6));
+    await fleet.apply(sampled('printer-1', BED_TARGET_PATH, 60));
+    await fleet.apply(sampled('printer-1', CHAMBER_PATH, 31.5));
+    await fleet.apply(sampled('printer-1', CHAMBER_TARGET_PATH, 35));
+    await fleet.apply(sampled('printer-2', '/tools/1/nozzle_temp', 170));
+    flushSync();
+
+    expect(fleet.devices).toBe(before);
+    expect(seen).toHaveLength(1);
+
+    clock.advance(FLEET_HEATER_WINDOW_MS);
+    flushSync();
+
+    expect(seen).toHaveLength(2);
+    expect(fleet.device('printer-1')?.state).toEqual({
+      [NOZZLE_PATH]: 214.8,
+      [NOZZLE_TARGET_PATH]: 215,
+      [BED_PATH]: 59.6,
+      [BED_TARGET_PATH]: 60,
+      [CHAMBER_PATH]: 31.5,
+      [CHAMBER_TARGET_PATH]: 35,
+    });
+    expect(fleet.device('printer-2')?.state).toEqual({
+      '/tools/1/nozzle_temp': 170,
+    });
+    expect(calls.get).toEqual([]);
+    stop();
+  });
+
+  it('keeps the rows when a window brings no new heater reading', async () => {
+    const clock = fakeClock();
+    const { client } = fakeFleetClient([
+      { ...fakeDevice('printer-1'), state: { [BED_PATH]: 60 } },
+    ]);
+    const fleet = createFleet(client, undefined, clock);
+    await fleet.load();
+    const before = fleet.devices;
+
+    await fleet.apply(sampled('printer-1', BED_PATH, 60));
+    await fleet.apply(sampled('printer-9', BED_PATH, 60));
+    clock.advance(FLEET_HEATER_WINDOW_MS);
+
+    expect(fleet.devices).toBe(before);
+  });
+
+  it('takes a heater off the row when the core removes its node', async () => {
+    const clock = fakeClock();
+    const { client } = fakeFleetClient([
+      {
+        ...fakeDevice('printer-1'),
+        state: { [CHAMBER_PATH]: 31, [BED_PATH]: 60 },
+      },
+    ]);
+    const fleet = createFleet(client, undefined, clock);
+    await fleet.load();
+
+    await fleet.apply(sampled('printer-1', CHAMBER_PATH, null));
+    clock.advance(FLEET_HEATER_WINDOW_MS);
+
+    expect(fleet.device('printer-1')?.state).toEqual({ [BED_PATH]: 60 });
+  });
+
+  // A reset is a change of person: what was held before it is not written,
+  // and the heaters after it still land.
+  it('drops the heater readings it holds on a reset and writes the next ones', async () => {
+    const clock = fakeClock();
+    const { client } = fakeFleetClient([fakeDevice('printer-1')]);
+    const fleet = createFleet(client, undefined, clock);
+    await fleet.load();
+
+    await fleet.apply(sampled('printer-1', BED_PATH, 60));
+    fleet.reset();
+    expect(clock.pending).toBe(0);
+
+    await fleet.load();
+    await fleet.apply(sampled('printer-1', CHAMBER_PATH, 31));
+    clock.advance(FLEET_HEATER_WINDOW_MS);
+
+    expect(fleet.device('printer-1')?.state).toEqual({ [CHAMBER_PATH]: 31 });
+  });
+
+  // The frame carries the whole list in the shape the listing carries, so a
+  // dialog that closed takes its note off the card without a request.
+  it('replaces the issues of the row an issues frame names, and asks for nothing', async () => {
+    const { client, calls } = fakeFleetClient([
+      {
+        ...fakeDevice('printer-1'),
+        issues: [
+          {
+            reason: 'awaiting_operator',
+            severity: 'warning',
+            detail: 'Filament runout',
+          },
+        ],
+      },
+      fakeDevice('printer-2'),
+    ]);
+    const fleet = createFleet(client);
+    await fleet.load();
+    const other = fleet.device('printer-2');
+
+    await fleet.apply(issuesChanged('printer-1', []));
+    expect(fleet.device('printer-1')?.issues).toEqual([]);
+
+    await fleet.apply(
+      issuesChanged('printer-1', [
+        { reason: 'telemetry_dropped', severity: 'info' },
+      ]),
+    );
+    expect(fleet.device('printer-1')?.issues).toEqual([
+      { reason: 'telemetry_dropped', severity: 'info' },
+    ]);
+    expect(fleet.device('printer-2')).toBe(other);
+    expect(calls.get).toEqual([]);
+  });
+
+  it('reads the row again when an issues frame carries no list it can read', async () => {
+    const { client, calls } = fakeFleetClient([fakeDevice('printer-1')]);
+    const fleet = createFleet(client);
+    await fleet.load();
+
+    await fleet.apply(issuesChanged('printer-1', [{ reason: 7 }]));
+
+    expect(calls.get).toEqual(['printer-1']);
   });
 
   // The dialog is a state-tree node like the print, and the core removes it
@@ -515,7 +706,7 @@ describe('Fleet', () => {
 
     expect(asked[0]?.types).toEqual(FLEET_STREAM_EVENTS);
     expect(asked[0]?.types).toEqual(
-      expect.arrayContaining([...FLEET_JOB_EVENTS]),
+      expect.arrayContaining([...FLEET_JOB_EVENTS, ISSUES]),
     );
     expect(asked[0]?.interval).toBe(FLEET_STREAM_INTERVAL_MS);
     stop();

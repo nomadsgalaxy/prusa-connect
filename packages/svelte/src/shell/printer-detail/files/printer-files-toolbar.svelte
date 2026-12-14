@@ -1,6 +1,7 @@
 <!-- What sits over the listing. -->
 <script lang="ts">
   import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
+  import InfoIcon from '@lucide/svelte/icons/info';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
   import type { Snippet } from 'svelte';
@@ -10,6 +11,9 @@
     BulkBar,
     Button,
     ListingSearch,
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
     Select,
     SelectContent,
     SelectItem,
@@ -22,6 +26,7 @@
   let {
     selection,
     deletable,
+    deleteRefusal,
     query,
     drives,
     drive,
@@ -36,6 +41,8 @@
     selection: Selection<string>;
     /** Of the ticked rows, the ones the printer would let go. */
     deletable: readonly PrinterFileEntry[];
+    /** Why none of the ticked rows can go. Undefined while one can. */
+    deleteRefusal?: string | undefined;
     query: string;
     drives: readonly PrinterFileEntry[];
     drive: string;
@@ -47,6 +54,8 @@
     onNewFolder: () => void;
     controls?: Snippet | undefined;
   } = $props();
+
+  const refusalId = $props.id();
 </script>
 
 <BulkBar
@@ -67,18 +76,40 @@
 />
 
 {#snippet actions()}
-  {#if deletable.length > 0}
-    <Button
-      variant="destructive"
-      size="sm"
-      class="shrink-0"
-      onclick={() => {
-        onDelete();
-      }}
-    >
-      <Trash2Icon aria-hidden="true" />
-      {t('printerDetailFiles.action.delete')}
-    </Button>
+  <!-- A refused Delete stays. Its reason sits behind an info button in the bar,
+       which keeps its height, so the listing under it never moves. -->
+  <Button
+    variant="destructive"
+    size="sm"
+    class="shrink-0"
+    disabled={deletable.length === 0}
+    aria-describedby={deleteRefusal === undefined ? undefined : refusalId}
+    onclick={() => {
+      onDelete();
+    }}
+  >
+    <Trash2Icon aria-hidden="true" />
+    {t('printerDetailFiles.action.delete')}
+  </Button>
+  {#if deleteRefusal !== undefined}
+    <span id={refusalId} class="sr-only">{deleteRefusal}</span>
+    <Popover>
+      <PopoverTrigger>
+        {#snippet child({ props })}
+          <!-- An icon alone, because a phone-width bar has no room for a word. -->
+          <Button
+            {...props}
+            variant="ghost"
+            size="icon-sm"
+            class="shrink-0"
+            label={t('printerDetailFiles.delete.why')}
+          >
+            <InfoIcon aria-hidden="true" />
+          </Button>
+        {/snippet}
+      </PopoverTrigger>
+      <PopoverContent class="text-sm">{deleteRefusal}</PopoverContent>
+    </Popover>
   {/if}
 {/snippet}
 

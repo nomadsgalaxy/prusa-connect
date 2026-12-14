@@ -4,6 +4,24 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.3.15 - 2026-12-11
+
+### Changed
+
+- New folder sits in the page header beside New part, so it stays in reach when the folder tree is hidden on a narrow page.
+
+## 0.3.14 - 2026-12-11
+
+### Fixed
+
+- The page calls the module's routes under the namespace the module is installed under. Before, a copy installed under another namespace, such as a fork, sent them to `com.github.aux.prusa3d.parts`.
+
+## 0.3.13 - 2026-12-10
+
+### Changed
+
+- The open tab of a part now rides in the address, so Back returns to the tab a person left rather than to Overview.
+
 ## 0.3.12 - 2026-12-10
 
 ### Changed

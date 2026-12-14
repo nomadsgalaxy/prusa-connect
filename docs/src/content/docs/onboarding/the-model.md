@@ -84,7 +84,7 @@ websocket, and the device plane admits it.
   previous owner's records. The canonical UUID form is a
   [DNS-1123](../glossary.md#dns-1123) label, so the id is legal as an
   authorization key, a URL segment and an event subject at once
-- the state entry is `device` (`internal/app/devices.go:238`): the session the
+- the state entry is `device` (`internal/app/devices.go:242`): the session the
   host commands through, and a map of path to raw JSON that the driver's
   patches build up
 - a printer exists in the table for as long as its driver session does, not for

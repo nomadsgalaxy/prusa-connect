@@ -121,6 +121,9 @@ export const stubHost = (answer: OriginsAnswer): Stub => {
         records.delete(key);
       },
       keys: () => [...records.keys()].sort(),
+      loaded: true,
+      error: undefined,
+      ready: () => Promise.resolve(),
     },
     register: buildRegister({
       page: (path, component) => {

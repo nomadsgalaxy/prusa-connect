@@ -69,6 +69,11 @@
     capabilities: [
       'core.command.set_nozzle_temperature',
       'core.command.set_nozzle_temperature#tool',
+      'core.command.load_filament',
+      'core.command.load_filament#filament',
+      'core.command.load_filament#tool',
+      'core.command.unload_filament',
+      'core.command.unload_filament#tool',
     ],
     state: {
       '/state': 'PRINTING',
@@ -91,9 +96,27 @@
     points: () => [],
   };
 
-  // One head with an MMU of five slots, printing from the third.
+  // One head with an MMU of five slots, printing from the third. Its load
+  // names the slot, so the material chip offers the slots.
   const oneHeadWithAFeeder = {
     ...fakePrinter('p3', 'MK4S MMU3 #4', 'MK4S', 'PRINTING'),
+    capabilities: [
+      'core.command.load_filament',
+      'core.command.load_filament#filament',
+      'core.command.load_filament#slot',
+      'core.command.unload_filament',
+    ],
+    tools: {
+      tool_count: 1,
+      tools: {
+        '0': { active: true, feeder: { slot_count: 5 } },
+        '0.0': { active: false },
+        '0.1': { active: false },
+        '0.2': { active: true },
+        '0.3': { active: false },
+        '0.4': { active: false },
+      },
+    },
     state: {
       '/state': 'PRINTING',
       '/tools/0/active': true,
@@ -318,6 +341,7 @@
   />
 </Story>
 
+<!-- A tool changer: the material chip loads and unloads the head picked. -->
 <Story name="A Tool Changer" asChild>
   <PrinterDetailScreen
     deviceId={toolChanger.id}
@@ -332,13 +356,34 @@
   />
 </Story>
 
-<!-- One head with a feeder: the chips show the slot it prints from. -->
+<!-- One head with a feeder: the chips show the slot it prints from, and the
+     material chip loads the slot picked. -->
 <Story name="One Head With A Feeder" asChild>
   <PrinterDetailScreen
     deviceId={oneHeadWithAFeeder.id}
     device={oneHeadWithAFeeder}
     telemetry={toolTelemetry}
     {commands}
+    printerCount={1}
+    tab="status"
+    {onTabChange}
+    panels={{ status: statusPanel }}
+    printersHref="/printers"
+  />
+</Story>
+
+<!-- A load runs until the printer finishes it, which may wait for a person
+     at the printer: the material chip says so and the buttons wait. -->
+<Story name="Loading Filament" asChild>
+  <PrinterDetailScreen
+    deviceId={oneHeadWithAFeeder.id}
+    device={oneHeadWithAFeeder}
+    telemetry={toolTelemetry}
+    commands={{
+      ...commands,
+      sending: true,
+      pending: 'core.command.load_filament',
+    }}
     printerCount={1}
     tab="status"
     {onTabChange}

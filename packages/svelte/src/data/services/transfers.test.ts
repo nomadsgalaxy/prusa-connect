@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  fromStoredFile,
   lastSentBefore,
   thumbnailByLanding,
   type TransferRow,
@@ -55,6 +56,20 @@ describe('thumbnailByLanding', () => {
     const map = thumbnailByLanding(
       [
         row({ transferId: 't2', source: '.pcl-incoming/1-a/plate.bgcode' }),
+        row({ transferId: 't1', source: '/plate.bgcode' }),
+      ],
+      urlOf,
+    );
+
+    expect(map.has('/usb/plate.bgcode')).toBe(false);
+  });
+
+  // A file sent straight from a browser was never on this server, and the
+  // picture is the one the printer reads out of its own file.
+  it('draws no picture from a file sent straight from a browser', () => {
+    const map = thumbnailByLanding(
+      [
+        row({ transferId: 't2', storage: '', source: '' }),
         row({ transferId: 't1', source: '/plate.bgcode' }),
       ],
       urlOf,
@@ -150,5 +165,15 @@ describe('lastSentBefore', () => {
     expect(
       lastSentBefore([row({ endedAt: undefined })], PATH, START),
     ).toBeUndefined();
+  });
+});
+
+describe('fromStoredFile', () => {
+  it.each([
+    ['a kept file', 'local', 'prints/plate.bgcode', true],
+    ['a temporary copy', 'local', '.pcl-incoming/1-a/plate.bgcode', false],
+    ['a file sent straight from a browser', '', '', false],
+  ])('%s', (_, storage, source, stored) => {
+    expect(fromStoredFile({ storage, source })).toBe(stored);
   });
 });

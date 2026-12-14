@@ -683,7 +683,7 @@ TypeCameraSnapshotCaptured reports one still image a camera produced and this ho
 const TypeDeviceTransferStarted = CoreNamespace + "device.transfer.started"
 ```
 
-TypeDeviceTransferStarted reports a file this host has begun moving from one of its storages onto a device. It is the first of the three transfer events.
+TypeDeviceTransferStarted reports a file this host has begun moving onto a device. It is the first of the three transfer events.
 
 ### `TypeDeviceTransferProgressed` {#event-typedevicetransferprogressed}
 
@@ -1655,9 +1655,10 @@ type TransferStarted struct {
     // TransferID is the host-minted id of this transfer, a ULID. It is not the
     // number the device gives the transfer on its own wire.
     TransferID string `json:"transfer_id"`
-    // Storage is the name of the declared storage the bytes come from.
+    // Storage is the name of the declared storage the bytes come from. It is
+    // empty for a file an upload straight to the device carried.
     Storage string `json:"storage"`
-    // Source is the path inside that storage.
+    // Source is the path inside that storage, empty with Storage.
     Source string `json:"source"`
     // Destination is where the file lands on the device, storage-prefixed.
     Destination string `json:"destination"`

@@ -10,7 +10,7 @@
 
   import type { Entry, Queue, Translate } from '../../api';
   import { activeOf, waitingOf } from '../../queue-text';
-  import type { Slot } from '../../timeline';
+  import { currentEntry, type Slot } from '../../timeline';
   import { EntryThumbnail } from '../entry-thumbnail';
   import { EntryTimes } from '../entry-times';
 
@@ -36,6 +36,24 @@
 
   const active = $derived(activeOf(queue));
   const waiting = $derived(waitingOf(queue));
+  const ownsCurrent = $derived(
+    active !== undefined && queue.current?.queue_entry_id === active.id,
+  );
+  const displayActive = $derived.by(() => {
+    const current = queue.current;
+    if (current !== undefined && !ownsCurrent) return currentEntry(current);
+
+    return active;
+  });
+  const displayExternal = $derived(queue.current !== undefined && !ownsCurrent);
+  const displayProgress = $derived.by(() => {
+    if (displayActive === undefined) return undefined;
+
+    return queue.current?.progress ?? queue.progress;
+  });
+  const currentUnknown = $derived(
+    queue.current_unknown === true && displayActive === undefined,
+  );
   const draggable = $derived(
     onMove !== undefined && queue.may_change && waiting.length > 1,
   );
@@ -74,11 +92,16 @@
   };
 </script>
 
-{#snippet tile(entry: Entry, current: boolean)}
+{#snippet tile(
+  entry: Entry,
+  current: boolean,
+  external: boolean,
+  progress?: number,
+)}
   <Tile
     size="sm"
-    {href}
-    label={href === undefined ? undefined : entry.name}
+    href={external ? undefined : href}
+    label={external || href === undefined ? undefined : entry.name}
     class={['w-44 bg-card sm:w-40', current && 'border-primary']}
   >
     <!-- On a phone the picture is small beside the name, so a card is half
@@ -97,13 +120,13 @@
           title={entry.name}>{entry.name}</span
         >
         <EntryTimes slot={slots.get(entry.id)} {now} {t} align="start" />
-        {#if current && entry.state === 'printing' && queue.progress !== undefined}
+        {#if current && progress !== undefined}
           <Progress
-            value={queue.progress}
+            value={progress}
             max={100}
             class="h-1.5"
             aria-label={t('simple-queue.active.progress', {
-              percent: Math.round(queue.progress),
+              percent: Math.round(progress),
             })}
           />
         {/if}
@@ -130,13 +153,20 @@
     class="sticky start-0 z-10 flex shrink-0 items-stretch gap-3 bg-card pe-1"
     data-part="board-now"
   >
-    {#if active}
+    {#if displayActive}
       <div
         class="flex rounded-md border-2 border-transparent"
         data-part="board-card"
-        data-entry={active.id}
+        data-entry={displayActive.id}
       >
-        {@render tile(active, true)}
+        {@render tile(displayActive, true, displayExternal, displayProgress)}
+      </div>
+    {:else if currentUnknown}
+      <div
+        class="flex w-24 items-center justify-center rounded-md border border-dashed border-border p-2 text-center text-xs text-muted-foreground sm:w-40 sm:p-3 sm:text-sm"
+        data-part="board-now-unknown"
+      >
+        {t('simple-queue.cards.currentUnknown')}
       </div>
     {:else}
       <div
@@ -177,7 +207,7 @@
       ondrop={dropCard}
       ondragend={endDrag}
     >
-      {@render tile(entry, false)}
+      {@render tile(entry, false, false)}
     </li>
   {:else}
     <li

@@ -46,6 +46,34 @@ export interface ScopedStore {
   delete(key: string): void;
   /** The keys this module has written, sorted, without the namespace prefix. */
   keys(): readonly string[];
+  /**
+   * False until the core has answered the first read. Until then `get` shows
+   * only what the browser cached, so a pane that must not draw a stale value
+   * shows nothing while this is false. It is a reactive read: a component
+   * that reads it redraws when it changes, so read it where it is used.
+   */
+  readonly loaded: boolean;
+  /**
+   * The last refusal: a write the core refused, a key the core would not
+   * accept, or else a first read that failed. A refused write puts back the
+   * value the record had before it, unless a newer write to the same key is
+   * in flight. Show it next to the control that wrote. A successful write
+   * clears a write error that was raised before that write was sent, so a
+   * refusal that arrives while a newer write is in flight stays. The error of
+   * a failed first read stays while the module draws the browser cache: a
+   * write error hides it, and it shows again once the write error is cleared.
+   * It is a reactive read, like `loaded`.
+   */
+  readonly error: Error | undefined;
+  /**
+   * Resolves once the first read has answered, so a module can wait before it
+   * reads a record. It resolves also when that read failed: `error` says why,
+   * and `loaded` is then true. It never rejects. It is not a promise that
+   * the records are the core's: after a failed read, `get` still returns what
+   * the browser cached. It also resolves, with no error, when the store is
+   * closed during the first read.
+   */
+  ready(): Promise<void>;
 }
 
 /** The start of every key a module store caches under. */
@@ -145,7 +173,26 @@ export class ModuleStore implements ScopedStore {
   readonly #client: ModuleStateClient | undefined;
   #records = $state<Record<string, string>>({});
   #loaded = $state(false);
-  #error = $state<Error | undefined>(undefined);
+  // A failed first read leaves the records as the browser cached them, so its
+  // error is held apart and no write clears it.
+  #readError = $state<Error | undefined>(undefined);
+  #writeError = $state<Error | undefined>(undefined);
+  // How many writes had been sent when #writeError was raised. A write clears
+  // the error only if it was sent after that.
+  #writeErrorAfter = 0;
+  #sent = 0;
+  // The writes of each key whose answer has not come, oldest first. Each holds
+  // the value to put back if the core refuses it, and whether an earlier write
+  // to the key was made during the first read. Nothing draws it.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  readonly #inFlight = new Map<
+    string,
+    { seq: number; previous: string | undefined; hadWritten: boolean }[]
+  >();
+  // What the module wrote while the first read was in flight, which the
+  // listing was taken without. `undefined` is a delete.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  readonly #written = new Map<string, string | undefined>();
   #flight: Promise<void>;
   #closed = false;
 
@@ -158,6 +205,8 @@ export class ModuleStore implements ScopedStore {
     this.#storage = storage === undefined ? browserStorage() : storage;
     this.#client = client;
     this.#records = this.#cached();
+    // With no client there is nothing to read, so the store starts loaded.
+    this.#loaded = !client;
     this.#flight = client ? this.#load(client) : Promise.resolve();
   }
 
@@ -173,7 +222,7 @@ export class ModuleStore implements ScopedStore {
 
   /** The last refusal, for a settings pane to show. */
   get error(): Error | undefined {
-    return this.#error;
+    return this.#writeError ?? this.#readError;
   }
 
   /** Resolves once the first read has answered. A second call is handed it. */
@@ -194,8 +243,10 @@ export class ModuleStore implements ScopedStore {
     // the server with the next person's cookie.
     if (this.#closed) return;
     if (!isStoreKey(key)) {
-      this.#error = new Error(
-        `${key === '' ? 'an empty key' : `the key ${key}`} is not one label of lowercase letters, digits and inner hyphens`,
+      this.#raise(
+        new Error(
+          `${key === '' ? 'an empty key' : `the key ${key}`} is not one label of lowercase letters, digits and inner hyphens`,
+        ),
       );
 
       return;
@@ -207,15 +258,11 @@ export class ModuleStore implements ScopedStore {
     this.#records[key] = value;
     this.#cache(key, value);
 
-    void this.#send(
-      () =>
-        this.#client?.putModuleState({
-          path: { namespace: this.#namespace, key },
-          body: { value },
-        }),
-      () => {
-        this.#restore(key, previous);
-      },
+    void this.#send(key, value, previous, () =>
+      this.#client?.putModuleState({
+        path: { namespace: this.#namespace, key },
+        body: { value },
+      }),
     );
   }
 
@@ -225,14 +272,10 @@ export class ModuleStore implements ScopedStore {
     const previous = this.#records[key];
     this.#forget(key);
 
-    void this.#send(
-      () =>
-        this.#client?.deleteModuleState({
-          path: { namespace: this.#namespace, key },
-        }),
-      () => {
-        this.#restore(key, previous);
-      },
+    void this.#send(key, undefined, previous, () =>
+      this.#client?.deleteModuleState({
+        path: { namespace: this.#namespace, key },
+      }),
     );
   }
 
@@ -269,36 +312,113 @@ export class ModuleStore implements ScopedStore {
       );
       if (this.#closed) return;
 
+      // A write still in flight is refused back to what the core holds. The
+      // listing can predate an earlier write to the key made during this read,
+      // so only a key with no such write takes it.
+      for (const [key, entries] of this.#inFlight) {
+        const oldest = entries[0];
+        if (oldest && !oldest.hadWritten) oldest.previous = records[key];
+      }
+      for (const [key, value] of this.#written) {
+        if (value === undefined) Reflect.deleteProperty(records, key);
+        else records[key] = value;
+      }
+
       this.#records = records;
-      this.#error = undefined;
+      this.#readError = undefined;
       this.#recache(records);
     } catch (thrown) {
       // The cache stands. It is this person's own cache, so a pane that was
       // drawing the last answer keeps drawing it, and the reason is here for
       // the pane to show.
-      if (!this.#closed) this.#error = asError(thrown);
+      if (!this.#closed) {
+        this.#readError = asError(thrown);
+      }
     } finally {
+      this.#written.clear();
       this.#loaded = true;
     }
   }
 
-  /** Sends one write, and undoes it here when the core refuses. */
+  /**
+   * Sends one write, and puts the record back when the core refuses it. A
+   * refused write that a newer write to the key is still in flight behind
+   * puts nothing back: the newer write owns the record, and takes over the
+   * value to put back. An answer of success settles every older write of the
+   * key too, so a later refusal of one of them puts nothing back.
+   */
   async #send(
+    key: string,
+    value: string | undefined,
+    previous: string | undefined,
     call: () => Promise<unknown> | undefined,
-    undo: () => void,
   ): Promise<void> {
     if (this.#closed) return;
     const flight = call();
-    if (!flight) return;
+    if (!flight) {
+      // Nothing is sent, so nothing can refuse the write: a valid one clears
+      // the error an earlier invalid key raised.
+      this.#writeError = undefined;
+
+      return;
+    }
+
+    this.#sent += 1;
+    const seq = this.#sent;
+    const hadWritten = this.#written.has(key);
+    const entry = { seq, previous, hadWritten };
+    const entries = this.#inFlight.get(key) ?? [];
+    entries.push(entry);
+    this.#inFlight.set(key, entries);
+    if (!this.#loaded) this.#written.set(key, value);
 
     try {
       await flight;
-      if (!this.#stopped()) this.#error = undefined;
+      if (this.#stopped()) return;
+      this.#settle(key, (held) => held.seq > seq);
+      if (this.#writeErrorAfter < seq) this.#writeError = undefined;
     } catch (thrown) {
       if (this.#stopped()) return;
-      undo();
-      this.#error = asError(thrown);
+      this.#refuse(key, entry);
+      this.#raise(asError(thrown));
     }
+  }
+
+  /** Keeps the writes of a key that `keep` accepts, and forgets the key when none is left. */
+  #settle(key: string, keep: (held: { seq: number }) => boolean): void {
+    const left = (this.#inFlight.get(key) ?? []).filter(keep);
+    if (left.length > 0) this.#inFlight.set(key, left);
+    else this.#inFlight.delete(key);
+  }
+
+  #refuse(
+    key: string,
+    entry: { seq: number; previous: string | undefined; hadWritten: boolean },
+  ): void {
+    const entries = this.#inFlight.get(key) ?? [];
+    const index = entries.indexOf(entry);
+    if (index < 0) return;
+
+    entries.splice(index, 1);
+    if (entries.length === 0) this.#inFlight.delete(key);
+
+    const newer = entries[index];
+    if (newer) {
+      newer.previous = entry.previous;
+      newer.hadWritten = entry.hadWritten;
+
+      return;
+    }
+
+    this.#restore(key, entry.previous);
+    if (this.#loaded) return;
+    if (entry.hadWritten) this.#written.set(key, entry.previous);
+    else this.#written.delete(key);
+  }
+
+  #raise(error: Error): void {
+    this.#writeErrorAfter = this.#sent;
+    this.#writeError = error;
   }
 
   // Read again after an await: `close` may have run while the request was

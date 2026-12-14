@@ -4,10 +4,12 @@
 // summary derives from it (svelte-5.md). It knows nothing of the network:
 // `body()` is what the dialog posts.
 import type { Detail, SpoolsDraft } from '../api';
+import { MAX_WEIGHT_G } from '../materials-page/weights';
 
-/** A weight the person typed: a number, and not negative. */
+/** A weight the person typed: a number from 0 to what the module records. */
 const weight = (grams: number | undefined): boolean =>
-  grams === undefined || (Number.isFinite(grams) && grams >= 0);
+  grams === undefined ||
+  (Number.isFinite(grams) && grams >= 0 && grams <= MAX_WEIGHT_G);
 
 export class SpoolDraftForm {
   step = $state<1 | 2>(1);
@@ -84,7 +86,7 @@ export class SpoolDraftForm {
       weight(left) &&
       weight(this.fullWeightG) &&
       weight(this.emptyWeightG) &&
-      (net === undefined || (net >= 0 && left <= net))
+      (net === undefined || net >= 0)
     );
   }
 

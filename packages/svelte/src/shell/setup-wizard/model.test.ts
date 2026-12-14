@@ -11,6 +11,10 @@ import {
   reachedOf,
   settleLocked,
   stepsOf,
+  followTarget,
+  openDelay,
+  upgradesOnly,
+  waitTitleKey,
 } from './model';
 
 const key = (path: string, extra: Partial<SetupKey> = {}): SetupKey => ({
@@ -394,5 +398,87 @@ describe('settleLocked', () => {
       'core.api.tls.certificate',
     ]);
     expect(settled.blocked).toEqual(['encryption']);
+  });
+});
+
+describe('upgradesOnly', () => {
+  const page = new URL('http://192.168.1.50:8080/');
+
+  it('is true when only the scheme turns to https', () => {
+    expect(upgradesOnly(page, 'https://192.168.1.50:8080')).toBe(true);
+  });
+
+  it('is false when the host changes', () => {
+    expect(upgradesOnly(page, 'https://printers.lan:8080')).toBe(false);
+  });
+
+  it('is false when the port changes', () => {
+    expect(upgradesOnly(page, 'https://192.168.1.50:8443')).toBe(false);
+  });
+
+  it('is false from the default port 80 to the default port 443', () => {
+    expect(
+      upgradesOnly(new URL('http://printers.lan/'), 'https://printers.lan'),
+    ).toBe(false);
+  });
+
+  it('is false when the page is already on https', () => {
+    expect(
+      upgradesOnly(
+        new URL('https://192.168.1.50:8080/'),
+        'https://192.168.1.50:8080',
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('followTarget', () => {
+  const page = new URL('http://192.168.1.50:8080/');
+
+  it('gives the address of a same host and port upgrade to https', () => {
+    expect(followTarget(page, 'https://192.168.1.50:8080')).toBe(
+      'https://192.168.1.50:8080',
+    );
+  });
+
+  it('is undefined for another port', () => {
+    expect(followTarget(page, 'https://192.168.1.50:8443')).toBeUndefined();
+  });
+
+  it('is undefined for another host', () => {
+    expect(followTarget(page, 'https://printers.lan:8080')).toBeUndefined();
+  });
+
+  it('is undefined for an http target', () => {
+    expect(followTarget(page, 'http://192.168.1.50:9090')).toBeUndefined();
+  });
+
+  it('is undefined when the server does not move', () => {
+    expect(followTarget(page, undefined)).toBeUndefined();
+  });
+});
+
+describe('openDelay', () => {
+  it('opens a followed move at once, since it has already answered', () => {
+    expect(openDelay(true)).toBe(0);
+  });
+
+  it('gives a move it could not follow a moment to start listening', () => {
+    expect(openDelay(false)).toBeGreaterThan(0);
+  });
+});
+
+describe('waitTitleKey', () => {
+  it('names the unreachable address, not the restart', () => {
+    expect(waitTitleKey('unreachable')).toBe('setupWizard.unreachable.title');
+  });
+
+  it('keeps the restart heading while it waits', () => {
+    expect(waitTitleKey('following')).toBe('setupWizard.wait.title');
+  });
+
+  it('has its own heading for ready and timeout', () => {
+    expect(waitTitleKey('ready')).toBe('setupWizard.done.title');
+    expect(waitTitleKey('timeout')).toBe('setupWizard.timeout.title');
   });
 });

@@ -23,6 +23,7 @@ func aRunningJob(device, number string) PrinterJob {
 		DeviceJobID:   number,
 		Path:          "/usb/tangle-" + number + ".bgcode",
 		DisplayName:   "Tangle " + number,
+		Size:          5_242_880_123,
 		State:         "PRINTING",
 		Progress:      41.5,
 		TimeRemaining: 1_320,
@@ -64,6 +65,7 @@ func TestAPrintSurvivesAFreshHandle(t *testing.T) {
 		require.Equal(t, want.DeviceJobID, found[0].DeviceJobID)
 		require.Equal(t, want.Path, found[0].Path)
 		require.Equal(t, want.DisplayName, found[0].DisplayName)
+		require.Equal(t, want.Size, found[0].Size)
 		require.Equal(t, want.State, found[0].State)
 		require.InDelta(t, want.Progress, found[0].Progress, 0.0001)
 		require.Equal(t, want.TimeRemaining, found[0].TimeRemaining)
@@ -177,6 +179,7 @@ func TestAFinishedPrintIsNotReopenedByALaterWrite(t *testing.T) {
 		stale.State = "PRINTING"
 		stale.Progress = 8
 		stale.Path = "/usb/something-else.bgcode"
+		stale.Size = 1_024
 		stale.Objects = ""
 
 		require.NoError(t, store.SaveDeviceJobs(t.Context(), stale))
@@ -189,6 +192,8 @@ func TestAFinishedPrintIsNotReopenedByALaterWrite(t *testing.T) {
 			"a print that ended was reopened by a later write")
 		require.InDelta(t, 17.0, found[0].Progress, 0.0001)
 		require.Equal(t, finished.Path, found[0].Path)
+		require.Equal(t, finished.Size, found[0].Size,
+			"the size of a finished print's file was rewritten by a later write")
 		require.JSONEq(t, finished.Objects, found[0].Objects,
 			"the objects a finished print ended with were rewritten by a later write")
 		require.False(t, found[0].Running())

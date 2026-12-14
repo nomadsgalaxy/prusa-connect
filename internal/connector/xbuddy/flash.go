@@ -147,6 +147,17 @@ func (s *Session) refuseInState(verb connectorapi.Capability) error {
 		With(fault.StringParam("verb", verb.String()), fault.StringParam("state", string(state)))
 }
 
+// refuseInStateOn is refuseInState for a frame about to go out on current.
+// Right after a reconnection the printer has not reported its state yet, and
+// UNKNOWN would refuse, so a stateChecked verb waits for it first.
+func (s *Session) refuseInStateOn(current *link, verb connectorapi.Capability) error {
+	if wireTable[verb].stateChecked {
+		s.awaitState(current)
+	}
+
+	return s.refuseInState(verb)
+}
+
 // settledOnWrite settles a settlesOnWrite verb whose frame has just left, and
 // reports whether it did.
 func (s *Session) settledOnWrite(pending *call) bool {

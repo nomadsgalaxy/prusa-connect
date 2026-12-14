@@ -183,21 +183,38 @@ const MOTION_STATES: ReadonlySet<string> = new Set([
   'STOPPED',
 ]);
 
+/** The verbs that move filament, which run only in `FILAMENT_STATES`. */
+const FILAMENT_VERBS: ReadonlySet<string> = new Set([
+  VERBS.loadFilament,
+  VERBS.unloadFilament,
+]);
+
+/**
+ * The states a filament load or unload is sent in, the ones Prusa Connect
+ * allows. A busy printer would run one as soon as it is free.
+ */
+const FILAMENT_STATES: readonly string[] = [
+  'IDLE',
+  'READY',
+  'PAUSED',
+  'STOPPED',
+  'FINISHED',
+];
+
 /** The verbs a print holds while it runs. */
 const PRINT_HOLDS: Readonly<Record<string, string>> = {
   [VERBS.beep]: 'printerDetailControls.refused.printing',
   [VERBS.cancelPrinterReady]: 'printerDetailControls.refused.cleared',
-  [VERBS.loadFilament]: 'printerDetailControls.refused.printing',
   [VERBS.meshBedLevelling]: 'printerDetailControls.refused.cleared',
   'core.command.move_e': 'printerDetailControls.refused.printing',
   [VERBS.setIdle]: 'printerDetailControls.refused.cleared',
   [VERBS.setPrinterReady]: 'printerDetailControls.refused.cleared',
-  [VERBS.unloadFilament]: 'printerDetailControls.refused.printing',
 };
 
 /**
  * A projection with the page's own holds applied: the machine moves only
- * in `MOTION_STATES`, and a running print holds the verbs above. The
+ * in `MOTION_STATES`, filament moves only in `FILAMENT_STATES`, and a
+ * running print holds the verbs above. The
  * coordinate plate, the step pad and the Advanced catalogue all read it, so
  * they agree on the one page they share.
  */
@@ -215,6 +232,11 @@ export const withHolds = (
           kind: 'disabled',
           reason: { key: 'printerDetailControls.coordinates.idleRequired' },
         };
+  if (FILAMENT_VERBS.has(verb) && !FILAMENT_STATES.includes(observed))
+    return {
+      kind: 'disabled',
+      reason: { key: 'command.refused.states', states: [...FILAMENT_STATES] },
+    };
   const held = PRINT_HOLDS[verb];
   return held !== undefined && observed === 'PRINTING'
     ? { kind: 'disabled', reason: { key: held } }

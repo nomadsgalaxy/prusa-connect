@@ -154,6 +154,13 @@ func registerOperations(api huma.API, cfg Config, closing <-chan struct{}) {
 	registerAppSettings(
 		api, cfg.App, dashboardsCarried && !cfg.DashboardsOff, !cfg.ModulesOff, upgradesServed(cfg), cfg.MaxUploadBytes,
 		func() bool { return diagnosticsCarried && cfg.Diagnostics != nil && cfg.Diagnostics.Served() },
+		func(configured string) string {
+			if cfg.PrinterAddress == nil {
+				return configured
+			}
+
+			return cfg.PrinterAddress.EffectivePrinterAddress()
+		},
 	)
 	registerConnectorHealth(api, cfg.Connectors)
 	registerReadiness(api, cfg.Readiness, cfg.Principals, cfg.Grants)
@@ -178,6 +185,7 @@ func registerOperations(api huma.API, cfg Config, closing <-chan struct{}) {
 	registerLinks(api, cfg.Links)
 	registerDiscovery(api, cfg)
 	registerTimeServer(api, cfg)
+	registerPrinterAddress(api, cfg)
 	registerAllowedOrigins(api, cfg)
 	registerGrants(api, cfg.Grants)
 	registerVerbGrants(api, cfg.Verbs)

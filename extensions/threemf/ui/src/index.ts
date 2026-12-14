@@ -17,7 +17,10 @@ import './styles.css';
 
 export default defineModule((host) => {
   holdTranslate(host.t);
-  holdProjects(new Projects(projectsOn(host.client)), host.signal);
+  holdProjects(
+    new Projects(projectsOn(host.client, host.namespace)),
+    host.signal,
+  );
 
   host.register.fileView('project', ProjectFileView);
   // The same view, for a page of another module that draws a project, such

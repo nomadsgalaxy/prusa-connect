@@ -271,6 +271,7 @@
       }}
     />
     <DetailTabs
+      segmented
       tabs={[
         { id: 'logs', label: t('buddyDebugLogs.tab.logs'), panel: logsPanel },
         {

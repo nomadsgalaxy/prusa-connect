@@ -155,9 +155,9 @@
   };
 </script>
 
-{#snippet addButton()}
+{#snippet addButton(size: 'sm' | 'md')}
   <Button
-    size="md"
+    {size}
     onclick={() => {
       adding = true;
     }}
@@ -165,6 +165,10 @@
     <PlusIcon aria-hidden="true" />
     {t('settingsPeople.add')}
   </Button>
+{/snippet}
+
+{#snippet emptyAddButton()}
+  {@render addButton('md')}
 {/snippet}
 
 <div class="flex flex-col gap-4">
@@ -181,7 +185,7 @@
 
       {#if local && !isEmpty && unread === undefined}
         <CardAction>
-          {@render addButton()}
+          {@render addButton('sm')}
         </CardAction>
       {/if}
     </CardHeader>
@@ -209,7 +213,7 @@
           heading={t('settingsPeople.empty.heading')}
           headingLevel="h3"
           description={t('settingsPeople.empty.note')}
-          action={addButton}
+          action={emptyAddButton}
         />
       {:else}
         <div bind:this={toolbarRegion}>

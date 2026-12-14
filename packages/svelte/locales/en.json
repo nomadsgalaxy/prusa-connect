@@ -9,6 +9,8 @@
   "command.refused.notPermitted": "You are not allowed to do this on this printer.",
   "command.refused.notReported": "This printer is not reporting yet.",
   "command.refused.states": "This works when the printer is {states}.",
+  "error.ui.data/TOO_LARGE": "A proxy in front of this server refused the request as too large",
+  "error.ui.data/TOO_LARGE.action": "Raise the proxy's body limit to at least core.api.max_upload_size of this server: client_max_body_size in nginx, the proxy-body-size annotation of ingress-nginx, or maxRequestBodyBytes in Traefik. The server itself did not receive the request.",
   "error.ui.print/NO_STORAGE": "This printer has no USB drive it can write to",
   "error.ui.print/NO_STORAGE.action": "Put a USB drive in the printer, or choose a printer with a storage it can write to. Nothing was sent, because there is nowhere on the machine to put the file.",
   "error.ui.print/STORAGES_UNKNOWN": "This printer has not reported its storages yet",

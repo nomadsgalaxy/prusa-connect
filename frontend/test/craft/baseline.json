@@ -14,7 +14,7 @@
     },
     "printers": {
       "radii": 3,
-      "sizes": 4,
+      "sizes": 3,
       "greys": 2,
       "borders": 8,
       "primaryButtons": 2,

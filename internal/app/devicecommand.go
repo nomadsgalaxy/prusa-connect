@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -330,9 +332,11 @@ func settleStatus(ctx context.Context, result connectorapi.Result, err error) (s
 // answered with the first invocation's id and publishes no frames of its own.
 // That is a real and stated gap in the trail: it then shows one principal
 // requesting a command two callers asked for, and the second asker exists only
-// in the access log. The window is the first invocation's lifetime, which the
-// caller's context bounds, and for a printer that is away the context is the
-// only bound, so the window is not necessarily short.
+// in the access log. The window is the first invocation's lifetime. The
+// caller's context bounds it until the printer takes the command, and for a
+// printer that is away the context is the only bound. A filament load answered
+// pending holds the key until the driver settles it, which is up to the
+// driver's filament deadline of ten minutes.
 //
 // Dedup across a restart is not promised and nothing here may promise it. The
 // requested frame is in memory for up to the feed's flush interval, nothing in
@@ -504,4 +508,124 @@ func (d *devices) publishCommand(
 	d.durable.write(ctx, factNow(origin, env))
 
 	d.meters.published(kind)
+}
+
+// doCommand is entry.session.Do on a goroutine Command started. A driver is
+// code this project did not write, and nothing above that goroutine catches a
+// panic, so one is written down here and becomes the command's error.
+func (d *devices) doCommand(
+	ctx context.Context, entry *device, cmd httpapi.PrinterCommand,
+) (result connectorapi.Result, err error) {
+	defer func() {
+		recovered := recover()
+		if recovered == nil {
+			return
+		}
+
+		d.log.ErrorContext(ctx, "a driver stopped while running a command",
+			"device_id", entry.id, "verb", cmd.Verb, "panic", fmt.Sprint(recovered),
+			"stack", string(debug.Stack()))
+
+		result, err = connectorapi.Result{}, fmt.Errorf("the driver stopped while running %s", cmd.Verb)
+	}()
+
+	return entry.session.Do(ctx, connectorapi.Command{
+		Verb: connectorapi.Capability(cmd.Verb),
+		Args: cmd.Args,
+		Key:  cmd.Key,
+	})
+}
+
+// callerEnded adds the caller's reason to an error Do returned because the
+// caller stopped waiting before the printer took the command. Do runs on a
+// context detached from the caller and cancelled by it, so its error says
+// canceled even when the caller's deadline passed. The transport reads the
+// reason to answer REQUEST_TIMED_OUT or REQUEST_ABANDONED.
+func callerEnded(ctx context.Context, err error) error {
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		return errors.Join(err, ctx.Err())
+	}
+
+	return err
+}
+
+// recoverSettle is deferred on the goroutine Command starts. doCommand already
+// catches a driver panic, so a panic here came from settling the record.
+// Nothing above that goroutine would catch it, so it is written down here and
+// a caller still waiting is answered with a failure.
+func (d *devices) recoverSettle(
+	ctx context.Context, id, commandID, verb string, answered chan<- detachedAnswer[httpapi.PrinterResult],
+) {
+	recovered := recover()
+	if recovered == nil {
+		return
+	}
+
+	d.log.ErrorContext(ctx, "settling a command stopped",
+		"device_id", id, "command_id", commandID, "verb", verb, "panic", fmt.Sprint(recovered),
+		"stack", string(debug.Stack()))
+
+	failed := withCommandID(fmt.Errorf("settling %s stopped", verb), commandID)
+
+	select {
+	case answered <- detachedAnswer[httpapi.PrinterResult]{err: failed}:
+	default:
+	}
+}
+
+// commandSettled records how one command ended and makes the caller's answer.
+// asked is the context the caller waited on, which says whether it gave up.
+func (d *devices) commandSettled(
+	ctx, asked context.Context, entry *device, commandID string, cmd httpapi.PrinterCommand,
+	result connectorapi.Result, err error, elapsed time.Duration,
+) (httpapi.PrinterResult, error) {
+	if changesStorage(cmd.Verb) {
+		written := err
+		if written == nil && !result.OK {
+			written = fmt.Errorf("the printer refused %s", cmd.Verb)
+		}
+
+		d.fileChanged(entry, connectorapi.Capability(cmd.Verb), cmd.Args["path"], nil, written)
+	}
+
+	d.meters.commanded(entry.driver, cmd.Verb, commandOutcome(result, err), elapsed)
+
+	// The instruction is held for the print it starts, so the frame that opens
+	// that print can name it. A start the machine refused names nothing: see
+	// printStarts in devicejobevents.go.
+	d.notePrintStart(entry.id, commandID, cmd.Verb, result, err)
+
+	// On a context detached from the request, so a command abandoned by its
+	// caller still terminates its own record. On the request's context, a
+	// caller that went away would leave the command with no settled frame.
+	d.publishSettled(context.WithoutCancel(ctx), asked, entry.id, commandID, cmd.Verb, result, err, elapsed)
+
+	if err != nil {
+		d.meters.failed(codeOf(err), entry.id)
+
+		// The id goes back with the failure as well as with the answer. A
+		// caller that cannot address the row this wrote holds a problem
+		// document naming a record it cannot read.
+		return httpapi.PrinterResult{}, withCommandID(err, commandID)
+	}
+
+	// A refusal the printer decided is an answer and not a fault of this
+	// server's, so it leaves as a 200 whose body says no, carrying the code for
+	// the refusal beside the machine's own word. That holds whether or not the
+	// firmware said why: a bare REJECTED answering a 409 problem document while a
+	// refusal carrying FILE_EXISTS answers 200 puts the machine's own no in the
+	// shape this API reserves for a refusal this server decided.
+	//
+	// A refusal is not counted as an error either. printer_errors is what an
+	// operator watches to see a machine or a link going wrong, and a printer
+	// answering no is neither.
+	return httpapi.PrinterResult{
+		OK:            result.OK,
+		CommandID:     commandID,
+		FaultCode:     refusalCode(result),
+		MachineReason: refusalReason(result),
+		Answer:        commandAnswer(result),
+		Ignored:       result.Ignored,
+		Substituted:   result.Substituted,
+	}, nil
 }

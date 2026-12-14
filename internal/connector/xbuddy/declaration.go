@@ -160,7 +160,9 @@ func doc() extension.Doc {
 					"keeps its connection healthy, so this is the only thing that ends that wait. A " +
 					"G-code command is answered when the printer accepts it, and the printer refuses " +
 					"every other command until it finishes, so this also bounds how long the next " +
-					"command is held while a G-code command runs.",
+					"command is held while a G-code command runs. A filament load or unload is " +
+					"answered only when the printer finishes it, and waits ten minutes or this " +
+					"deadline, whichever is longer.",
 			},
 			{
 				Key:     "start_print_deadline",

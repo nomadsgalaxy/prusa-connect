@@ -83,6 +83,7 @@ export const operationTable = {
   "get-module-why": { id: "get-module-why", method: "GET", path: "/api/v1/modules/why/{namespace}", response: "json", anonymous: false },
   "get-module-why-not": { id: "get-module-why-not", method: "GET", path: "/api/v1/modules/why-not/{namespace}", response: "json", anonymous: false },
   "get-principal": { id: "get-principal", method: "GET", path: "/api/v1/principal", response: "json", anonymous: false },
+  "get-printer-address": { id: "get-printer-address", method: "GET", path: "/api/v1/printer-address", response: "json", anonymous: false },
   "get-printer-authority": { id: "get-printer-authority", method: "GET", path: "/api/v1/printer-authority", response: "raw", anonymous: false },
   "get-readiness": { id: "get-readiness", method: "GET", path: "/api/v1/readiness", response: "json", anonymous: true },
   "get-resource": { id: "get-resource", method: "GET", path: "/api/v1/resources/{kind}/{name}", response: "json", anonymous: false },
@@ -179,6 +180,7 @@ export const operationTable = {
   "set-device-tags": { id: "set-device-tags", method: "PUT", path: "/api/v1/devices/{device_id}/tags", body: "application/json", response: "json", anonymous: false },
   "set-discovery-visibility": { id: "set-discovery-visibility", method: "PUT", path: "/api/v1/discovery/visibility", body: "application/json", response: "json", anonymous: false },
   "set-module-marketplace": { id: "set-module-marketplace", method: "PUT", path: "/api/v1/modules/marketplace", body: "application/json", response: "json", anonymous: false },
+  "set-printer-address": { id: "set-printer-address", method: "PUT", path: "/api/v1/printer-address", body: "application/json", response: "json", anonymous: false },
   "set-time-server": { id: "set-time-server", method: "PUT", path: "/api/v1/time-server", body: "application/json", response: "json", anonymous: false },
   "stage-server-upgrade": { id: "stage-server-upgrade", method: "POST", path: "/api/v1/server/upgrade/staged", body: "application/json", response: "json", anonymous: false, longRunning: true },
   "stage-server-upgrade-bundle": { id: "stage-server-upgrade-bundle", method: "POST", path: "/api/v1/server/upgrade/staged/bundle", body: "application/octet-stream", response: "json", anonymous: false, longRunning: true },
@@ -188,6 +190,7 @@ export const operationTable = {
   "stream-camera": { id: "stream-camera", method: "GET", path: "/api/v1/cameras/{camera}/stream", response: "raw", anonymous: false, longRunning: true },
   "stream-events": { id: "stream-events", method: "GET", path: "/api/v1/events", response: "raw", anonymous: false, longRunning: true },
   "uninstall-module": { id: "uninstall-module", method: "DELETE", path: "/api/v1/modules/{namespace}", response: "none", anonymous: false },
+  "upload-device-file": { id: "upload-device-file", method: "PUT", path: "/api/v1/devices/{device_id}/files/content", body: "application/octet-stream", response: "json", anonymous: false, longRunning: true },
   "upload-storage-object": { id: "upload-storage-object", method: "PUT", path: "/api/v1/storages/{storage}/content", body: "application/octet-stream", response: "json", anonymous: false, longRunning: true },
   "watch-camera": { id: "watch-camera", method: "POST", path: "/api/v1/cameras/{camera}/webrtc", body: "application/sdp", response: "text", anonymous: false },
   "withdraw-device-verb-grant": { id: "withdraw-device-verb-grant", method: "DELETE", path: "/api/v1/grants/device/{object_id}/verbs", response: "none", anonymous: false },
@@ -1132,6 +1135,16 @@ export interface Operations {
     request?: Record<string, never>,
     signal?: AbortSignal,
   ): Promise<operations["get-principal"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * GET /api/v1/printer-address
+   *
+   * The address printers dial and the addresses of this server
+   */
+  getPrinterAddress(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["get-printer-address"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * GET /api/v1/printer-authority
@@ -2279,6 +2292,18 @@ export interface Operations {
   ): Promise<operations["set-module-marketplace"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * PUT /api/v1/printer-address
+   *
+   * Store the address printers dial
+   */
+  setPrinterAddress(
+    request: {
+      body: NonNullable<operations["set-printer-address"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["set-printer-address"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * PUT /api/v1/time-server
    *
    * Start or stop answering the time on the local network
@@ -2388,6 +2413,21 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<void>;
+
+  /**
+   * PUT /api/v1/devices/{device_id}/files/content
+   *
+   * Upload a file straight to a printer
+   */
+  uploadDeviceFile(
+    request: {
+      path: operations["upload-device-file"]["parameters"]["path"];
+      query: operations["upload-device-file"]["parameters"]["query"];
+      body: RequestInit["body"];
+      onProgress?: (sent: number, total: number) => void;
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["upload-device-file"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * PUT /api/v1/storages/{storage}/content
@@ -2550,6 +2590,7 @@ export function bindOperations(transport: Transport): Operations {
     getModuleWhy: (request, signal) => transport.call(operationTable["get-module-why"], request, signal),
     getModuleWhyNot: (request, signal) => transport.call(operationTable["get-module-why-not"], request, signal),
     getPrincipal: (request = {}, signal) => transport.call(operationTable["get-principal"], request, signal),
+    getPrinterAddress: (request = {}, signal) => transport.call(operationTable["get-printer-address"], request, signal),
     getPrinterAuthority: (request = {}, signal) => transport.call(operationTable["get-printer-authority"], request, signal),
     getReadiness: (request = {}, signal) => transport.call(operationTable["get-readiness"], request, signal),
     getResource: (request, signal) => transport.call(operationTable["get-resource"], request, signal),
@@ -2646,6 +2687,7 @@ export function bindOperations(transport: Transport): Operations {
     setDeviceTags: (request, signal) => transport.call(operationTable["set-device-tags"], request, signal),
     setDiscoveryVisibility: (request, signal) => transport.call(operationTable["set-discovery-visibility"], request, signal),
     setModuleMarketplace: (request, signal) => transport.call(operationTable["set-module-marketplace"], request, signal),
+    setPrinterAddress: (request, signal) => transport.call(operationTable["set-printer-address"], request, signal),
     setTimeServer: (request, signal) => transport.call(operationTable["set-time-server"], request, signal),
     stageServerUpgrade: (request, signal) => transport.call(operationTable["stage-server-upgrade"], request, signal),
     stageServerUpgradeBundle: (request, signal) => transport.call(operationTable["stage-server-upgrade-bundle"], request, signal),
@@ -2655,6 +2697,7 @@ export function bindOperations(transport: Transport): Operations {
     streamCamera: (request, signal) => transport.call(operationTable["stream-camera"], request, signal),
     streamEvents: (request = {}, signal) => transport.call(operationTable["stream-events"], request, signal),
     uninstallModule: (request, signal) => transport.call(operationTable["uninstall-module"], request, signal),
+    uploadDeviceFile: (request, signal) => transport.call(operationTable["upload-device-file"], request, signal),
     uploadStorageObject: (request, signal) => transport.call(operationTable["upload-storage-object"], request, signal),
     watchCamera: (request, signal) => transport.call(operationTable["watch-camera"], request, signal),
     withdrawDeviceVerbGrant: (request, signal) => transport.call(operationTable["withdraw-device-verb-grant"], request, signal),

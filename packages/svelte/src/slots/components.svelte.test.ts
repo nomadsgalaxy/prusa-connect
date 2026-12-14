@@ -73,6 +73,9 @@ const setUp = (
       set: () => undefined,
       delete: () => undefined,
       keys: () => [],
+      loaded: true,
+      error: undefined,
+      ready: () => Promise.resolve(),
     }),
   });
 

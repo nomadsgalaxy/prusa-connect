@@ -42,6 +42,7 @@ const english = async (): Promise<Record<string, string>> => {
 const WIRE_VALUES = new Set([
   'prusa_printer_settings.ini',
   'config.d/fractal.yaml',
+  'http://192.168.1.50:8080',
 ]);
 
 /** A key whose text names something rather than saying something about it. */

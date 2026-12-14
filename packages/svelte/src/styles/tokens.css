@@ -1028,7 +1028,7 @@ body {
   --grid-template-columns-account-identity: var(--spacing-profile-avatar)
     minmax(0, 1fr);
   --grid-template-columns-identity-fields: minmax(0, 6.875rem) minmax(0, 1fr);
-  --spacing-settings-header: 2.25rem;
+  --spacing-settings-header: 2.5rem;
   --spacing-settings-header-inset: 0.375rem;
   --spacing-settings-header-inline: 0.875rem;
   --container-form-control: 19.375rem;

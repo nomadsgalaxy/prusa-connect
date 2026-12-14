@@ -19,11 +19,33 @@ export default defineModule((host) => {
 
   // host.signal fires when the person who signed in leaves. Every request of
   // host.client ends with it. Pass it to a call that takes a signal, and stop
-  // every timer and stream you start when it fires, for example:
+  // every stream and timer you start when it fires. To follow the server
+  // without polling it, read its event stream with the same signal, for
+  // example:
   //
-  //   const timer = setInterval(refresh, 5000);
-  //   host.signal.addEventListener('abort', () => clearInterval(timer));
-  //   await client.listThings({}, host.signal);
+  //   const own = `${host.namespace}.<name>`;
+  //   void (async () => {
+  //     try {
+  //       const events = host.client.events({
+  //         types: [own] as never[],
+  //         signal: host.signal,
+  //       });
+  //       for await (const event of events) {
+  //         refresh(event).catch(() => {
+  //           // The page keeps what it has until the next event.
+  //         });
+  //       }
+  //     } catch (err) {
+  //       if (!(err instanceof ApiError)) throw err;
+  //     }
+  //   })();
+  //
+  // <name> is an event the module declares under service.events in
+  // module.yaml. The loop ends when host.signal aborts. The stream also
+  // yields com.prusa.connect.stream.continuity.lost when it missed events.
+  // Read everything once more then, as the loop above does for every event.
+  // The app already follows printer state in host.fleet; read that instead of
+  // subscribing to device events.
 
   // Every registration below is held to `contributes` in module.yaml: a name
   // the manifest does not declare is refused at run time and the app drops

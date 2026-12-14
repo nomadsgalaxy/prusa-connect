@@ -33,7 +33,7 @@ const (
 // device_access is internal/authz's projected row per subject and device,
 // read through an EXISTS so each row costs one lookup.
 const (
-	fleetJobsSelect = `SELECT j.printer_job_id, j.device_id, j.device_job_id, j.path, j.display_name, j.state,
+	fleetJobsSelect = `SELECT j.printer_job_id, j.device_id, j.device_job_id, j.path, j.display_name, j.size, j.state,
 		j.progress, j.time_remaining, j.started, j.ended, j.objects, j.outcome
 	FROM printer_job j
 	WHERE `

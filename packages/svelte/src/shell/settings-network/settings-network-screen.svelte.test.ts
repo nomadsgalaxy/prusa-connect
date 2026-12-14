@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
-import { DiscoveryVisibility, TimeServerSwitch } from '../../data';
+import {
+  DiscoveryVisibility,
+  PrinterAddressStore,
+  TimeServerSwitch,
+} from '../../data';
 import type {
   DiscoveryClient,
   TimeServerClient,
@@ -332,6 +336,57 @@ describe('SettingsNetworkScreen', () => {
 
       await expect
         .element(page.getByText('Time server'))
+        .not.toBeInTheDocument();
+    });
+  });
+
+  describe('the printer address', () => {
+    it('draws the section under the network room when it has a source and the page address', async () => {
+      const { store: source } = storeOver(VISIBLE);
+      await source.load();
+      const printerAddress = new PrinterAddressStore({
+        getPrinterAddress: () =>
+          Promise.resolve({
+            address: 'http://192.168.1.50:8080',
+            source: 'settings',
+            hosts: [
+              {
+                address: '192.168.1.10',
+                interface: 'eth0',
+                kind: 'network',
+                origin: 'http://192.168.1.10:8080',
+              },
+            ],
+            contained: false,
+          }),
+        setPrinterAddress: () => Promise.reject(new Error('not asked')),
+      });
+      await printerAddress.load();
+
+      await render(SettingsNetworkScreen, {
+        props: {
+          source,
+          printerAddress,
+          pageAt: new URL('http://192.168.1.10:8080/'),
+        },
+      });
+
+      await expect
+        .element(page.getByText('Address for printers'))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole('textbox', { name: 'Other address' }))
+        .toHaveValue('http://192.168.1.50:8080');
+    });
+
+    it('draws no section without a source', async () => {
+      const { store: source } = storeOver(VISIBLE);
+      await source.load();
+
+      await render(SettingsNetworkScreen, { props: { source } });
+
+      await expect
+        .element(page.getByText('Address for printers'))
         .not.toBeInTheDocument();
     });
   });

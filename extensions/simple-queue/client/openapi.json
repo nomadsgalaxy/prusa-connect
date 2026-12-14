@@ -9,6 +9,7 @@
           "connected",
           "can_be_ready",
           "free",
+          "declares",
           "ready"
         ],
         "properties": {
@@ -39,6 +40,10 @@
           "ready": {
             "type": "boolean",
             "description": "A person told the printer its bed is clear."
+          },
+          "declares": {
+            "type": "boolean",
+            "description": "The connector told the server what its states take. When it did not, nothing here says a job is absent, only that it may be."
           },
           "paused": {
             "type": "boolean",
@@ -184,6 +189,50 @@
           }
         }
       },
+      "Current": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path",
+          "started_at",
+          "remaining_seconds",
+          "progress"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The server's id of the print."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's display name."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file's path on the printer."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the server first saw the print start."
+          },
+          "remaining_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many seconds the printer says the print still takes. Zero means the printer did not provide a positive estimate."
+          },
+          "progress": {
+            "type": "number",
+            "format": "double",
+            "description": "How far the print has got, in whole percent."
+          },
+          "queue_entry_id": {
+            "type": "string",
+            "description": "The queue entry id when this is the queue's current print."
+          }
+        }
+      },
       "Limits": {
         "type": "object",
         "required": [
@@ -235,6 +284,14 @@
           },
           "limits": {
             "$ref": "#/components/schemas/Limits"
+          },
+          "current": {
+            "$ref": "#/components/schemas/Current",
+            "description": "The print on the printer now, even when it was not started from this queue."
+          },
+          "current_unknown": {
+            "type": "boolean",
+            "description": "The printer may be printing, but its current job is not available yet."
           },
           "remaining_seconds": {
             "type": "integer",

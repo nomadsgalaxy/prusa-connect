@@ -102,6 +102,10 @@ type Config struct {
 	// of a server that writes larger chunks. A smaller value is a board that
 	// hangs up on a frame the default would take.
 	MaxChunkBytes int
+	// FilamentDuration is how long a load or an unload holds the machine at
+	// BUSY, heating the nozzle for the first half. Zero means two seconds. A
+	// real one takes a minute or more. See filament.go.
+	FilamentDuration time.Duration
 	// BusyDuration is how long a long move holds the machine at BUSY: G28 and
 	// G29 in busyGCodes. Zero means defaultBusyDuration. A real MK4 takes 80
 	// to 100 seconds, which is too long for a test, so this is a setting.
@@ -225,6 +229,17 @@ type Printer struct {
 	// blocksSession the connection they were sent on. See sendChanged.
 	blocksSent    map[string]string
 	blocksSession uint64
+	// filament is the filament of each tool that holds one, by tree id, and
+	// filamentOp the load or unload running now. filamentDone is the frames
+	// whose load or unload ended and that are still owed a FINISHED. See
+	// filament.go.
+	filament     map[string]*toolFilament
+	filamentOp   *filamentOp
+	filamentDone []uint32
+	// loadedSlot is the MMU slot whose filament is in the nozzle: the slot
+	// the last load reached. An idle printer reports it active, and an
+	// unload with no T empties it.
+	loadedSlot int
 	// filamentToLoad is the name the last M701 carried, and filamentAsked is
 	// whether one arrived at all. See FilamentToLoad.
 	filamentToLoad string

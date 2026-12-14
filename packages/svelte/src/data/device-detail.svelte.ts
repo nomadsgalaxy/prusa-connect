@@ -14,6 +14,8 @@ import {
   type DeviceListing,
   DEVICE_FILES_EVENTS,
   deviceThumbnailUrlOf,
+  folderOf,
+  namesFile,
   readDevice,
   readFiles,
   readJobs,
@@ -87,25 +89,6 @@ const nothingHeld = (listing: DeviceListing): boolean =>
   listing.reading === true &&
   listing.stale !== true &&
   (listing.items ?? []).length === 0;
-
-/** The storage-prefixed folder that holds a path, with no leading slash. */
-const folderOf = (path: string): string => {
-  const trimmed = path.replace(/^\/+/, '');
-
-  return trimmed.slice(0, Math.max(0, trimmed.lastIndexOf('/')));
-};
-
-// A print names its file as the machine does: with a leading slash, and on a
-// FAT drive by the short name. An entry is that file when its path or its
-// short name matches, in any case, because FAT ignores case.
-const isFileOf = (entry: DeviceEntry, path: string): boolean => {
-  const wanted = path.replace(/^\/+/, '').toUpperCase();
-
-  return (
-    entry.path.toUpperCase() === wanted ||
-    entry.name.toUpperCase() === wanted.slice(wanted.lastIndexOf('/') + 1)
-  );
-};
 
 // One print and the file it prints, which a print that names no id is known by.
 const outlineKey = (print: string, path: string): string =>
@@ -472,10 +455,13 @@ export class DeviceDetail {
     let ask = false;
     for (const path of this.#checking) {
       if (folderOf(path) !== folder) continue;
+      // A print names its file as the machine does: with a leading slash,
+      // and on a FAT drive by the short name.
+      const name = path.split('/').pop() ?? path;
       const held =
         listing !== undefined &&
         listing.fault === undefined &&
-        (listing.items ?? []).some((entry) => isFileOf(entry, path));
+        (listing.items ?? []).some((entry) => namesFile(entry, name));
       if (held && this.#interrupted.delete(path)) {
         ask = true;
         continue;

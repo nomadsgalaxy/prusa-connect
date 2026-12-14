@@ -97,6 +97,46 @@ The server answers `200`:
 }
 ```
 
+### `get-printer-address` {#get-printer-address}
+
+`GET /api/v1/printer-address`. The address printers dial and the addresses of this server.
+
+Reports the origin the add-printer page writes into a printer's settings file, where it comes from, and this machine's own addresses, best first. The addresses are read at every request, so a change of the machine's address shows with no restart. Unlike get-ui-settings it takes a credential, because the addresses are not for a caller who can only reach the port. It takes view_resource on the link resource kind, which every org viewer holds.
+
+- credential: bearer token. The client method is `getPrinterAddress`
+- request body: none
+- response `200`: OK, `application/json` (`PrinterAddressState`)
+- errors: `401`, `403`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-get-printer-address}
+
+```sh
+curl "http://127.0.0.1:8080/api/v1/printer-address" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```ts
+await client.getPrinterAddress();
+```
+
+The server answers `200`:
+
+```json
+{
+  "address": "http://192.168.1.10:8080",
+  "contained": false,
+  "hosts": [
+    {
+      "address": "192.168.1.10",
+      "interface": "eth0",
+      "kind": "network",
+      "origin": "http://192.168.1.10:8080"
+    }
+  ],
+  "source": "settings"
+}
+```
+
 ### `get-time-server` {#get-time-server}
 
 `GET /api/v1/time-server`. Whether this server answers the time on the local network.
@@ -230,6 +270,54 @@ The server answers `200`:
     "_prusalink._tcp",
     "_prusa-connect._tcp"
   ]
+}
+```
+
+### `set-printer-address` {#set-printer-address}
+
+`PUT /api/v1/printer-address`. Store the address printers dial.
+
+Stores the origin in the machine-owned file and applies it at once, with no restart: get-ui-settings and the add-printer page answer it from the next request. An empty address stores that the address follows the server, and replaces a value from the setup wizard's file. The server refuses the write with RESOURCE_NOT_WRITABLE while the configuration file sets core.frontend.printer_address, because that file wins. It takes configure_resource on the link resource kind, which every org administrator holds. A build older than this one refuses to start while the machine-owned file holds printer_address; remove the member to start it.
+
+- credential: bearer token. The client method is `setPrinterAddress`
+- request body: `application/json` (`SetPrinterAddressInputBody`), required
+- response `200`: OK, `application/json` (`PrinterAddressState`)
+- errors: `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-set-printer-address}
+
+```sh
+curl -X PUT "http://127.0.0.1:8080/api/v1/printer-address" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "address": "http://192.168.1.10:8080"
+  }'
+```
+
+```ts
+await client.setPrinterAddress({
+  body: {
+    address: "http://192.168.1.10:8080",
+  },
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "address": "http://192.168.1.10:8080",
+  "contained": false,
+  "hosts": [
+    {
+      "address": "192.168.1.10",
+      "interface": "eth0",
+      "kind": "network",
+      "origin": "http://192.168.1.10:8080"
+    }
+  ],
+  "source": "settings"
 }
 ```
 

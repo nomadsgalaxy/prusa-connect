@@ -264,8 +264,10 @@ func TestAnUnknownDeviceTokenIsRefused(t *testing.T) {
 	driver := echo.NewDriver(4, testPollWindow)
 	base := mount(t, driver, connectorapitest.NewHost(driver.Baseline()))
 
+	client := ownClient(t)
+
 	for _, path := range []string{"/commands?device=nobody", "/state?device=nobody", "/results?device="} {
-		resp, err := http.Get(base + path)
+		resp, err := client.Get(base + path)
 		if err != nil {
 			t.Fatalf("GET %s: %v", path, err)
 		}
@@ -276,6 +278,18 @@ func TestAnUnknownDeviceTokenIsRefused(t *testing.T) {
 			t.Errorf("GET %s answered %s for a session this driver is not holding", path, resp.Status)
 		}
 	}
+}
+
+// ownClient is an HTTP client with a transport of its own. httptest.Server.Close
+// closes the idle connections of the default transport, and a request that a
+// parallel test sends on one of them then fails.
+func ownClient(t *testing.T) *http.Client {
+	t.Helper()
+
+	transport := &http.Transport{}
+	t.Cleanup(transport.CloseIdleConnections)
+
+	return &http.Client{Transport: transport}
 }
 
 // mount puts the driver's routes behind a prefix, as a host does, and returns
@@ -312,6 +326,8 @@ type device struct {
 	base         string
 	token        string
 	capabilities []connectorapi.Capability
+	// client carries every request of this device. See ownClient.
+	client *http.Client
 }
 
 // dialDevice is the connectorapitest.DialDevice for this dialect: one device
@@ -320,7 +336,7 @@ type device struct {
 func dialDevice(t *testing.T, baseURL string) error {
 	t.Helper()
 
-	dev, err := dialOnce(baseURL, deviceIdentity{
+	dev, err := dialOnce(t, baseURL, deviceIdentity{
 		Vendor:   "prusa",
 		Model:    "ECHO-1",
 		Firmware: "1.2.3",
@@ -348,7 +364,7 @@ func dialDevice(t *testing.T, baseURL string) error {
 func connect(t *testing.T, baseURL string, identity deviceIdentity) *device {
 	t.Helper()
 
-	dev, err := dialOnce(baseURL, identity)
+	dev, err := dialOnce(t, baseURL, identity)
 	if err != nil {
 		t.Fatalf("dialling in: %v", err)
 	}
@@ -356,13 +372,17 @@ func connect(t *testing.T, baseURL string, identity deviceIdentity) *device {
 	return dev
 }
 
-func dialOnce(baseURL string, identity deviceIdentity) (*device, error) {
+func dialOnce(t *testing.T, baseURL string, identity deviceIdentity) (*device, error) {
+	t.Helper()
+
 	body, err := json.Marshal(identity)
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := http.Post(baseURL+"/connect", "application/json", bytes.NewReader(body))
+	client := ownClient(t)
+
+	resp, err := client.Post(baseURL+"/connect", "application/json", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -387,14 +407,14 @@ func dialOnce(baseURL string, identity deviceIdentity) (*device, error) {
 		return nil, errors.New("the driver named no device")
 	}
 
-	return &device{base: baseURL, token: accepted.Device, capabilities: accepted.Capabilities}, nil
+	return &device{base: baseURL, token: accepted.Device, capabilities: accepted.Capabilities, client: client}, nil
 }
 
 // answerCommands is the device's own loop: poll, do what was asked, say so.
 func (d *device) answerCommands(ctx context.Context, stopped chan struct{}) {
 	defer close(stopped)
 
-	client := &http.Client{}
+	client := d.client
 
 	for ctx.Err() == nil {
 		command, ok, err := d.poll(ctx, client)
@@ -475,7 +495,7 @@ func (d *device) answer(ctx context.Context, client *http.Client, id uint64) err
 }
 
 func (d *device) report(patch string) error {
-	resp, err := http.Post(d.base+"/state?device="+d.token, "application/json", bytes.NewReader([]byte(patch)))
+	resp, err := d.client.Post(d.base+"/state?device="+d.token, "application/json", bytes.NewReader([]byte(patch)))
 	if err != nil {
 		return err
 	}
@@ -490,7 +510,7 @@ func (d *device) report(patch string) error {
 }
 
 func (d *device) disconnect() error {
-	resp, err := http.Post(d.base+"/disconnect?device="+d.token, "application/json", nil)
+	resp, err := d.client.Post(d.base+"/disconnect?device="+d.token, "application/json", nil)
 	if err != nil {
 		return err
 	}

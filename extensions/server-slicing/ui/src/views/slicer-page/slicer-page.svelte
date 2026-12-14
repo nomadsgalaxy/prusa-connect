@@ -161,6 +161,7 @@
     {:else}
       <FaultAlert fault={view.actionFault} />
       <DetailTabs
+        segmented
         tabs={[
           {
             id: 'slicers',

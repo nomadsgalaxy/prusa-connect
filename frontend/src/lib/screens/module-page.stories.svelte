@@ -11,7 +11,10 @@
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
   import AppAt from '../../../test/story/app-at.svelte';
-  import { FLEET_STATS_NAMESPACE as NAMESPACE } from '../../../test/story/fleet-stats';
+  import {
+    FLEET_STATS_NAMESPACE as NAMESPACE,
+    statsJobsAnswer,
+  } from '../../../test/story/fleet-stats';
   import { type Overrides, pending } from '../../../test/story/api';
   import { coreResources } from '../../../test/story/modules';
   import { json } from '../../test/stub';
@@ -34,6 +37,14 @@
 
 <Story name="Fleet stats">
   <AppAt path={PATH} />
+</Story>
+
+<Story name="Many jobs">
+  <AppAt
+    path={PATH}
+    size="many"
+    overrides={{ 'GET /api/v1/jobs': () => statsJobsAnswer('many') }}
+  />
 </Story>
 
 <Story name="Loading">

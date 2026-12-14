@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
 
@@ -113,6 +114,23 @@ type DeviceFleet interface {
 	// It returns when the printer reports the file arrived, so ctx bounds the
 	// whole transfer, and it answers with the transfer as it ended.
 	Send(ctx context.Context, principal string, id string, upload DeviceUpload) (DeviceTransfer, error)
+
+	// SendBody puts the file body carries onto a printer whose driver reads a
+	// file once, from its first byte. It takes the action Send takes on the
+	// printer and write_storage on the storage kind, the grants a new file
+	// needs on its way through a storage, although no storage is read or
+	// written. A refusal before the driver opens body reads no more of it than
+	// the head of a file under a print name. It returns when the printer
+	// reports the file arrived. body implements ReadAborter when the server
+	// can reach the connection, and the fleet may abort its reads until
+	// SendBody returns.
+	SendBody(
+		ctx context.Context,
+		principal string,
+		id string,
+		upload DeviceFileBody,
+		body io.Reader,
+	) (DeviceTransfer, error)
 
 	// Transfers is every file this server has sent this printer and is sending
 	// it, newest first. It takes the action a telemetry read takes: it reports
@@ -584,6 +602,11 @@ type PrinterResult struct {
 	// caller reads back what happened to a command it sent from the event
 	// stream or from the stored past under this one value.
 	CommandID string `json:"command_id,omitempty" doc:"This invocation's id, minted by the server. The lifecycle events of the command carry it, so it is what a caller reads its record back under."`
+
+	// Pending says the printer took the command and is still carrying it out,
+	// as a filament load does for minutes. The answer comes before the end so
+	// that no request has to outlive its budget.
+	Pending bool `json:"pending,omitempty" doc:"True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set."`
 
 	// Duplicate says this response is the first invocation's id rather than a
 	// second dispatch. The command was not sent to the printer again.

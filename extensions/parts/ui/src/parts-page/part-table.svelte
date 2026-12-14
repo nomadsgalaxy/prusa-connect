@@ -64,6 +64,7 @@
                 part: part.id,
                 q: navigation.spot.q,
                 tag: navigation.spot.tag,
+                tab: '',
               }}
               class={['grid min-w-0 text-start', ROW_LINK]}
             >

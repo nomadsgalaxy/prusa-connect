@@ -11,6 +11,7 @@
     CardContent,
     FaultAlert,
   } from '../../primitives';
+  import { effectiveEncryption } from './encryption';
   import { labelOf } from './labels';
   import {
     type Change,
@@ -66,6 +67,14 @@
   const printersEncrypted = $derived(
     contract.printers ? draft.encryption.printers : contract.printers_tls,
   );
+  const webOn = $derived(effectiveEncryption(draft.encryption, contract).web);
+  // The browser must trust the root certificate the server makes before it
+  // can open an HTTPS address, and the server cannot show that one in advance.
+  const needsTrust = $derived(
+    moves?.startsWith('https:') === true &&
+      webOn &&
+      effectiveEncryption(draft.encryption, contract).webSource === 'generate',
+  );
   const fault = $derived(
     error === undefined ? undefined : describeFault(error),
   );
@@ -89,6 +98,26 @@
     return t('setupWizard.history.days7');
   };
 
+  // The address is named when it is written, and says it follows the server
+  // when the wizard writes none and nothing else sets it.
+  const printerAddressRows = $derived.by(() => {
+    const label = t('setupWizard.summary.printerAddress');
+    if (printerAddress !== undefined)
+      return [{ label, value: printerAddress, step: 'encryption' as const }];
+    if (
+      contract.printers &&
+      draft.answers['core.frontend.printer_address'] === undefined
+    )
+      return [
+        {
+          label,
+          value: t('setupWizard.summary.printerAddressAutomatic'),
+          step: 'encryption' as const,
+        },
+      ];
+
+    return [];
+  });
   const rows = $derived([
     {
       label: t('setupWizard.summary.access'),
@@ -152,22 +181,14 @@
       label: t('setupWizard.summary.encryption'),
       value:
         [
-          draft.encryption.web ? t('setupWizard.summary.encryptWeb') : '',
+          webOn ? t('setupWizard.summary.encryptWeb') : '',
           printersEncrypted ? t('setupWizard.summary.encryptPrinters') : '',
         ]
           .filter((part) => part !== '')
           .join(', ') || t('setupWizard.summary.encryptNone'),
       step: 'encryption' as const,
     },
-    ...(printerAddress === undefined
-      ? []
-      : [
-          {
-            label: t('setupWizard.summary.printerAddress'),
-            value: printerAddress,
-            step: 'encryption' as const,
-          },
-        ]),
+    ...printerAddressRows,
     ...(draft.mqttOn
       ? [
           {
@@ -287,6 +308,11 @@
     <Alert variant="warning" data-part="web-off">
       <AlertTitle>{t('setupWizard.summary.webOffTitle')}</AlertTitle>
       <AlertDescription>{t('setupWizard.summary.webOff')}</AlertDescription>
+    </Alert>
+  {/if}
+  {#if needsTrust}
+    <Alert variant="warning" data-part="trust-root">
+      <AlertDescription>{t('setupWizard.summary.trustRoot')}</AlertDescription>
     </Alert>
   {/if}
   {#if moves !== undefined}

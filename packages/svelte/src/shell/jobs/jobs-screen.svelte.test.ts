@@ -317,11 +317,14 @@ describe('JobsScreen', () => {
       .toBeChecked();
     await dialog.getByRole('button', { name: PRINT }).click();
 
-    // The printer already holds the file, so nothing names a storage.
-    expect(sent).toEqual([
+    // The printer already holds the file, so nothing names a storage. The
+    // size names the file with its path, so the core starts no file of
+    // another size there.
+    expect(sent).toStrictEqual([
       {
         deviceId: 'prn-rack-3',
         path: '/usb/Bracket_Left_Reinforced_v4_FINAL.gcode',
+        size: 1_000_041,
       },
     ]);
     await expect.poll(() => onPrinted.mock.calls).toEqual([[['prn-rack-3']]]);

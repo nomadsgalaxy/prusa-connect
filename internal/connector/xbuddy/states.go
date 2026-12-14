@@ -5,8 +5,8 @@ package xbuddy
 // learns them from the server and not from this file.
 //
 // Every rule below is the firmware's own, read from the public
-// Prusa-Firmware-Buddy source, except the flash row, which says so where it
-// stands. The words are
+// Prusa-Firmware-Buddy source, except the flash and filament rows, which say
+// so where they stand. The words are
 // to_str(DeviceState) in src/state/printer_state.cpp, which this driver passes
 // through unchanged. The guards are where the firmware rejects a command:
 //
@@ -58,6 +58,11 @@ var stateGuards = map[connectorapi.Capability][]connectorapi.StateName{
 	// Prusa Connect. Session.refuseInState holds the two to it.
 	VerbFlash:   {stateIdle, stateReady, stateStopped, stateFinished},
 	VerbUpgrade: {stateIdle, stateReady, stateStopped, stateFinished},
+	// This driver's rule too, and Prusa Connect's: the firmware takes M701 and
+	// M702 in any state, and a load sent while the printer is busy runs
+	// straight after whatever holds it, such as the load before it.
+	VerbLoadFilament:   {stateIdle, stateReady, statePaused, stateStopped, stateFinished},
+	VerbUnloadFilament: {stateIdle, stateReady, statePaused, stateStopped, stateFinished},
 }
 
 // everyState is the guard of a verb the firmware accepts even in ERROR.

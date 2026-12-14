@@ -2,9 +2,15 @@ import type { EventType, StreamEvent } from '@prusa/connect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Device } from '../domain/command';
-import { STATE_PATH, textAt } from '../domain/state-paths';
+import {
+  BED_PATH,
+  NOZZLE_PATH,
+  STATE_PATH,
+  textAt,
+} from '../domain/state-paths';
 import { fakeDevice } from '../test/fakes';
 import { FleetListing, type FleetListingClient } from './fleet-listing.svelte';
+import { FLEET_HEATER_WINDOW_MS } from './fleet.svelte';
 
 type Page = Awaited<
   ReturnType<ConstructorParameters<typeof FleetListing>[0]['listDevices']>
@@ -69,6 +75,9 @@ const telemetry = (id: string, state: string) =>
     path: STATE_PATH,
     value: state,
   });
+
+const heater = (id: string, path: string, value: number) =>
+  eventOf('com.prusa.connect.device.telemetry.sampled', id, { path, value });
 
 const stateOf = (device: Device | undefined) =>
   device === undefined ? undefined : textAt(device, STATE_PATH);
@@ -236,6 +245,84 @@ describe('FleetListing', () => {
 
     expect(listDevices).not.toHaveBeenCalled();
     expect(stateOf(listing.items[0])).toBe('PRINTING');
+  });
+
+  it('patches the heaters on the page once per window, without asking again', async () => {
+    const listDevices = vi.fn(() =>
+      Promise.resolve(
+        pageOf([{ ...fakeDevice('d1'), state: { [NOZZLE_PATH]: 25 } }]),
+      ),
+    );
+    const listing = new FleetListing({ listDevices });
+    listing.setQuery({});
+    await vi.runAllTimersAsync();
+    listDevices.mockClear();
+    const before = listing.items;
+
+    listing.hear(heater('d1', NOZZLE_PATH, 180.2));
+    listing.hear(heater('d1', NOZZLE_PATH, 214.8));
+    listing.hear(heater('d1', BED_PATH, 59.6));
+    expect(listing.items).toBe(before);
+
+    vi.advanceTimersByTime(FLEET_HEATER_WINDOW_MS);
+
+    expect(listDevices).not.toHaveBeenCalled();
+    expect(listing.items[0]?.state).toEqual({
+      [NOZZLE_PATH]: 214.8,
+      [BED_PATH]: 59.6,
+    });
+  });
+
+  it('drops the heaters it holds on close', async () => {
+    const listDevices = vi.fn(() =>
+      Promise.resolve(pageOf([{ ...fakeDevice('d1'), state: {} }])),
+    );
+    const listing = new FleetListing({ listDevices });
+    listing.setQuery({});
+    await vi.runAllTimersAsync();
+
+    listing.hear(heater('d1', BED_PATH, 59.6));
+    listing.close();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(FLEET_HEATER_WINDOW_MS);
+    expect(listing.items[0]?.state).toEqual({});
+
+    // The page opens again: the heaters after the close still land.
+    listing.hear(heater('d1', NOZZLE_PATH, 214.8));
+    vi.advanceTimersByTime(FLEET_HEATER_WINDOW_MS);
+
+    expect(listing.items[0]?.state).toEqual({ [NOZZLE_PATH]: 214.8 });
+  });
+
+  // A card reads the nozzle of the head picked now, so a head change cannot
+  // wait for the heaters' window.
+  it('patches the picked tool on the page at once', async () => {
+    const listDevices = vi.fn(() =>
+      Promise.resolve(
+        pageOf([{ ...fakeDevice('d1'), state: { '/tools/0/active': true } }]),
+      ),
+    );
+    const listing = new FleetListing({ listDevices });
+    listing.setQuery({});
+    await vi.runAllTimersAsync();
+
+    listing.hear(
+      eventOf('com.prusa.connect.device.telemetry.sampled', 'd1', {
+        path: '/tools/0/active',
+        value: false,
+      }),
+    );
+    listing.hear(
+      eventOf('com.prusa.connect.device.telemetry.sampled', 'd1', {
+        path: '/tools/1/active',
+        value: true,
+      }),
+    );
+
+    expect(listing.items[0]?.state).toEqual({
+      '/tools/0/active': false,
+      '/tools/1/active': true,
+    });
   });
 
   it('steps back to the last page when the fleet shrank under it', async () => {

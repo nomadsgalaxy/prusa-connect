@@ -94,10 +94,11 @@ func discoveryServer(t *testing.T, grants GrantStore, principal string, discover
 
 func discoveryServerWith(
 	t *testing.T, grants GrantStore, principal string, discovery Discovery, readiness Readiness,
+	adjust ...func(*Config),
 ) http.Handler {
 	t.Helper()
 
-	server, err := New(Config{
+	cfg := Config{
 		Version:    "test",
 		Principals: fixedPrincipal(principal),
 		Resources:  seededStore(),
@@ -111,7 +112,13 @@ func discoveryServerWith(
 		Stores:     noStorages{},
 		Events:     noEvents{},
 		Discovery:  discovery,
-	})
+	}
+
+	for _, change := range adjust {
+		change(&cfg)
+	}
+
+	server, err := New(cfg)
 	require.NoError(t, err)
 
 	return server.Handler()

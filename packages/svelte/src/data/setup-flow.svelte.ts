@@ -5,6 +5,7 @@ import {
   checkSetupStorage,
   createSetupCertificates,
   probeHealth,
+  reaches,
   readSetup,
   readSetupConfiguration,
   recordSetup,
@@ -20,13 +21,23 @@ import {
 
 /**
  * Where the confirm stands. `editing` is before it, `sending` while the call
- * is in flight, `waiting` while the server restarts, `moved` when it restarts
- * on an address this page cannot reach, `ready` once the decision is
- * recorded, `failed` when the server came back on its previous configuration
- * with an error, and `timeout` when it never came back.
+ * is in flight, `waiting` while the server restarts, `following` while the
+ * page polls the address the server restarts on, `moved` when the page may
+ * open that address, `unreachable` when the address did not answer before the
+ * deadline, `ready` once the decision is recorded, `failed` when the server
+ * came back on its previous configuration with an error, and `timeout` when
+ * it never came back.
  */
 export type SetupPhase =
-  'editing' | 'sending' | 'waiting' | 'moved' | 'ready' | 'failed' | 'timeout';
+  | 'editing'
+  | 'sending'
+  | 'waiting'
+  | 'following'
+  | 'moved'
+  | 'unreachable'
+  | 'ready'
+  | 'failed'
+  | 'timeout';
 
 export interface SetupFlowOptions {
   /** How long the page waits for the server to come back. */
@@ -37,6 +48,12 @@ export interface SetupFlowOptions {
   sleep?: (ms: number) => Promise<void>;
   /** The clock; a test hands in its own. */
   now?: () => number;
+  /**
+   * Whether an origin answers at all. The default fetches its root without
+   * reading the answer, so it resolves once the server is up and the browser
+   * accepts its certificate; a test hands in its own.
+   */
+  probe?: (origin: string) => Promise<boolean>;
 }
 
 const DEADLINE_MS = 90_000;
@@ -60,6 +77,7 @@ export class SetupFlow {
   readonly #interval: number;
   readonly #sleep: (ms: number) => Promise<void>;
   readonly #now: () => number;
+  readonly #probe: (origin: string) => Promise<boolean>;
   #contract = $state.raw<SetupConfiguration | undefined>(undefined);
   #reading = $state(false);
   #readError = $state<Error | undefined>(undefined);
@@ -86,6 +104,7 @@ export class SetupFlow {
     this.#interval = options.intervalMs ?? INTERVAL_MS;
     this.#sleep = options.sleep ?? pause;
     this.#now = options.now ?? Date.now;
+    this.#probe = options.probe ?? reaches;
   }
 
   /** The keys the wizard may set, once the code has been accepted. */
@@ -269,10 +288,17 @@ export class SetupFlow {
 
   /**
    * Sends the confirmed wizard. A server that restarts is waited on here when
-   * it comes back on this page's address. When it moves, `here` is false and
-   * the phase is `moved`: the page opens the new address itself.
+   * it comes back on this page's address. When it moves, `here` is false. With
+   * `follow`, the address the server restarts on, the page polls it and the
+   * phase is `moved` once it answers, or `unreachable` at the deadline.
+   * Without it the phase is `moved` at once and the page opens the new
+   * address itself.
    */
-  async confirm(decision: SetupDecision, here = true): Promise<void> {
+  async confirm(
+    decision: SetupDecision,
+    here = true,
+    follow?: string,
+  ): Promise<void> {
     this.#phase = 'sending';
     try {
       this.#earlierFailure = (await readSetup(this.#client)).last_error?.at;
@@ -296,7 +322,12 @@ export class SetupFlow {
     }
 
     if (!here) {
-      this.#phase = 'moved';
+      if (follow === undefined) {
+        this.#phase = 'moved';
+
+        return;
+      }
+      await this.#followMove(follow);
 
       return;
     }
@@ -313,6 +344,62 @@ export class SetupFlow {
   edit(): void {
     this.#waitFor += 1;
     this.#phase = 'editing';
+  }
+
+  async #followMove(target: string): Promise<void> {
+    this.#waitFor += 1;
+    const run = this.#waitFor;
+    this.#phase = 'following';
+    this.#elapsed = 0;
+    const started = this.#now();
+
+    while (run === this.#waitFor) {
+      await this.#sleep(this.#interval);
+      if (run !== this.#waitFor) return;
+
+      const spent = this.#now() - started;
+      this.#elapsed = Math.min(1, spent / this.#deadline);
+      if (await this.#failedHere()) return;
+      if (run !== this.#waitFor) return;
+      const answered = await this.#probe(target);
+      if (run !== this.#waitFor) return;
+      if (answered) {
+        this.#phase = 'moved';
+
+        return;
+      }
+      if (spent >= this.#deadline) {
+        this.#phase = 'unreachable';
+
+        return;
+      }
+    }
+  }
+
+  /**
+   * A start that failed goes back to the configuration it had, which answers
+   * on this page's own address with the failure recorded. Following a move
+   * never sees that on the new address, so each round reads it here. A read
+   * that throws means the server is not there, and the wait goes on.
+   */
+  async #failedHere(): Promise<boolean> {
+    try {
+      const state = await readSetup(this.#client);
+      if (
+        state.last_error === undefined ||
+        state.last_error.at === this.#earlierFailure
+      ) {
+        return false;
+      }
+      // Done with a fresh failure is a start that recorded the decision and
+      // then could not bind; the page says so, as the restart wait does.
+      this.#failure = state.last_error;
+      this.#phase = state.state === 'done' ? 'ready' : 'failed';
+
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async #waitForRestart(): Promise<void> {

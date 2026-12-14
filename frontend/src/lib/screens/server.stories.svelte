@@ -258,6 +258,20 @@
           ],
           version: '1',
         }),
+      'GET /api/v1/printer-address': () =>
+        json(200, {
+          address: 'http://192.168.1.50:8080',
+          source: 'settings',
+          hosts: [
+            {
+              address: '192.168.1.10',
+              interface: 'eth0',
+              kind: 'network',
+              origin: 'http://192.168.1.10:8080',
+            },
+          ],
+          contained: false,
+        }),
     }}
   />
 </Story>

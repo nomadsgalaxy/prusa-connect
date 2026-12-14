@@ -72,7 +72,7 @@
   }
 
   [data-slot='page'] :global([data-slot='page-header-actions']) {
-    @apply ms-auto max-w-full flex-wrap justify-end;
+    @apply max-w-full;
   }
 
   [data-slot='page']

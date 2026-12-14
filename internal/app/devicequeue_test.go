@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prusa3d/prusa-connect/internal/printer/simulator"
+	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 )
 
@@ -135,6 +136,43 @@ func TestACommandQueuedForAPrinterThatComesBackUnchangedIsCarriedOut(t *testing.
 		return stateOf(t, running, id) == "READY"
 	}, settle, 25*time.Millisecond,
 		"the command was answered and the printer never moved, so nothing reached the machine")
+}
+
+// A command for a printer that stays away waits in the driver's queue until the
+// request budget ends. The caller is told its budget ran out, with the code for
+// that, and not handed a 500: Do runs on a context the caller stops, so the
+// error it returns says canceled even though the caller's deadline passed.
+func TestACommandForAPrinterThatStaysAwayAnswersRequestTimedOut(t *testing.T) {
+	t.Parallel()
+
+	running := start(t, t.TempDir(), lines(
+		"core:",
+		"  log:",
+		"    level: error",
+		"  api:",
+		"    request_timeout: 300ms",
+	))
+
+	printer := runSimulator(t, running, simulator.Config{Model: "MK4", Serial: "SIM-AWAY"}, "")
+
+	listed := printers(t, running)
+	require.Len(t, listed, 1)
+
+	id := listed[0].ID
+
+	takeOffTheWire(t, running, printer, id)
+
+	got := postCommand(t.Context(), running.addr, id, readyVerb)
+
+	t.Logf("observed: the command for a printer that is away answered %d %s", got.status, got.body)
+
+	require.Equal(t, http.StatusGatewayTimeout, got.status, got.body)
+	var timedOut struct {
+		Code string `json:"code"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(got.body), &timedOut), got.body)
+	require.Equal(t, httpfault.CodeRequestTimedOut().String(), timedOut.Code, got.body)
 }
 
 // queueCommand sends one command for a printer that is away and hands back the

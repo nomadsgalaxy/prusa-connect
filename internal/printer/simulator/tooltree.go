@@ -7,9 +7,8 @@ import (
 // What a simulated printer says about its tools in the tree shape of the
 // public Prusa architecture
 // (https://specs.prusa3d.tech/architecture/#/printer_configuration, printer
-// configuration and printer telemetry). The shipping firmware sends the
-// numbered shape in tools.go; this is the shape a firmware that speaks the
-// architecture sends, so a driver's reading of it can be driven end to end.
+// configuration and printer telemetry). Buddy firmware 8.0.0 and later sends
+// this shape; older firmware sends the numbered shape in tools.go.
 
 // treeHead is one head and the slots of the feeder on it, if any.
 type treeHead struct {
@@ -50,16 +49,6 @@ func (p *Printer) treeHeads() []treeHead {
 	return out
 }
 
-// treeMaterial is a material package instance naming one material, or nil
-// for a tool with nothing loaded.
-func treeMaterial(material string) any {
-	if material == "" {
-		return nil
-	}
-
-	return map[string]any{"package": map[string]any{"material": map[string]any{"abbreviation": material}}}
-}
-
 // treeInfo writes tool_count and the tools object INFO carries.
 func (p *Printer) treeInfo(into map[string]any) {
 	heads := p.treeHeads()
@@ -85,20 +74,22 @@ func (p *Printer) treeInfo(into map[string]any) {
 
 		if len(head.slots) == 0 {
 			if !p.cfg.NoMaterial {
-				entry["material_package_instance"] = treeMaterial(head.tool.material)
+				entry["material_package_instance"] = treeMaterial(p.filamentOf(id))
 			}
 		} else {
 			entry["feeder"] = map[string]any{
 				"type": "MMU", "model": "MMU3", "base_model": "MMU3", "slot_count": len(head.slots),
 			}
 
-			for s, material := range head.slots {
+			for s := range head.slots {
+				slotID := id + "." + strconv.Itoa(s)
 				slot := map[string]any{"type": "FFF_FEEDER_SLOT"}
+
 				if !p.cfg.NoMaterial {
-					slot["material_package_instance"] = treeMaterial(material)
+					slot["material_package_instance"] = treeMaterial(p.filamentOf(slotID))
 				}
 
-				tools[id+"."+strconv.Itoa(s)] = slot
+				tools[slotID] = slot
 			}
 		}
 
@@ -111,8 +102,9 @@ func (p *Printer) treeInfo(into map[string]any) {
 
 // treeTelemetry is the tools object of one telemetry frame. The first head is
 // picked. Each head with a feeder has the slot the print has reached loaded
-// into it, so a head that is not picked still has an active slot, as the
-// architecture marks it. The caller holds the lock.
+// into it, or out of a print the slot the last load reached, so a head that
+// is not picked still has an active slot, as the architecture marks it. The
+// caller holds the lock.
 func (p *Printer) treeTelemetry(printing bool) map[string]any {
 	heads := p.treeHeads()
 	tools := map[string]any{}
@@ -142,10 +134,11 @@ func (p *Printer) treeTelemetry(printing bool) map[string]any {
 			entry["nozzle_target_temp"] = target
 		}
 
+		p.heatForFilament(entry, h)
 		tools[id] = entry
 
 		if len(head.slots) == 0 {
-			p.treeOdometer(entry, h == 0 && printing)
+			filamentReadings(entry, p.filamentOf(id))
 
 			continue
 		}
@@ -159,36 +152,18 @@ func (p *Printer) treeTelemetry(printing bool) map[string]any {
 
 		entry["feeder"] = unit
 
-		loaded := 0
+		loaded := min(p.loadedSlot, len(head.slots)-1)
 		if printing {
 			loaded = min(p.progress()*len(head.slots)/fullProgress, len(head.slots)-1)
 		}
 
 		for s := range head.slots {
+			slotID := id + "." + strconv.Itoa(s)
 			slot := map[string]any{"active": s == loaded}
-			p.treeOdometer(slot, h == 0 && printing && s == loaded)
-			tools[id+"."+strconv.Itoa(s)] = slot
+			filamentReadings(slot, p.filamentOf(slotID))
+			tools[slotID] = slot
 		}
 	}
 
 	return tools
 }
-
-// treeOdometer writes the odometers of a tool that can take a filament: a
-// head with no feeder, or a slot. The tool printing now has extruded a length
-// that grows with the print, and every other tool nothing since its reset.
-// The id is the same for the whole session: the simulated odometers are
-// never reset.
-func (p *Printer) treeOdometer(entry map[string]any, printing bool) {
-	extruded := 0.0
-	if printing {
-		extruded = float64(p.progress()) * odometerMMPerPercent
-	}
-
-	entry["odometer_id"] = 1
-	entry["odometer_e"] = extruded
-}
-
-// odometerMMPerPercent is how much filament the simulated print extrudes for
-// each percent of progress, in millimetres.
-const odometerMMPerPercent = 120.0

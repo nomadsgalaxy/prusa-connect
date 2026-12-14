@@ -115,7 +115,10 @@ configuration, or choose that in the first run.
 | `-idle` | telemetry cadence while idle. Default 250 ms |
 | `-printing` | telemetry cadence while printing. Default 1 s |
 | `-print-time` | how long a print takes before it finishes. Default 5 minutes. `0` prints until it is stopped |
+| `-filament-time` | how long a filament load or unload takes. Default 2 seconds. Only with `-tagged` or `-mmu` |
 | `-duration` | stop after this long. `0` runs until interrupted |
+| `-tagged` | load a spool with an OpenPrintTag in tool 0 of each printer. Needs `-model COREONE`. See [filament and spools](#filament-and-spools) |
+| `-mmu` | fit an MMU3, so a load names its slot. Needs a model with an MMU variant, and not `-tagged`. See [filament and spools](#filament-and-spools) |
 | `-v` | log every session and every refusal |
 
 Ctrl+C stops the fleet. There are no PID files and no log files to clean up:
@@ -126,6 +129,68 @@ To change it, send `set_tool_nozzle_diameter`, `set_tool_high_flow` or
 `set_tool_hardened` from the printer's command panel or through the API. The
 printer then reports the new nozzle, as a real printer does after a nozzle
 swap. A restart of the fleet puts the standard nozzle back.
+
+## Filament and spools
+
+A printer started with `-tagged` reports its tools the way firmware 8.0 and
+later does, and holds a 1 kg spool of PLA whose OpenPrintTag it has read. An
+OpenPrintTag is the NFC tag on a Prusament spool. The simulator gives a reader
+only to the Core One, and not while an MMU is on, so the flag needs that model.
+
+```bash
+go run ./tools/printersim -url http://127.0.0.1:8080 -model COREONE -tagged
+```
+
+Each printer has its own spool, with an id made from its serial number. The
+Materials extension shows the tag on the tool's tile and can add the spool to
+its stock. Start a print, and when it ends the spool has lost about 36 g.
+
+What the printer reports, as the firmware does:
+
+| where | field | when |
+|---|---|---|
+| `INFO`, each tool that holds filament | `material_package_instance` with the abbreviation and the profile temperatures, or `null` for an empty tool | always |
+| the same | the instance, package and material uuids, and `primary_color.color_rgba` as `#rrggbb` | when a tag was read on the load |
+| the same | `actual_netto_full_weight`, or `package.nominal_netto_full_weight` for a nominal weight, in whole grams | when the tag gives the full weight and length |
+| telemetry, the same tools | `consumed_weight`, the grams of the spool already used, or `null` | a number while the printer tracks a tagged spool |
+| the same | `odometer_e`, the millimetres the tool fed since the printer started | always |
+
+`consumed_weight` counts the whole spool, not one print: the grams written on
+the tag before the load and what the tool fed since. It keeps its value after a
+print and turns `null` on an unload.
+
+A load or unload reaches the printer as G-code, because the firmware has no
+command for it: `M701` and `M702`. The printer heats the nozzle for the first
+half of the load and moves the filament for the second half. It reports `BUSY`
+for the whole time and sends `FINISHED` and a fresh `INFO` at the end. On a
+paused print it reports `PRINTING` instead, as the firmware does, and `PAUSED`
+again at the end. While a
+load or unload runs it refuses every other command, as the firmware does. On an
+MMU, `M701` loads only the slot that `P` names. Without `P` it does nothing.
+`M702` unloads the slot `T` names, or with no `T` the slot the last load
+reached, which an idle printer reports active.
+
+`-mmu` reports the tools in the tree shape of firmware 8. It cannot go with
+`-tagged`, because a printer with an MMU reads no tag. `-filament-time` sets
+how long a load takes only with `-tagged` or `-mmu`. A printer in the older
+tool shape finishes a load at once.
+
+A tagged spool stays on the tool's holder after an unload, where the reader
+still sees its tag, until a spool with no tag is loaded in its place. An
+`M701` that names no filament loads that spool with its tag, as the firmware
+does when the person says yes to the tag on its screen. An `M701` that names
+a filament loads that type with no tag. With no tag on the holder, or a name
+the firmware does not know, the printer loads PLA, as if the person picked it.
+
+Not simulated:
+
+- a person who refuses the tag on the screen
+- the grams used while a tagged spool was loaded, which a load of the same
+  spool starts again from the tag's own figure
+- loads and unloads during a print
+- the nozzle held warm after a load
+- a restart that resets the odometer
+- tags on other heads
 
 ## The camera on each printer
 
@@ -199,6 +264,8 @@ the simulator can be on the next build.
 - job state, including the refusals real firmware makes when a command arrives
   in the wrong state
 - `BUSY` while homing and while running a bed mesh
+- the filament in each tool, OpenPrintTag spools, and filament load and unload
+  through `M701` and `M702`
 - file transfers: block requests, a transfer resumed across a session, and the
   short-name collision a FAT filesystem produces
 - storage devices with a free-space figure, so a write can be refused for the
@@ -228,6 +295,7 @@ the same every time.
 | `InsertStorage` | a device appears |
 | `SetFreeSpace` | a full disk |
 | `RaiseDialog` | the printer asks a question and waits for an answer |
+| `LoadSpool`, `UnloadSpool` | a person loads a spool at the printer, or unloads one. A spool with a `Tag` is one whose tag the printer read |
 
 ## Where the gates drive it
 

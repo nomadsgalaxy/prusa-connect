@@ -1,6 +1,8 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
+  import DownloadIcon from '@lucide/svelte/icons/download';
+  import FolderInputIcon from '@lucide/svelte/icons/folder-input';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
 
   import Button from '../button/button.svelte';
@@ -60,6 +62,35 @@
       onClear={() => undefined}
     >
       {#snippet actions()}
+        <Button variant="destructive" size="sm" class="shrink-0">
+          <Trash2Icon aria-hidden="true" />
+          Delete
+        </Button>
+      {/snippet}
+    </BulkBar>
+  </div>
+</Story>
+
+<!-- Too narrow for one row: the actions wrap, and Delete stays in view. -->
+<Story name="Wraps In A Narrow Space" asChild>
+  <div class="w-80">
+    <BulkBar
+      count={4}
+      label="4 selected"
+      selectAllLabel="Select all 40"
+      onSelectAll={() => undefined}
+      clearLabel="Clear selection"
+      onClear={() => undefined}
+    >
+      {#snippet actions()}
+        <Button variant="secondary" size="sm" class="shrink-0">
+          <DownloadIcon aria-hidden="true" />
+          Download 3 files
+        </Button>
+        <Button variant="secondary" size="sm" class="shrink-0">
+          <FolderInputIcon aria-hidden="true" />
+          Move to…
+        </Button>
         <Button variant="destructive" size="sm" class="shrink-0">
           <Trash2Icon aria-hidden="true" />
           Delete

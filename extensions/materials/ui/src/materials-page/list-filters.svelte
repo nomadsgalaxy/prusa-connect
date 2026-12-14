@@ -48,16 +48,20 @@
   // The sort options. Relevance is the module's own order: favourites,
   // then what can be loaded, then custom, then the rest. It counts only
   // filament no printer holds, while In stock and Most in stock count every
-  // live spool. Every other one names a key and a direction.
+  // live spool. Every other one names a key and a direction, and each
+  // order a column header sorts by is here, so the menu shows it.
   const ORDERS = [
     { key: 'default', label: 'materials.sort.relevance' },
     { key: 'name-asc', label: 'materials.sort.nameAsc' },
     { key: 'name-desc', label: 'materials.sort.nameDesc' },
     { key: 'brand-asc', label: 'materials.sort.brandAsc' },
+    { key: 'brand-desc', label: 'materials.sort.brandDesc' },
     { key: 'type-asc', label: 'materials.sort.typeAsc' },
+    { key: 'type-desc', label: 'materials.sort.typeDesc' },
     { key: 'weight-desc', label: 'materials.sort.weightDesc' },
     { key: 'weight-asc', label: 'materials.sort.weightAsc' },
     { key: 'spools-desc', label: 'materials.sort.spoolsDesc' },
+    { key: 'spools-asc', label: 'materials.sort.spoolsAsc' },
   ] as const;
 
   const colour = $derived(

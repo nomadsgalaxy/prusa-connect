@@ -1,6 +1,7 @@
 package builtin_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -136,4 +137,39 @@ func TestTheStorageReportsTheAllowlistItEnforces(t *testing.T) {
 
 func slash(path string) string {
 	return filepath.ToSlash(path)
+}
+
+// TestBuildingADiskStorageRemovesWhatAnEarlierRunLeft covers every disk-backed
+// type the host builds: each one clears the temporary files of an earlier run
+// when it is constructed.
+func TestBuildingADiskStorageRemovesWhatAnEarlierRunLeft(t *testing.T) {
+	t.Parallel()
+
+	types, err := builtin.Registry()
+	require.NoError(t, err)
+
+	for typ, key := range map[string]string{"local": "path", "temporary": "path", "filesystem": "root"} {
+		t.Run(typ, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			leftover := filepath.Join(dir, ".a.gcode.part-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+			kept := filepath.Join(dir, "a.gcode")
+			require.NoError(t, os.WriteFile(leftover, []byte("x"), 0o600))
+			require.NoError(t, os.WriteFile(kept, []byte("x"), 0o600))
+
+			instance, refErr := ref.New(ref.KindStorage, "s")
+			require.NoError(t, refErr)
+
+			config, marshalErr := json.Marshal(map[string]string{key: dir})
+			require.NoError(t, marshalErr)
+
+			_, buildErr := registry.Construct[any](t.Context(), types, ref.KindStorage, host.Discard(),
+				registry.Spec{Ref: instance, Type: typ, Config: config})
+			require.NoError(t, buildErr)
+
+			require.NoFileExists(t, leftover)
+			require.FileExists(t, kept)
+		})
+	}
 }

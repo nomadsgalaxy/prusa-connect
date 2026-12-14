@@ -133,8 +133,8 @@ From analysis of `printer_type.py`:
 - `Z_POWER_MOVE` (only IX)
 
 #### Filament commands
-- `LOAD_FILAMENT` - Buddy: `M701 S"PLA" W2`, PrusaLink: high-level
-- `UNLOAD_FILAMENT` - Buddy: `M702 W2`, PrusaLink: high-level
+- `LOAD_FILAMENT` - Buddy: `M701 S"{filament}" W2`, or a bare `M701` with no filament, PrusaLink: high-level
+- `UNLOAD_FILAMENT` - Buddy: `M702 T{tool} W2`, PrusaLink: high-level
 
 `W2` makes the firmware preheat the nozzle first. Without it the printer waits
 on the loading screen with a cold nozzle.

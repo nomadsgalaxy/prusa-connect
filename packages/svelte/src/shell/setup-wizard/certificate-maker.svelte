@@ -17,6 +17,7 @@
     Field,
     Textarea,
   } from '../../primitives';
+  import { downloadAuthority } from './certificate-download';
 
   interface CertificateMakerProps {
     names: string;
@@ -42,23 +43,6 @@
   const fault = $derived(
     error === undefined ? undefined : describeFault(error),
   );
-
-  // The authority comes in base64 inside the answer; a browser saves it as a
-  // file without asking the server again.
-  const download = (filename: string): void => {
-    if (made === undefined) return;
-    const bytes = Uint8Array.from(atob(made.printer_authority), (c) =>
-      c.charCodeAt(0),
-    );
-    const url = URL.createObjectURL(
-      new Blob([bytes], { type: 'application/pkix-cert' }),
-    );
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
 </script>
 
 <Card data-part="certificate-maker">
@@ -97,7 +81,9 @@
           <Button
             variant="secondary"
             size="sm"
-            onclick={() => download('connect.der')}
+            onclick={() => {
+              downloadAuthority(made, 'connect.der');
+            }}
           >
             <DownloadIcon aria-hidden="true" />
             {t('setupWizard.encryption.downloadPrinter')}
@@ -105,7 +91,9 @@
           <Button
             variant="ghost"
             size="sm"
-            onclick={() => download('prusa-connect-ca.cer')}
+            onclick={() => {
+              downloadAuthority(made, 'prusa-connect-ca.cer');
+            }}
           >
             <DownloadIcon aria-hidden="true" />
             {t('setupWizard.encryption.downloadBrowser')}

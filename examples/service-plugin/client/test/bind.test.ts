@@ -123,3 +123,83 @@ test("a refusal is the core's ApiError carrying the module's own code", async ()
     return true;
   });
 });
+
+const GENERATED = "com.github.aux.acme.example";
+const HOST = "https://printers.local:8080/api/v1/modules";
+
+test("a namespace the module is installed under moves every request to its mount", async () => {
+  const { calls, local } = stubbed(() => json(200, { value: "x", version: 3 }));
+
+  await bind(local, "com.fork.example").getState({ path: { key: "shelf/a" } });
+  await bind(local, "com.fork.example").listStateKeys();
+
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [`${HOST}/com.fork.example/records/shelf%2Fa`, `${HOST}/com.fork.example/records`],
+  );
+});
+
+test("no namespace, or the generated one, sends the generated path", async () => {
+  const { calls, local } = stubbed(() => json(200, { value: "x", version: 3 }));
+
+  await bind(local).getState({ path: { key: "a" } });
+  await bind(local, GENERATED).getState({ path: { key: "a" } });
+
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [`${HOST}/${GENERATED}/records/a`, `${HOST}/${GENERATED}/records/a`],
+  );
+});
+
+test("a namespace that extends the generated one is rebased by its whole mount segment", async () => {
+  const { calls, local } = stubbed(() => json(200, { value: "x", version: 3 }));
+
+  await bind(local, `${GENERATED}2`).getState({ path: { key: "a" } });
+  await bind(local, "com.github.aux.acme.exampl").getState({ path: { key: "a" } });
+  await bind(local, "acme.example").getState({ path: { key: "a" } });
+
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [
+      `${HOST}/${GENERATED}2/records/a`,
+      `${HOST}/com.github.aux.acme.exampl/records/a`,
+      `${HOST}/acme.example/records/a`,
+    ],
+  );
+});
+
+test("the table the package exports keeps the generated paths after a rebased bind", () => {
+  bind(stubbed(() => json(200, {})).local, "com.fork.example");
+
+  for (const operation of Object.values(operationTable)) {
+    assert.ok(operation.path.startsWith(`/api/v1/modules/${GENERATED}/`), operation.path);
+  }
+});
+
+test("a namespace that is not one path segment is refused when it is bound", () => {
+  const { local } = stubbed(() => json(200, {}));
+
+  for (const bad of [
+    "a/b",
+    "",
+    "..",
+    ".",
+    "a?b",
+    "a#b",
+    "%2e%2e",
+    ".%2E",
+    "a\\..\\..",
+    "{key}",
+    "example",
+    "Com.Example",
+    "com..example",
+    "-a.example",
+    `${"a".repeat(64)}.example`,
+    `${"a.".repeat(48)}b`,
+  ]) {
+    assert.throws(
+      () => bind(local, bad),
+      (err: unknown) => err instanceof Error && err.message.includes(JSON.stringify(bad)),
+    );
+  }
+});

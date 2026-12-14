@@ -153,3 +153,47 @@ func flatPath(path string) bool {
 
 	return false
 }
+
+// TestATaggedSpoolOfTheSimulatorReachesTheStateTree is the OpenPrintTag a Core
+// One read, as the Materials extension sees it: the spool's uuid, colour and
+// full weight from INFO, and the grams it lost from telemetry.
+func TestATaggedSpoolOfTheSimulatorReachesTheStateTree(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		rig := start(t, "COREONE", withAutoRegistration,
+			withPrinter(func(cfg *simulator.Config) { cfg.ToolTree = true }))
+		defer rig.stop(t)
+
+		if err := rig.printer.LoadSpool("0", simulator.Spool{Material: "PETG", Tag: &simulator.Tag{
+			InstanceUUID: "0d6b1a52-6c9e-4d0e-9a51-3f3e2f1c0001", Color: "#1a2b3c",
+			FullWeight: 1000, FullLength: 330000, ConsumedWeight: 250,
+		}}); err != nil {
+			t.Fatalf("load the spool: %v", err)
+		}
+
+		wanted := map[string]string{
+			"/tools/0/" + materialMember:                                                   `"PETG"`,
+			"/tools/0/material_package_instance/uuid":                                      `"0d6b1a52-6c9e-4d0e-9a51-3f3e2f1c0001"`,
+			"/tools/0/material_package_instance/package/material/primary_color/color_rgba": `"#1a2b3c"`,
+			"/tools/0/material_package_instance/actual_netto_full_weight":                  "1000",
+			"/tools/0/consumed_weight":                                                     "250",
+		}
+
+		session := rig.connect(t)
+		seen := map[string]string{}
+
+		for !holdsValues(seen, wanted) {
+			select {
+			case patch, open := <-session.State():
+				if !open {
+					t.Fatal("the state channel closed before the spool was reported")
+				}
+
+				seen[patch.Path] = string(patch.Value)
+			case <-rig.ctx.Done():
+				t.Fatalf("the spool did not arrive: %v", seen)
+			}
+		}
+	})
+}

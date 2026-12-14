@@ -930,6 +930,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/{device_id}/files/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload a file straight to a printer
+         * @description Sends the request body to the printer as a file, and stores no copy on this server. Only a printer whose capabilities carry core.feature.file_upload and core.feature.file_upload_sequential takes it: its driver reads the file once, from its first byte. Any other printer is refused with core.printer/CAPABILITY_NOT_SUPPORTED before the body is read. The request states the file's length in Content-Length. A request without it is refused with core.validation/LENGTH_REQUIRED, and a length over core.api.max_upload_size with core.validation/UPLOAD_TOO_LARGE, both before the body is read. The first 4 KiB of a file whose `path` has a print extension (.gcode, .bgcode, .gco, .g) are checked. If they are not G-code, the file is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and `replace` and `keep_both` answer it as they do on send-device-file. A printer with no room for the file refuses it with core.printer/TRANSFER_REFUSED. These three refusals come before more of the body is read than those first 4 KiB. After any of them, the rest of the body is read for at most 10 seconds, and the connection is closed after the answer. It returns when the printer reports the file arrived. A client that goes away before the last byte ends the transfer. The stop route ends it at once, also while the server waits for the client's next bytes, and over HTTP/1.1 the connection is then closed after the answer. The transfer is listed with an empty storage and source. It takes operate on the printer, and write_storage on the storage kind, which a new file also needs on its way through a storage.
+         */
+        put: operations["upload-device-file"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/{device_id}/files/thumbnail": {
         parameters: {
             query?: never;
@@ -2230,6 +2250,30 @@ export interface paths {
          */
         get: operations["get-principal"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/printer-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The address printers dial and the addresses of this server
+         * @description Reports the origin the add-printer page writes into a printer's settings file, where it comes from, and this machine's own addresses, best first. The addresses are read at every request, so a change of the machine's address shows with no restart. Unlike get-ui-settings it takes a credential, because the addresses are not for a caller who can only reach the port. It takes view_resource on the link resource kind, which every org viewer holds.
+         */
+        get: operations["get-printer-address"];
+        /**
+         * Store the address printers dial
+         * @description Stores the origin in the machine-owned file and applies it at once, with no restart: get-ui-settings and the add-printer page answer it from the next request. An empty address stores that the address follows the server, and replaces a value from the setup wizard's file. The server refuses the write with RESOURCE_NOT_WRITABLE while the configuration file sets core.frontend.printer_address, because that file wins. It takes configure_resource on the link resource kind, which every org administrator holds. A build older than this one refuses to start while the machine-owned file holds printer_address; remove the member to start it.
+         */
+        put: operations["set-printer-address"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3557,7 +3601,7 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int64
-             * @description The largest file, in bytes, this server's storages take in one upload. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.
+             * @description The largest file, in bytes, this server takes in one upload, to a storage or straight to a printer. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.
              */
             readonly max_upload_bytes: number;
             /** @description Whether this server installs modules and runs the ones it installed. False where the operator set core.modules_enabled to false, and in safe mode, where safe_mode says so; then the app shows no catalogue, no marketplace and no install. */
@@ -4733,13 +4777,18 @@ export interface components {
              * @enum {string}
              */
             outcome?: "finished" | "failed" | "cancelled" | "unknown";
-            /** @description The file on the machine's own storage, as the machine spells it. */
+            /** @description The file on the machine's own storage, as the machine's driver names it for a print start. A Buddy printer reports a file on a FAT drive by its short file name (for example /usb/PART~1.GCO), and another file can take that name later. So its driver ends the path in the file's long name. It keeps the short name when the long name is not a plain file name, or when the long path is over the 103 bytes the printer takes. A row keeps the path it was written with. */
             path: string;
             /**
              * Format: double
              * @description How far the print had got when this row was last written, in whole percent. A print that finished reads 100 and one that was interrupted keeps the figure it was interrupted at.
              */
             progress: number;
+            /**
+             * Format: int64
+             * @description The file's length in bytes, as the machine reported it with the path. With the shown name it names the file: a page passes it to the picture and to the print start, so a file of another length at the path is not shown and not started. Absent for a machine that reports none and for a print recorded before this server kept it.
+             */
+            size?: number;
             /**
              * Format: date-time
              * @description When this server first saw the print.
@@ -4778,7 +4827,7 @@ export interface components {
             object_count?: number;
             /** @description The objects of the print that can be cancelled one by one, ordered by id. It holds at most 256. When the machine reported more, every cancelled object is kept before the others, so an object missing from the list was not cancelled unless more than 256 were. */
             objects?: components["schemas"]["JobObject"][] | null;
-            /** @description The file on the machine's own storage, as the machine spells it. It is empty until the machine has said what it is printing. */
+            /** @description The file on the machine's own storage, as the machine's driver names it for a print start, the same path the jobs route reports. It is empty until the machine has said what it is printing. */
             path: string;
             /**
              * Format: double
@@ -4926,10 +4975,15 @@ export interface components {
         DevicePrint: {
             /** @description With a storage, send under a free name when the printer holds another file at path, such as usb/part[1].bgcode, keep the printer's file and print the one sent. The answer's path names the file that was started. Refused together with replace. */
             keep_both?: boolean;
-            /** @description The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed. */
+            /** @description The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed. Where a file lands, a path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused. */
             path: string;
             /** @description With a storage, delete the file the printer holds at path before sending this one. Without it any file there other than this server's unchanged copy of the same stored file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first. */
             replace?: boolean;
+            /**
+             * Format: int64
+             * @description Without a storage, the length in bytes the printer's file must have, such as the size a print's record carries. A file of another length and a file the printer reports as not found are refused with core.storage/FILE_NOT_FOUND and not started. Any other refusal from the printer is answered as the printer gave it. Refused together with storage.
+             */
+            size?: number;
             /** @description The file's path inside that storage, relative to its root. Required with storage and refused without it. A temporary copy is deleted as it is for a send. */
             source?: string;
             /** @description The storage resource holding the file, by the name it is declared under in the resources block. Absent prints a file the machine already holds. */
@@ -5125,7 +5179,7 @@ export interface components {
             path: string;
             /** @description Why it ended that way. Empty for a transfer that finished. */
             reason?: string;
-            /** @description The file's path inside that storage. */
+            /** @description The file's path inside that storage. Empty for a file an upload to the printer carried. */
             source: string;
             /**
              * Format: date-time
@@ -5134,7 +5188,7 @@ export interface components {
             started_at: string;
             /** @description One of queued, sending, done, failed, cancelled or interrupted. Interrupted is a transfer that was running when this server stopped. */
             state: string;
-            /** @description The storage resource the file came from. */
+            /** @description The storage resource the file came from. Empty for a file an upload to the printer carried. */
             storage: string;
             /** @description The id this server gave the transfer. It is what the stop route and the event stream name it by. */
             transfer_id: string;
@@ -5144,7 +5198,7 @@ export interface components {
         DeviceUpload: {
             /** @description Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. The transfer names the path the file lands at. Refused together with replace. */
             keep_both?: boolean;
-            /** @description Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. */
+            /** @description Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused. */
             path: string;
             /** @description Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first. */
             replace?: boolean;
@@ -6979,6 +7033,41 @@ export interface components {
              */
             y: number;
         };
+        PrinterAddressHost: {
+            /**
+             * @description An IPv4 address of this machine.
+             * @example 192.168.1.10
+             */
+            address: string;
+            /**
+             * @description The name the operating system gives the network interface that holds the address.
+             * @example eth0
+             */
+            interface: string;
+            /**
+             * @description What the interface is: network for a LAN or Wi-Fi adapter a printer may be on, virtual for a host-only network of a container or a virtual machine, tunnel for a VPN or an overlay.
+             * @enum {string}
+             */
+            kind: "network" | "virtual" | "tunnel";
+            /**
+             * @description The origin a printer dials at this address: the scheme and port of the listener printers use, which is their own when they have one and the API's otherwise. Absent when that listener does not answer at this address: it is bound to another address or to loopback, or its port is not fixed.
+             * @example http://192.168.1.10:8080
+             */
+            origin?: string;
+        };
+        PrinterAddressState: {
+            /** @description The origin printers dial, such as http://192.168.1.50:8080. Absent when none is stored, and the page then uses the address it was opened at or the first of hosts. */
+            address?: string;
+            /** @description True when this server runs in a container whose addresses are its own, so none of its addresses is one a printer can reach and hosts is empty. */
+            contained: boolean;
+            /** @description The IPv4 addresses of this machine on the networks it is up on, best first, each with the interface that holds it. Read at every request. Empty when the server runs in a container. */
+            hosts: components["schemas"]["PrinterAddressHost"][];
+            /**
+             * @description Where address comes from: operator_file for core.frontend.printer_address in the configuration file, settings for the value stored through this API, setup for the file the setup wizard wrote, and automatic when none is stored. Only settings and automatic can be changed through this API.
+             * @enum {string}
+             */
+            source: "operator_file" | "settings" | "setup" | "automatic";
+        };
         PrinterCommand: {
             /** @description Argument values as text, checked against the capability descriptor before sending. */
             args?: {
@@ -7038,6 +7127,8 @@ export interface components {
             machine_reason?: string;
             /** @description Whether the printer accepted the command. */
             ok: boolean;
+            /** @description True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set. */
+            pending?: boolean;
             /** @description Parameters the printer replaced, and with what. */
             substituted?: {
                 [key: string]: string;
@@ -7327,7 +7418,7 @@ export interface components {
             device_section?: components["schemas"]["ResourceSection"][] | null;
             /** @description A tab of the module's own on a printer's page, after the core's tabs. */
             device_tab?: components["schemas"]["ResourceSection"][] | null;
-            /** @description A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way. */
+            /** @description A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands. */
             device_upload_action?: components["schemas"]["ResourceAction"][] | null;
             /** @description An item in a file's menu, in the listing and on its page. A primary one is a button on the page. */
             file_action?: components["schemas"]["ResourceAction"][] | null;
@@ -7933,7 +8024,7 @@ export interface components {
             printer_name: string;
             /** @description Why it ended that way. Empty for a transfer that finished. */
             reason?: string;
-            /** @description The file's path inside that storage. */
+            /** @description The file's path inside that storage. Empty for a file an upload to the printer carried. */
             source: string;
             /**
              * Format: date-time
@@ -7944,7 +8035,7 @@ export interface components {
             started_by?: string;
             /** @description One of queued, sending, done, failed, cancelled or interrupted. Interrupted is a transfer that was running when this server stopped. */
             state: string;
-            /** @description The storage resource the file came from. */
+            /** @description The storage resource the file came from. Empty for a file an upload to the printer carried. */
             storage: string;
             /** @description The id this server gave the transfer. It is what the stop route and the event stream name it by. */
             transfer_id: string;
@@ -8055,6 +8146,13 @@ export interface components {
             /** @description What the device is called now. It is the name that was sent, or the name this server composes from the reported model and serial when the request cleared it. */
             name: string;
         };
+        SetPrinterAddressInputBody: {
+            /**
+             * @description The origin printers dial: an http or https scheme, a host and an optional port, with no path. Empty stores that the address follows the server, and replaces a value from the setup wizard's file.
+             * @example http://192.168.1.50:8080
+             */
+            address: string;
+        };
         SetTagsInputBody: {
             /** @description The whole tag list this device is to carry, in the order to show it. A tag left out is removed, so this replaces rather than merges. Each tag is trimmed, keeps its case, and carries no comma. A new tag is at most 64 characters, and a tag the device already carries is kept at any length when its text is exactly the same. Two tags that differ only in case, joiners or emoji selectors are the same tag. */
             tags: string[] | null;
@@ -8133,6 +8231,8 @@ export interface components {
         SetupConfiguration: {
             /** @description The operator's file. A key it sets wins over the wizard. */
             config_file: components["schemas"]["SetupFile"];
+            /** @description Whether this server runs in a container whose addresses are its own, such as a bridge network's. No entry of hosts is then an address a printer can reach. Absent means false. */
+            contained?: boolean;
             /** @description The names and addresses this machine answers on, which a certificate the wizard makes is likely to need. */
             hosts: string[] | null;
             /** @description Every key the wizard may ask, in the order the reference page lists them. */
@@ -14262,12 +14362,149 @@ export interface operations {
             };
         };
     };
+    "upload-device-file": {
+        parameters: {
+            query: {
+                /** @description Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused. */
+                path: string;
+                /** @description Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN. */
+                replace?: boolean;
+                /** @description Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace. */
+                keep_both?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The device's identity, as the listing reports it. */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The file's bytes, streamed. Nothing on this path holds the file. */
+        requestBody: {
+            content: {
+                /**
+                 * @example M104 S215
+                 *     M140 S60
+                 *     G28
+                 */
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "path": "usb/models/warmup.gcode",
+                     *       "transfer": {
+                     *         "bytes_sent": 23,
+                     *         "bytes_total": 23,
+                     *         "ended_at": "2025-08-26T09:15:12Z",
+                     *         "path": "usb/models/warmup.gcode",
+                     *         "source": "",
+                     *         "started_at": "2025-08-26T09:14:05Z",
+                     *         "state": "done",
+                     *         "storage": "",
+                     *         "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SendFileOutputBody"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Length Required */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-device-file-thumbnail": {
         parameters: {
             query: {
                 /** @description The storage-prefixed print file, such as usb/part.bgcode. */
                 path: string;
-                /** @description The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks. */
+                /** @description The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size. */
                 size?: number;
                 /** @description The file's modification time as the listing reported it, in seconds since the Unix epoch. Zero is a printer that reported none. */
                 modified?: number;
@@ -20571,6 +20808,166 @@ export interface operations {
             };
         };
     };
+    "get-printer-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "address": "http://192.168.1.10:8080",
+                     *       "contained": false,
+                     *       "hosts": [
+                     *         {
+                     *           "address": "192.168.1.10",
+                     *           "interface": "eth0",
+                     *           "kind": "network",
+                     *           "origin": "http://192.168.1.10:8080"
+                     *         }
+                     *       ],
+                     *       "source": "settings"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PrinterAddressState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-printer-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "address": "http://192.168.1.10:8080"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SetPrinterAddressInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "address": "http://192.168.1.10:8080",
+                     *       "contained": false,
+                     *       "hosts": [
+                     *         {
+                     *           "address": "192.168.1.10",
+                     *           "interface": "eth0",
+                     *           "kind": "network",
+                     *           "origin": "http://192.168.1.10:8080"
+                     *         }
+                     *       ],
+                     *       "source": "settings"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PrinterAddressState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-printer-authority": {
         parameters: {
             query?: never;
@@ -25214,6 +25611,7 @@ export interface operations {
                      *       "enabled": true,
                      *       "max_upload_bytes": 209715200,
                      *       "modules": true,
+                     *       "printer_address": "http://192.168.1.10:8080",
                      *       "printer_admission": "approval",
                      *       "printer_custom_ca": false,
                      *       "theme": "system",

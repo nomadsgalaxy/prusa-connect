@@ -39,7 +39,7 @@
         ? [
             t('simple-queue.times.ends', { when: clock(slot.end) }),
             t('simple-queue.times.left', {
-              duration: length(slot.start, slot.end),
+              duration: length(Math.max(slot.start, now), slot.end),
             }),
           ]
         : undefined;

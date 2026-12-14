@@ -46,6 +46,7 @@ const rowOf = (printer: JobsPrinter, record: JobRecord): JobRow => ({
   id: record.id,
   fileName: record.display_name,
   path: record.path,
+  size: record.size,
   state: printStateOf({
     state: record.state,
     ended: record.ended !== undefined,

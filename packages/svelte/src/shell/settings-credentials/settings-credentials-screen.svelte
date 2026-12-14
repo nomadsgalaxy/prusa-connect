@@ -455,7 +455,7 @@
     </CardTitle>
     <CardAction class="flex flex-wrap items-center gap-2">
       <Button
-        size="md"
+        size="sm"
         onclick={() => {
           creating = true;
         }}
@@ -464,7 +464,7 @@
         {t('settingsCredentials.new')}
       </Button>
       <!-- A link drawn as the button, because pairing an app is a page of its own. -->
-      <Button variant="secondary" size="md">
+      <Button variant="secondary" size="sm">
         {#snippet child({ props }: { props: Record<string, unknown> })}
           <a {...props} href={pairHref}>
             {t('settingsCredentials.pair')}

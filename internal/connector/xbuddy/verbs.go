@@ -108,8 +108,12 @@ const (
 	// rule 8 as amended). The most heads a model has is eight, on an INDX
 	// (headCounts in tools.go), so the last head is 7. The shipping validator
 	// counted from 1 to 5; limits_test.go records the difference.
-	firstTool         = 0
-	lastTool          = 7
+	firstTool = 0
+	lastTool  = 7
+	// firstSlot and lastSlot bound the MMU slot of a load, counted from 0 as
+	// the firmware's P is and as /tools/0.<n> publishes it. The MMU3 has five.
+	firstSlot         = 0
+	lastSlot          = 4
 	minFiltrationTime = 60
 	maxFiltrationTime = 5400
 
@@ -187,6 +191,13 @@ type verb struct {
 	// nothing while it waits, so the verb gets the start deadline and the
 	// connection is not ended for that silence. See Session.deadlineFor.
 	answersLate bool
+	// settlesOnFinish marks a G-code verb whose caller is answered by the
+	// FINISHED or FAILED that ends it, and not by the ACCEPTED that starts it.
+	// M701 and M702 run for minutes, the firmware refuses every other command
+	// until they end, and an ACCEPTED says nothing about whether the load or
+	// unload happened. Such a verb waits for the filament deadline: see
+	// Session.deadlineFor.
+	settlesOnFinish bool
 	// settlesOnWrite marks a verb the firmware carries out without answering.
 	// M997 resets the board within milliseconds of reading it and the socket
 	// is left half open, so nothing ends the wait before the printer dials
@@ -320,11 +331,21 @@ var wireTable = map[connectorapi.Capability]verb{
 	VerbDisableSteppers: {frame: frameGCode, gcode: fixedGCode("M84")},
 	// The firmware's own single beep (sound.cpp in Prusa-Firmware-Buddy). The
 	// piezo cannot play 100 Hz, so a short M300 at that pitch is only a click.
-	VerbBeep:           {frame: frameGCode, gcode: fixedGCode("M300 S950 P800")},
-	VerbUnloadFilament: {frame: frameGCode, gcode: fixedGCode("M702 W2")},
-	VerbLoadFilament: {frame: frameGCode, gcode: gcodeLoadFilament, args: map[string]connectorapi.Value{
-		"filament": text(false, maxFilamentNameLength),
-	}},
+	VerbBeep: {frame: frameGCode, gcode: fixedGCode("M300 S950 P800")},
+	// tool is the head on a tool changer, T in the firmware. slot is the MMU
+	// slot, P: with an MMU on, the firmware loads only the slot P names and
+	// ignores an M701 without one. An unload takes no slot, because the head
+	// holds the filament of one slot at a time and M702 unloads it.
+	VerbUnloadFilament: {frame: frameGCode, gcode: gcodeUnloadFilament, settlesOnFinish: true, stateChecked: true,
+		args: map[string]connectorapi.Value{
+			"tool": optional(boundedInteger(firstTool, lastTool)),
+		}},
+	VerbLoadFilament: {frame: frameGCode, gcode: gcodeLoadFilament, settlesOnFinish: true, stateChecked: true,
+		args: map[string]connectorapi.Value{
+			"filament": text(false, maxFilamentNameLength),
+			"tool":     optional(boundedInteger(firstTool, lastTool)),
+			"slot":     optional(boundedInteger(firstSlot, lastSlot)),
+		}},
 	VerbMove: {frame: frameGCode, gcode: gcodeMove, args: map[string]connectorapi.Value{
 		"feedrate": in(mmPerMinute, boundedInteger(minFeedrate, maxFeedrate)),
 		"x":        {Flag: true, Kind: connectorapi.KindNumber, Unit: millimeter},

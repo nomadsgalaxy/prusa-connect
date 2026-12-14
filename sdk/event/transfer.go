@@ -2,9 +2,9 @@ package event
 
 // The payload types of the three transfer events.
 //
-// A transfer is one file moving from a storage onto a device, through the
-// core. Started and settled are durable. Progress is telemetry: it is
-// conflated and never stored.
+// A transfer is one file moving onto a device through the core, from a storage
+// or from the body of an upload straight to the device. Started and settled
+// are durable. Progress is telemetry: it is conflated and never stored.
 
 // The payload bounds, in bytes.
 const (
@@ -48,9 +48,10 @@ type TransferStarted struct {
 	// TransferID is the host-minted id of this transfer, a ULID. It is not the
 	// number the device gives the transfer on its own wire.
 	TransferID string `json:"transfer_id"`
-	// Storage is the name of the declared storage the bytes come from.
+	// Storage is the name of the declared storage the bytes come from. It is
+	// empty for a file an upload straight to the device carried.
 	Storage string `json:"storage"`
-	// Source is the path inside that storage.
+	// Source is the path inside that storage, empty with Storage.
 	Source string `json:"source"`
 	// Destination is where the file lands on the device, storage-prefixed.
 	Destination string `json:"destination"`

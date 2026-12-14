@@ -28,6 +28,12 @@ const (
 	// machine reports only when it shortened the file name.
 	JobPathPath    = "/job/path"
 	JobDisplayPath = "/job/display"
+	// JobSizePath is the printed file's length in bytes, for a machine that
+	// reports one. It is optional. A driver writes it with every path it
+	// writes, and writes null beside a path whose length the machine did not
+	// say. With the shown name it names the file, so a host does not show or
+	// start a file of another length under the print's path.
+	JobSizePath = "/job/size"
 	// JobStatePath is the machine's word for what the print is doing, for a
 	// machine that reports one apart from its own state. A host reads /state
 	// for a machine that does not.

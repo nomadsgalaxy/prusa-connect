@@ -44,6 +44,8 @@ const stubClient = (
     readonly commandOk?: boolean;
     readonly ignored?: readonly string[];
     readonly duplicate?: boolean;
+    /** The printer took the command and still runs it. */
+    readonly pending?: boolean;
     /** What each read of the command record answers, the last one repeated. */
     readonly records?: readonly (CommandRecord | StubApiError)[];
   } = {},
@@ -61,6 +63,9 @@ const stubClient = (
       calls.keys.push(request.body.key);
       if (options.refuse) throw options.refuse;
       calls.verbs.push(request.body.verb);
+      if (options.pending === true) {
+        return Promise.resolve({ command_id: 'c-1', ok: true, pending: true });
+      }
       if (options.duplicate === true) {
         return Promise.resolve({
           command_id: 'c-1',
@@ -403,6 +408,46 @@ describe('DeviceCommands, a command still open after the send', () => {
 
     // Ten seconds of reads, half a second apart, and the first one.
     expect(calls.reads).toBe(21);
+    expect(store.last).toMatchObject({ ok: false, unknown: true });
+  });
+
+  // A filament load is answered once the printer starts it, and runs for as
+  // long as the person at the printer takes.
+  it('reads a command the printer still runs until it settles', async () => {
+    const { client, calls } = stubClient({
+      pending: true,
+      records: [
+        record({ ok: false }),
+        record({ ok: false }),
+        record({ status: 'succeeded' }),
+      ],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    const sent = store.send('core.command.load_filament');
+    expect(store.sending).toBe(true);
+    expect(store.pending).toBe('core.command.load_filament');
+
+    await expect(sent).resolves.toEqual({ kind: 'accepted' });
+    expect(calls.reads).toBe(3);
+    expect(store.last).toMatchObject({ ok: true, status: 'succeeded' });
+  });
+
+  it('reads a command the printer still runs for minutes', async () => {
+    const { client, calls } = stubClient({
+      pending: true,
+      records: [record({ ok: false })],
+    });
+    const store = createDeviceCommands(client, 'printer-1', {
+      timers: instant,
+    });
+
+    await store.send('core.command.load_filament');
+
+    // Twelve minutes of reads, two seconds apart, and the first one.
+    expect(calls.reads).toBe(361);
     expect(store.last).toMatchObject({ ok: false, unknown: true });
   });
 

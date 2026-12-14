@@ -25,10 +25,10 @@
     ROW_LINK,
     TableCell,
     TableRow,
-    Toggle,
   } from '@prusa/connect-ui/primitives';
 
   import type { Row } from '../api';
+  import FavouriteStar from '../favourite-star.svelte';
   import { heldHost } from '../host';
   import { heldList } from '../list.svelte';
   import TapTooltip from '../tap-tooltip.svelte';
@@ -148,25 +148,12 @@
         <PlusIcon aria-hidden="true" />
       </Button>
     {/if}
-    <Toggle
-      size="sm"
+    <FavouriteStar
       class={ABOVE_ROW_LINK}
-      bind:pressed={
-        () => row.is_favourite, (on: boolean) => void list.star(row.uuid, on)
-      }
-      aria-label={t('materials.row.star', { name: row.name })}
+      on={row.is_favourite}
+      label={t('materials.row.star', { name: row.name })}
       disabled={!list.mayWrite || list.busy}
-    >
-      <span
-        class={[
-          'text-base',
-          row.is_favourite &&
-            'text-(--color-orange-light-9) dark:text-(--color-orange-dark-9)',
-        ]}
-        aria-hidden="true"
-      >
-        {row.is_favourite ? '★' : '☆'}
-      </span>
-    </Toggle>
+      onpress={(on: boolean) => void list.star(row.uuid, on)}
+    />
   </TableCell>
 </TableRow>

@@ -70,7 +70,11 @@
   const again = $derived<PrintableFile | undefined>(
     printing === undefined
       ? undefined
-      : { name: printing.fileName, source: printing.path },
+      : {
+          name: printing.fileName,
+          source: printing.path,
+          size: printing.size,
+        },
   );
 
   // A running print is not started again, and a printer this page does not

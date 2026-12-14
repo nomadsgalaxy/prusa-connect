@@ -41,6 +41,17 @@ func open(t *testing.T, root string) *diskstore.Provider {
 	return p
 }
 
+// sweep runs the store's sweep as the host does after building it, and returns
+// how many leftovers it removed.
+func sweep(t *testing.T, p *diskstore.Provider) int {
+	t.Helper()
+
+	removed, err := p.Sweep(t.Context())
+	require.NoError(t, err)
+
+	return removed
+}
+
 // The published suite every storage provider is held to, ours included.
 func TestProviderContract(t *testing.T) {
 	storageapitest.RunProviderContract(t, func(t *testing.T) storageapitest.Subject {
@@ -443,4 +454,350 @@ func TestADigestOlderThanItsObjectIsNotReported(t *testing.T) {
 		require.Equal(t, []storageapi.FileInfo{want, want},
 			append([]storageapi.FileInfo{described}, listed...), held.name)
 	}
+}
+
+// tempName is a name of the shape the store gives an upload in progress.
+const tempName = ".a.gcode.part-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+func TestAnUploadInProgressIsNotListed(t *testing.T) {
+	t.Parallel()
+
+	p := open(t, t.TempDir())
+	ctx := t.Context()
+
+	w, err := p.Create(ctx, "big.gcode")
+	require.NoError(t, err)
+
+	_, err = w.Write([]byte("data"))
+	require.NoError(t, err)
+
+	entries, err := os.ReadDir(p.Root())
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	listed, err := p.List(ctx, "")
+	require.NoError(t, err)
+	assert.Empty(t, listed)
+
+	_, err = p.Stat(ctx, entries[0].Name())
+	require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+
+	_, err = w.Commit(ctx)
+	require.NoError(t, err)
+
+	listed, err = p.List(ctx, "")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "big.gcode", listed[0].Name)
+}
+
+// openAny is a store that permits any extension, so a test can name files the
+// default allowlist would refuse.
+func openAny(t *testing.T, root string) *diskstore.Provider {
+	t.Helper()
+
+	p, err := diskstore.Open(storageapi.ProviderSpec{ID: "local", Type: testType, Path: root}, testLabel)
+	require.NoError(t, err)
+
+	return p
+}
+
+// Only the exact shape is reserved: a name that merely contains ".part-" is an
+// ordinary file.
+func TestAUserFileThatOnlyContainsPartIsListed(t *testing.T) {
+	t.Parallel()
+
+	p := openAny(t, t.TempDir())
+	ctx := t.Context()
+
+	// The group's cleanup runs once its parallel subtests have finished, so
+	// the listing sees both files.
+	t.Run("create", func(t *testing.T) {
+		t.Parallel()
+
+		t.Cleanup(func() {
+			listed, err := p.List(ctx, "")
+			require.NoError(t, err)
+			assert.Len(t, listed, 2)
+		})
+
+		for _, name := range []string{".x.part-abc", ".notes.part-1.gcode"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				w, err := p.Create(ctx, name)
+				require.NoError(t, err)
+
+				_, err = w.Commit(ctx)
+				require.NoError(t, err)
+
+				_, err = p.Stat(ctx, name)
+				require.NoError(t, err)
+			})
+		}
+	})
+}
+
+func TestAFolderOfTheTempShapeIsRefused(t *testing.T) {
+	t.Parallel()
+
+	p := openAny(t, t.TempDir())
+	ctx := t.Context()
+
+	for _, name := range []string{tempName + "/x.gcode", tempName, "a/" + tempName + "/b/x.gcode"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := p.Create(ctx, name)
+			require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+			require.ErrorIs(t, p.Mkdir(ctx, name), storageapi.ErrInvalidPath)
+			require.ErrorIs(t, p.Delete(ctx, name), storageapi.ErrInvalidPath)
+
+			_, err = p.List(ctx, name)
+			require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+
+			_, err = p.Stat(ctx, name)
+			require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+		})
+	}
+}
+
+func TestTempNamesAreRefused(t *testing.T) {
+	t.Parallel()
+
+	p := openAny(t, t.TempDir())
+	ctx := t.Context()
+	name := "sub/" + tempName
+
+	_, err := p.Create(ctx, name)
+	require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+	require.ErrorIs(t, p.Mkdir(ctx, name), storageapi.ErrInvalidPath)
+	require.ErrorIs(t, p.Rename(ctx, name, "b.gcode"), storageapi.ErrInvalidPath)
+	require.ErrorIs(t, p.Rename(ctx, "b.gcode", name), storageapi.ErrInvalidPath)
+	require.ErrorIs(t, p.Delete(ctx, name), storageapi.ErrInvalidPath)
+
+	_, err = p.Open(ctx, name)
+	require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+
+	_, err = p.OpenLocal(ctx, name)
+	require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+
+	_, err = p.CreateLocal(ctx, name)
+	require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+}
+
+// plant writes a file whose modification time is age before now.
+func plant(t *testing.T, root, rel string, age time.Duration) string {
+	t.Helper()
+
+	full := filepath.Join(root, filepath.FromSlash(rel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+	require.NoError(t, os.WriteFile(full, []byte("x"), 0o600))
+
+	when := time.Now().Add(-age)
+	require.NoError(t, os.Chtimes(full, when, when))
+
+	return full
+}
+
+func TestALeftoverIsSwept(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	top := plant(t, root, tempName, 2*time.Hour)
+	nested := plant(t, root, "a/b/"+tempName, 2*time.Hour)
+	keep := plant(t, root, "a/keep.gcode", 2*time.Hour)
+
+	assert.Equal(t, 2, sweep(t, open(t, root)))
+
+	assert.NoFileExists(t, top)
+	assert.NoFileExists(t, nested)
+	assert.FileExists(t, keep)
+}
+
+// A leftover is swept whatever its modification time says: a stopped server
+// can leave a file written a second ago, and a clock can be wrong.
+func TestALeftoverIsSweptWhateverItsTime(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	fresh := plant(t, root, tempName, 0)
+	future := plant(t, root, "a/"+tempName, -time.Hour)
+
+	sweep(t, open(t, root))
+
+	assert.NoFileExists(t, fresh)
+	assert.NoFileExists(t, future)
+}
+
+// A reload builds the store again while an upload is still being written. The
+// upload's temporary file carries this process's tag, so the sweep leaves it.
+func TestReopenKeepsAnUploadInFlight(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	ctx := t.Context()
+	first := open(t, root)
+
+	w, err := first.Create(ctx, "big.gcode")
+	require.NoError(t, err)
+
+	_, err = w.Write([]byte("data"))
+	require.NoError(t, err)
+
+	assert.Zero(t, sweep(t, open(t, root)))
+
+	_, err = w.Commit(ctx)
+	require.NoError(t, err)
+
+	listed, err := first.List(ctx, "")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "big.gcode", listed[0].Name)
+}
+
+func TestTheSweepLeavesMetaAndLinksAlone(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	meta := plant(t, root, ".pcl-meta/"+tempName, 2*time.Hour)
+
+	outside := plant(t, t.TempDir(), "target.bin", 2*time.Hour)
+	link := filepath.Join(root, tempName)
+
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+
+	assert.Zero(t, sweep(t, open(t, root)))
+
+	assert.FileExists(t, meta)
+	assert.FileExists(t, outside)
+
+	_, err := os.Lstat(link)
+	require.NoError(t, err)
+}
+
+// The same directory reached through a link is the same store. A reload that
+// spells the path differently must not sweep an upload still being written.
+func TestReopenThroughALinkKeepsAnUploadInFlight(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	root := filepath.Join(base, "store")
+	alias := filepath.Join(base, "alias")
+
+	require.NoError(t, os.Mkdir(root, 0o750))
+
+	// A relative target keeps the link inside its parent, which is the only
+	// kind the store's confined open accepts.
+	if err := os.Symlink("store", alias); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+
+	ctx := t.Context()
+	first := open(t, root)
+
+	w, err := first.Create(ctx, "big.gcode")
+	require.NoError(t, err)
+
+	_, err = w.Write([]byte("data"))
+	require.NoError(t, err)
+
+	assert.Zero(t, sweep(t, open(t, alias)))
+
+	_, err = w.Commit(ctx)
+	require.NoError(t, err)
+
+	listed, err := first.List(ctx, "")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "big.gcode", listed[0].Name)
+}
+
+// Stores nested in each other share no identity, yet a reopen of either must
+// leave the other's upload in flight alone, whichever one is opened last.
+func TestReopenOfANestedStoreKeepsAnUploadInFlight(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		uploadIn func(outer, inner string) string
+		file     string
+		reopen   func(outer, inner string) string
+	}{
+		"upload in the inner store, reopen the outer": {
+			uploadIn: func(_, inner string) string { return inner },
+			file:     "big.gcode",
+			reopen:   func(outer, _ string) string { return outer },
+		},
+		"upload in the outer store, reopen the inner": {
+			uploadIn: func(outer, _ string) string { return outer },
+			file:     "sub/big.gcode",
+			reopen:   func(_, inner string) string { return inner },
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			outer := t.TempDir()
+			inner := filepath.Join(outer, "sub")
+
+			require.NoError(t, os.Mkdir(inner, 0o750))
+
+			ctx := t.Context()
+			uploader := open(t, tc.uploadIn(outer, inner))
+
+			w, err := uploader.Create(ctx, tc.file)
+			require.NoError(t, err)
+
+			_, err = w.Write([]byte("data"))
+			require.NoError(t, err)
+
+			assert.Zero(t, sweep(t, open(t, tc.reopen(outer, inner))))
+
+			_, err = w.Commit(ctx)
+			require.NoError(t, err)
+
+			_, err = uploader.Stat(ctx, tc.file)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestTheSweepReportsWhatItCouldNotRemove(t *testing.T) {
+	t.Parallel()
+
+	if os.Getuid() == 0 {
+		t.Skip("root removes from a read-only directory")
+	}
+
+	root := t.TempDir()
+	stuck := plant(t, root, "locked/"+tempName, time.Hour)
+
+	require.NoError(t, os.Chmod(filepath.Dir(stuck), 0o500))
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(stuck), 0o750) })
+
+	p, err := diskstore.Open(storageapi.ProviderSpec{ID: "local", Type: testType, Path: root}, testLabel)
+	require.NoError(t, err)
+
+	removed, err := p.Sweep(t.Context())
+	require.Error(t, err)
+	assert.Zero(t, removed)
+	assert.FileExists(t, stuck)
+}
+
+func TestTheSweepLeavesAFolderOfTheTempShape(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	empty := filepath.Join(root, "empty", tempName)
+	require.NoError(t, os.MkdirAll(empty, 0o750))
+	inside := plant(t, root, tempName+"/keep.gcode", time.Hour)
+
+	assert.Zero(t, sweep(t, open(t, root)))
+
+	assert.DirExists(t, empty)
+	assert.FileExists(t, inside)
 }

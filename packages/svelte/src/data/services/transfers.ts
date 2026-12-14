@@ -36,6 +36,8 @@ export type TransfersClient = Pick<
   | 'listDeviceTransfers'
   | 'stopDeviceTransfer'
   | 'sendDeviceFile'
+  | 'uploadDeviceFile'
+  | 'listDeviceFiles'
   | 'printDeviceFile'
   | 'events'
 >;
@@ -86,6 +88,16 @@ export const TRANSFER_RUNNING: readonly string[] = ['queued', 'sending'];
 export const TRANSFER_DONE = 'done';
 
 /**
+ * Whether a transfer read a file this server still holds. A temporary copy is
+ * deleted once it lands, and a file sent straight from a browser was never
+ * stored, so neither names a file a picture or a link can be read from.
+ */
+export const fromStoredFile = (
+  row: Pick<TransferRow, 'storage' | 'source'>,
+): boolean =>
+  row.storage !== '' && row.source !== '' && !isTemporarySource(row.source);
+
+/**
  * Where each file this server sent lands on the printer, against the picture
  * of the plate it was sliced from.
  *
@@ -98,7 +110,8 @@ export const TRANSFER_DONE = 'done';
  * wrote what the printer holds there now. Only a transfer that finished gives
  * a picture. Where the newest one did not finish, the path gets no picture,
  * because the file there may be the old one or a part of the new one. Nor
- * does one sent from a temporary copy, which the server no longer holds.
+ * does one sent from a temporary copy, which the server no longer holds, or
+ * one sent straight from a browser, which it never held.
  */
 export const thumbnailByLanding = (
   rows: readonly TransferRow[],
@@ -110,9 +123,9 @@ export const thumbnailByLanding = (
   for (const row of rows) {
     if (decided.has(row.path)) continue;
     decided.add(row.path);
-    // A temporary copy is deleted once it lands, so the picture is the one
-    // the printer reads out of its own file.
-    if (row.state === TRANSFER_DONE && !isTemporarySource(row.source)) {
+    // Without a stored file the picture is the one the printer reads out of
+    // its own file.
+    if (row.state === TRANSFER_DONE && fromStoredFile(row)) {
       pictures.set(row.path, urlOf(row.storage, row.source));
     }
   }
@@ -289,3 +302,35 @@ export const sendFile = (
       ...(keepBoth ? { keep_both: true } : {}),
     },
   });
+
+/**
+ * Sends one file from the browser straight to the printer, as the body of the
+ * request. Nothing is stored on this server. Only a printer that reads a file
+ * once, from its first byte, takes it.
+ *
+ * The browser reads the file off the disk as it sends it, and `onProgress` is
+ * called with the bytes sent so far. The answer comes once the printer has
+ * the file, and names the path it landed on.
+ */
+export const uploadFile = (
+  client: TransfersClient,
+  deviceId: string,
+  path: string,
+  body: Blob,
+  { replace = false, keepBoth = false } = {},
+  onProgress?: (sent: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<SentFile> =>
+  client.uploadDeviceFile(
+    {
+      path: { device_id: deviceId },
+      query: {
+        path,
+        ...(replace ? { replace: true } : {}),
+        ...(keepBoth ? { keep_both: true } : {}),
+      },
+      body,
+      ...(onProgress === undefined ? {} : { onProgress }),
+    },
+    signal,
+  );

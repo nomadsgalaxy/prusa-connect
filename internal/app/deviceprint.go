@@ -99,8 +99,14 @@ func (d *devices) printing(
 
 	out := httpapi.DevicePrintResult{Path: request.Path}
 
+	if request.Size > 0 {
+		if err := d.holdsFile(ctx, principal, id, request.Path, request.Size); err != nil {
+			return httpapi.DevicePrintResult{}, err
+		}
+	}
+
 	if request.Storage != "" {
-		transfer, err := d.send(ctx, principal, id, httpapi.DeviceUpload(request), opened, true)
+		transfer, err := d.send(ctx, principal, id, request.Upload(), opened, true)
 
 		switch {
 		case errors.Is(err, errHeldSame):
@@ -129,6 +135,50 @@ func (d *devices) printing(
 	out.Command = result
 
 	return out, nil
+}
+
+// holdsFile refuses a file the printer does not hold at that size. The held
+// listing of its folder answers when it names the file, and the printer is
+// asked when it does not. A printer that says the path names no file holds no
+// file there that this print can start, and a folder has no size to match.
+// Every other refusal, such as a printer
+// in its error state, keeps the printer's reason.
+//
+// The question does not wait for the picture questions, so a print is not held
+// behind the pictures a page is loading.
+func (d *devices) holdsFile(ctx context.Context, principal string, id string, path string, size int64) error {
+	entry, err := d.reachLive(ctx, principal, id, authz.ActionOperate)
+	if err != nil {
+		return err
+	}
+
+	held := d.listedVersion(id, path).size
+	if held == 0 {
+		listing, asked := entry.session.List(ctx, path)
+		if errors.Is(asked, connectorapi.ErrNothingAtPath) {
+			return noFileOfSize(path)
+		}
+
+		if asked != nil {
+			return asked
+		}
+
+		held = listing.Directory.Size
+	}
+
+	if held != size {
+		return noFileOfSize(path)
+	}
+
+	return nil
+}
+
+// noFileOfSize is the refusal of a print whose file the printer does not hold
+// at the size the request named.
+func noFileOfSize(path string) error {
+	return fault.StorageFileNotFound.
+		New("the printer holds no file of that name and size").
+		With(fault.StringParam("path", path))
 }
 
 // StartPrint begins a print and answers once the transfer has opened.

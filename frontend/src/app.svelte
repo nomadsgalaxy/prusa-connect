@@ -5,7 +5,6 @@
   import {
     AppSettings,
     DeviceIssues,
-    deviceThumbnailUrlOf,
     DeviceModels,
     DeviceStates,
     downloadDiagnostics,
@@ -51,6 +50,7 @@
   import EmbedFrame from './lib/embed-frame.svelte';
   import FirstRun from './lib/first-run.svelte';
   import { saveBlob } from './lib/download';
+  import { printerThumbnails } from './lib/thumbnail';
   import { entries, log, navigate } from './lib/log';
   import { APP_NAMESPACE, applyDefaultLocale, chooseLocale } from './lib/i18n';
   import {
@@ -102,8 +102,7 @@
   const {
     navigation,
     useServerAppearance = false,
-    deviceThumbnail = (deviceId, path) =>
-      deviceThumbnailUrlOf(client, deviceId, path),
+    deviceThumbnail = printerThumbnails(client),
     startPage = (address) => {
       globalThis.location.replace(address);
     },
@@ -329,8 +328,13 @@
 
   const host = $derived(window.location.host);
 
+  // PrusaSlicer holds the account and has a sign-out of its own, and it is
+  // sent no message when the page ends its session. A menu item on the page
+  // would leave the slicer signed in and the page waiting.
+  const offersSignOut = hostOf(window)?.name !== 'slicer';
+
   const ctx: AppContext = {
-    deviceThumbnail: (deviceId, path) => deviceThumbnail(deviceId, path),
+    deviceThumbnail: (...asked) => deviceThumbnail(...asked),
     get fleet() {
       return person.fleet;
     },
@@ -394,6 +398,9 @@
     },
     get allowedOrigins() {
       return person.allowedOrigins;
+    },
+    get printerAddress() {
+      return person.printerAddress;
     },
     get health() {
       return person.health;
@@ -766,12 +773,14 @@
       sends={person.sends}
       principal={session.principal?.name ?? session.principal?.id}
       principalDetail={session.principal?.email}
-      onSignOut={() => {
-        void session.signOut().then(() => {
-          const shownBy = hostOf(window);
-          if (shownBy?.name === 'app') shownBy.post({ action: 'LOGOUT' });
-        });
-      }}
+      onSignOut={offersSignOut
+        ? () => {
+            void session.signOut().then(() => {
+              const shownBy = hostOf(window);
+              if (shownBy?.name === 'app') shownBy.post({ action: 'LOGOUT' });
+            });
+          }
+        : undefined}
     >
       {#snippet banner()}
         {#if settings.safeMode !== undefined}

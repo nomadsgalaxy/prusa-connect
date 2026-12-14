@@ -23,3 +23,7 @@
     <Toggle disabled pressed>Disabled, pressed</Toggle>
   </div>
 </Story>
+
+<Story name="Field height" asChild>
+  <Toggle size="field" variant="outline">Show chart</Toggle>
+</Story>

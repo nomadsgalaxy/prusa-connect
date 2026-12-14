@@ -1,10 +1,6 @@
 <!-- This product's page for one print. -->
 <script lang="ts">
-  import {
-    deviceThumbnailUrlOf,
-    isTemporarySource,
-    lastSentBefore,
-  } from '@prusa/connect-ui/data';
+  import { fromStoredFile, lastSentBefore } from '@prusa/connect-ui/data';
   import { JobDetailScreen, printerHref } from '@prusa/connect-ui/shell';
   import { SlotOutlet } from '@prusa/connect-ui/slots';
   import { onMount } from 'svelte';
@@ -12,6 +8,7 @@
   import { client } from '../client';
   import { PATHS, printedHref, storageFileHref } from '../routes';
   import type { AppContext } from '../screens';
+  import { printerThumbnailUrl } from '../thumbnail';
 
   let { ctx }: { ctx: AppContext } = $props();
 
@@ -33,8 +30,9 @@
   });
 
   // The send that put this print's file on the printer.
-  // A file sent from a temporary copy is no longer on this server, so it
-  // is read as a print this server did not send.
+  // A file sent from a temporary copy is no longer on this server, and one
+  // sent straight from a browser never was, so either is read as a print
+  // this server did not send.
   const sentFrom = $derived.by(() => {
     if (source.job === undefined || transfers === undefined) return undefined;
     const sent = lastSentBefore(
@@ -43,9 +41,7 @@
       source.job.started,
     );
 
-    return sent === undefined || isTemporarySource(sent.source)
-      ? undefined
-      : sent;
+    return sent === undefined || !fromStoredFile(sent) ? undefined : sent;
   });
 
   // A print this server did not send is read out of the file on the printer.
@@ -55,7 +51,12 @@
     }
     if (source.job === undefined) return undefined;
 
-    return deviceThumbnailUrlOf(client, deviceId, source.job.path);
+    return printerThumbnailUrl(
+      client,
+      deviceId,
+      source.job.path,
+      source.job.size,
+    );
   });
 
   const device = $derived(ctx.fleet.devices.find((row) => row.id === deviceId));

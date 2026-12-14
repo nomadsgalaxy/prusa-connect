@@ -75,9 +75,8 @@ func TestAddingRefusesABadDraft(t *testing.T) {
 			s, ctx := newStore(t, engine), context.Background()
 			ok := SpoolDraft{MaterialUUID: "m-a", RemainingWeightG: 1, Condition: "new"}
 			neg := -1.0
-			over := ok
-			over.FullWeightG, over.EmptyWeightG, over.RemainingWeightG = new(1200.0), new(200.0), 1001
-			badCond, badWeight, heavy, heavyFull := ok, ok, ok, ok
+			badCond, badWeight, heavy, heavyFull, lightFull := ok, ok, ok, ok, ok
+			lightFull.FullWeightG, lightFull.EmptyWeightG, lightFull.RemainingWeightG = new(100.0), new(500.0), 0
 			badCond.Condition, badWeight.RemainingWeightG = "x", neg
 			heavy.RemainingWeightG, heavyFull.FullWeightG = 1e308, new(MaxWeightG+1.0)
 
@@ -85,8 +84,8 @@ func TestAddingRefusesABadDraft(t *testing.T) {
 				d SpoolDraft
 				q int
 			}{
-				"zero": {ok, 0}, "101": {ok, 101}, "condition": {badCond, 1}, "negative": {badWeight, 1}, "over net": {over, 1},
-				"over 100 kg": {heavy, 1}, "full over 100 kg": {heavyFull, 1},
+				"zero": {ok, 0}, "101": {ok, 101}, "condition": {badCond, 1}, "negative": {badWeight, 1},
+				"over 100 kg": {heavy, 1}, "full over 100 kg": {heavyFull, 1}, "full under empty": {lightFull, 1},
 			} {
 				if _, err := s.AddSpools(ctx, "a", c.d, c.q, 1000); !errors.Is(err, ErrInvalid) {
 					t.Errorf("%s: want ErrInvalid, got %v", name, err)
@@ -202,6 +201,35 @@ func TestTextFieldsHaveABound(t *testing.T) {
 				if _, err = s.UpdateSpool(ctx, got[0].ID, p); !errors.Is(err, ErrInvalid) {
 					t.Errorf("patch %s: want ErrInvalid, got %v", name, err)
 				}
+			}
+		})
+	}
+}
+
+// A spool sold as 500 g often holds a little more. Its real weight is kept,
+// on an add and on an edit, as cloud Connect keeps it.
+func TestASpoolKeepsAWeightOverItsNetWeight(t *testing.T) {
+	for _, engine := range dbtest.Engines(t) {
+		t.Run(string(engine.Name), func(t *testing.T) {
+			s, ctx := newStore(t, engine), context.Background()
+			d := SpoolDraft{
+				MaterialUUID: "m-a", FullWeightG: new(700.0), EmptyWeightG: new(200.0),
+				RemainingWeightG: 513, Condition: "new",
+			}
+
+			got, err := s.AddSpools(ctx, "a", d, 1, 10)
+			if err != nil || got[0].RemainingWeightG != 513 {
+				t.Fatalf("add 513 g of a 500 g spool: %+v %v", got, err)
+			}
+
+			up, err := s.UpdateSpool(ctx, got[0].ID, SpoolPatch{RemainingWeightG: new(532.0)})
+			if err != nil || up.RemainingWeightG != 532 || *up.FullWeightG != 700 {
+				t.Fatalf("edit to 532 g: %+v %v", up, err)
+			}
+
+			heavy := SpoolPatch{RemainingWeightG: new(MaxWeightG + 1.0)}
+			if _, err = s.UpdateSpool(ctx, got[0].ID, heavy); !errors.Is(err, ErrInvalid) {
+				t.Errorf("over 100 kg: want ErrInvalid, got %v", err)
 			}
 		})
 	}

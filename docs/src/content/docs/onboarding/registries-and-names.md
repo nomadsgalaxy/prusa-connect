@@ -111,7 +111,7 @@ refused rather than rewritten to fit. `example.com/a_b`, `example.com/a-b` and
 `example.com/A-B` are three refusals rather than one folded namespace.
 
 The composition root checks the derivation against itself when it adopts an
-adapter. `adopt` (`internal/app/builtin/adapters.go:406`) calls
+adapter. `adopt` (`internal/app/builtin/adapters.go:440`) calls
 `registry.Declare`, which mints a descriptor for the package that calls it, and
 compares the qualified name it got back against the one the adapter registered
 under. A mismatch is `ErrForeignNamespace`, which turns a silent relabelling

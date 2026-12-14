@@ -18,6 +18,11 @@ export interface PrintableFile {
   readonly storage?: string | undefined;
   /** The file's path inside that storage, or its path on the printer. */
   readonly source: string;
+  /**
+   * For a file the printer holds, the length it must have, as a print's
+   * record names it. The core refuses a file of another length.
+   */
+  readonly size?: number | undefined;
   /** The picture inside the file, absent for a file that carries none. */
   readonly thumbnailUrl?: string | undefined;
   /** What the slicer wrote into the file, absent for a file that said nothing. */

@@ -2054,6 +2054,15 @@
       ]
     },
     {
+      "code": "core.validation/LENGTH_REQUIRED",
+      "status": 411,
+      "summary": "The upload does not state the file's length",
+      "action": "Send the file with a Content-Length header. A printer that takes the file straight from the request needs its length before the first byte.",
+      "retryable": false,
+      "redacted": false,
+      "params": []
+    },
+    {
       "code": "core.validation/METHOD_NOT_ALLOWED",
       "status": 405,
       "summary": "The path exists but publishes no operation for that method",

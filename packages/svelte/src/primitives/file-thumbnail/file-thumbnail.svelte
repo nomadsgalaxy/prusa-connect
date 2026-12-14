@@ -186,17 +186,21 @@
             THUMBNAIL_BASE,
             sizes[size],
             radii[radius],
-            'cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+            'relative cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
             className,
           ]}
         >
           <!-- Decoration: the file name sits beside it in the row, and again
-               as the preview's own caption. -->
+               as the preview's own caption. The picture is out of flow and
+               fills the box from its corners. In flow, a table cell leaves
+               WebKit unable to resolve the picture's 100% height against a
+               box whose height comes only from its aspect ratio, so it drew
+               the picture at its own size and showed part of it, enlarged. -->
           {#if src === thumbnailUrl}
             <img
               {src}
               alt=""
-              class="size-full object-cover"
+              class="absolute inset-0 size-full object-cover"
               onload={done}
               onerror={() => {
                 done();

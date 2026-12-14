@@ -31,11 +31,11 @@ Reference inbound dialect: JSON over HTTP, a long poll for commands, a post for 
 - **config name** `echo`
 - **qualified name** `core/echo`
 - **module** `github.com/prusa3d/prusa-connect`
-- **version** 1.0.0
+- **version** 1.1.0
 - **contract** 1.0.0
 - **stability** experimental
 
-The plainest dialect that is still real. A device opens the connection, says what it is, and is driven over the five routes it dialled. It authenticates nothing: the token it mints proves only that a device completed a handshake, and a dialect carrying credentials checks them before it calls Admit. Copy it and replace the five handlers with a vendor's own framing.
+The plainest dialect that is still real. A device opens the connection, says what it is, and is driven over the routes it dialled. It reports its files, and it fetches each file it is sent once, from the first byte, after it has made room for it. It authenticates nothing: the token it mints proves only that a device completed a handshake, and a dialect carrying credentials checks them before it calls Admit. Copy it and replace the handlers with a vendor's own framing.
 
 #### Configuration
 
@@ -68,7 +68,7 @@ The only dialect with machines in the field, so its wire is frozen rather than c
 - **`ping_interval`** duration, optional, default `54s`. How often the host asks a printer to prove it is there. Every frame the printer sends re-arms the read deadline, and a pong is what a quiet printer sends, so this sits below it and never above the shipping 54s.
 - **`ping_timeout`** duration, optional, default `10s`. How long writing one ping may take before the connection is treated as stuck.
 - **`listener`** object, optional, default `no socket`. A socket of this dialect's own for printers to dial, with addr, tls and handshake_timeout under it. No block is the default, and printers then dial the server's own listener. The certificate must be ECDSA, because the firmware offers one cipher suite and that suite needs an ECDSA key.
-- **`command_deadline`** duration, optional, default `1m0s`. How long one command waits for the printer to answer it, counted from the moment its frame is written. A printer that reports telemetry and answers nothing keeps its connection healthy, so this is the only thing that ends that wait. A G-code command is answered when the printer accepts it, and the printer refuses every other command until it finishes, so this also bounds how long the next command is held while a G-code command runs.
+- **`command_deadline`** duration, optional, default `1m0s`. How long one command waits for the printer to answer it, counted from the moment its frame is written. A printer that reports telemetry and answers nothing keeps its connection healthy, so this is the only thing that ends that wait. A G-code command is answered when the printer accepts it, and the printer refuses every other command until it finishes, so this also bounds how long the next command is held while a G-code command runs. A filament load or unload is answered only when the printer finishes it, and waits ten minutes or this deadline, whichever is longer.
 - **`start_print_deadline`** duration, optional, default `2m0s`. How long a print start waits for the printer to answer it. The firmware answers only once it has taken the start, and sends nothing until then, so the connection is not ended for that silence while the start waits. Raise it when a printer is logged answering a start late and close to this value. A value under command_deadline takes command_deadline.
 
 ## Storage backends
@@ -86,7 +86,7 @@ A storage root on the local disk, the built-in every deployment has.
 - **contract** 1.0.0
 - **stability** stable
 
-It is what makes the resource plane observable without an operator installing anything first. The root is created when it does not exist, with permissions that make it the operator's and nobody else's. It fails rather than degrades: a root that cannot be used is a resource the deployment does not have.
+It is what makes the resource plane observable without an operator installing anything first. The root is created when it does not exist, with permissions that make it the operator's and nobody else's. A temporary upload file that an earlier run of the server left behind is removed when the server builds the store, so one directory belongs to one running server: a second server process on it would remove the first one's uploads in progress. It fails rather than degrades: a root that cannot be used is a resource the deployment does not have.
 
 #### Configuration
 
@@ -104,7 +104,7 @@ Keeps objects in a directory on the server's own disk, addressed as local.
 - **contract** 1.0.0
 - **stability** stable
 
-Every caller-supplied name is resolved through a directory handle on the store, so a symlink or a Windows junction planted inside it is refused rather than followed. A hardlink and a bind mount are not steps in path resolution and are outside what any confinement can see. Uploads are written to a sibling temporary file and renamed on success, so a transfer that fails partway leaves the existing object alone. The SHA-256 of each object is kept in a reserved directory at the store root, so a later Stat reports the digest the write computed. The label defaults to Local disk.
+Every caller-supplied name is resolved through a directory handle on the store, so a symlink or a Windows junction planted inside it is refused rather than followed. A hardlink and a bind mount are not steps in path resolution and are outside what any confinement can see. Uploads are written to a sibling temporary file and renamed on success, so a transfer that fails partway leaves the existing object alone. A temporary file that an earlier run of the server left behind is removed when the server builds the store. One directory belongs to one running server, because a second server process on it would remove the first one's uploads in progress. The SHA-256 of each object is kept in a reserved directory at the store root, so a later Stat reports the digest the write computed. The label defaults to Local disk.
 
 #### Configuration
 
@@ -123,7 +123,7 @@ Keeps objects in a directory on the server's own disk that the system is free to
 - **contract** 1.0.0
 - **stability** stable
 
-Staging storage: a file lands here on its way to a printer and nothing outside this server should expect it to survive. Every caller-supplied name is resolved through a directory handle on the store, so a symlink or a Windows junction planted inside it is refused rather than followed. A hardlink and a bind mount are not steps in path resolution and are outside what any confinement can see. Uploads are written to a sibling temporary file and renamed on success, so a transfer that fails partway leaves the existing object alone. The SHA-256 of each object is kept in a reserved directory at the store root, so a later Stat reports the digest the write computed. The label defaults to Temporary.
+Staging storage: a file lands here on its way to a printer and nothing outside this server should expect it to survive. Every caller-supplied name is resolved through a directory handle on the store, so a symlink or a Windows junction planted inside it is refused rather than followed. A hardlink and a bind mount are not steps in path resolution and are outside what any confinement can see. Uploads are written to a sibling temporary file and renamed on success, so a transfer that fails partway leaves the existing object alone. A temporary file that an earlier run of the server left behind is removed when the server builds the store. One directory belongs to one running server, because a second server process on it would remove the first one's uploads in progress. The SHA-256 of each object is kept in a reserved directory at the store root, so a later Stat reports the digest the write computed. The label defaults to Temporary.
 
 #### Configuration
 

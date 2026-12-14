@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
 import { expectNoViolations } from '../../test/axe';
+import BulkBarProbe from '../../test/bulk-bar-probe.svelte';
 import BulkBar from './bulk-bar.svelte';
 
 const snippet = (html: string) =>
@@ -75,6 +76,123 @@ describe('BulkBar', () => {
     });
     await getByText('Select all 40').click();
     expect(onSelectAll).toHaveBeenCalledTimes(1);
+  });
+
+  // A narrow pane, such as a phone, has no room for every action on one row.
+  // A row that scrolls sideways leaves its last controls, on a phone Delete
+  // among them, past the edge with nothing to say they are there, so the row
+  // wraps.
+  describe('in a narrow space', () => {
+    const words = {
+      label: '4 selected',
+      selectAllLabel: 'Select all 40',
+      clearLabel: 'Clear selection',
+      download: 'Download 3 files',
+      move: 'Move to…',
+      remove: 'Delete',
+    };
+    // Below what the three actions and the two links need on one row.
+    const NARROW = [340, 290];
+
+    it.each(NARROW)(
+      'keeps every action inside the bar at %ipx',
+      async (width) => {
+        const { container, getByRole } = await render(BulkBarProbe, {
+          props: { width, ...words },
+        });
+        const bar = container.querySelector(
+          '[data-part="space"]',
+        )?.firstElementChild;
+        if (!(bar instanceof HTMLElement)) throw new Error('no bar rendered');
+        const box = bar.getBoundingClientRect();
+
+        for (const name of [
+          words.download,
+          words.move,
+          words.remove,
+          words.selectAllLabel,
+          words.clearLabel,
+        ]) {
+          const rect = getByRole('button', { name })
+            .element()
+            .getBoundingClientRect();
+          expect(
+            rect.left,
+            `${name} starts inside the bar`,
+          ).toBeGreaterThanOrEqual(box.left - 0.5);
+          expect(rect.right, `${name} ends inside the bar`).toBeLessThanOrEqual(
+            box.right + 0.5,
+          );
+        }
+        // Nothing is left to scroll to.
+        expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth + 1);
+        // The row wrapped to get there: Delete is under Download.
+        expect(
+          getByRole('button', { name: words.remove })
+            .element()
+            .getBoundingClientRect().top,
+        ).toBeGreaterThan(
+          getByRole('button', { name: words.download })
+            .element()
+            .getBoundingClientRect().top,
+        );
+      },
+    );
+  });
+
+  // The Storage page seats the bar in a column that a taller neighbour
+  // stretches. There a vertical divider that asks for the full height of its
+  // row got the height of the whole bar, so a wrapped bar drew its second row
+  // below its own border.
+  it.each([340, 450])(
+    'keeps every row inside the bar in a stretched column at %ipx',
+    async (width) => {
+      const { container } = await render(BulkBarProbe, {
+        props: {
+          width,
+          stretched: true,
+          label: '4 selected',
+          selectAllLabel: 'Select all 40',
+          clearLabel: 'Clear selection',
+          download: 'Download 3 files',
+          move: 'Move to…',
+          remove: 'Delete',
+        },
+      });
+      const bar = container.querySelector(
+        '[data-part="space"] .flex-col',
+      )?.firstElementChild;
+      if (!(bar instanceof HTMLElement)) throw new Error('no bar rendered');
+      const box = bar.getBoundingClientRect();
+
+      for (const item of bar.children) {
+        const rect = item.getBoundingClientRect();
+        expect(
+          rect.bottom,
+          `${item.textContent.trim() || item.tagName} ends inside the bar`,
+        ).toBeLessThanOrEqual(box.bottom + 0.5);
+      }
+    },
+  );
+
+  // The wrap is for a pane that needs it: with room the row stays one row.
+  it('keeps every action on one row when there is room', async () => {
+    const { getByRole } = await render(BulkBarProbe, {
+      props: {
+        width: 900,
+        label: '4 selected',
+        selectAllLabel: 'Select all 40',
+        clearLabel: 'Clear selection',
+        download: 'Download 3 files',
+        move: 'Move to…',
+        remove: 'Delete',
+      },
+    });
+    const top = (name: string): number =>
+      getByRole('button', { name }).element().getBoundingClientRect().top;
+
+    expect(top('Delete')).toBeCloseTo(top('Download 3 files'), 0);
+    expect(top('Clear selection')).toBeCloseTo(top('Download 3 files'), 0);
   });
 
   it('has nothing axe objects to', async () => {

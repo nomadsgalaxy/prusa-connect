@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
+	"github.com/prusa3d/prusa-connect/internal/kernel/lane"
 	"github.com/prusa3d/prusa-connect/internal/kernel/machinetext"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/printer/capability"
@@ -205,6 +206,9 @@ type devices struct {
 	running map[inFlight]string
 
 	pumps sync.WaitGroup
+	// settling is how Close waits for the commands still running, so the
+	// settled frame of a load that ends at shutdown reaches the hub.
+	settling sync.WaitGroup
 
 	// life ends when Close starts, and every thumbnail walk runs under it.
 	// walks is how Close waits for them.
@@ -529,8 +533,6 @@ func (d *devices) Command(
 		return httpapi.PrinterResult{CommandID: held, Duplicate: true}, nil
 	}
 
-	defer d.releaseKey(entry.id, cmd.Key)
-
 	// The instruction first, because that is the order the two things happened
 	// in: a caller asked, and then this server allowed it. Each frame is
 	// stamped as it is published. Published the other way round, a stored
@@ -566,70 +568,60 @@ func (d *devices) Command(
 
 	started := time.Now()
 
-	result, err := entry.session.Do(ctx, connectorapi.Command{
-		Verb: connectorapi.Capability(cmd.Verb),
-		Args: cmd.Args,
-		Key:  cmd.Key,
+	// A filament load runs for minutes, longer than any request budget, so Do
+	// runs on a goroutine of its own, on a context the caller ends only until
+	// the printer takes the command. The driver closes the started mark then,
+	// and the caller is answered pending with the command id. The command's
+	// record settles when Do returns, which the driver bounds by its own
+	// deadline. Every other command is answered when Do returns, as before.
+	mark := lane.NewStarted()
+	running, stop := context.WithCancel(lane.WithStarted(context.WithoutCancel(ctx), mark))
+	stopWithCaller := context.AfterFunc(ctx, func() {
+		select {
+		case <-mark.Done():
+		default:
+			stop()
+		}
 	})
 
-	pending.Add(-1)
+	// Buffered, so the goroutine never blocks on a caller that has gone.
+	answered := make(chan detachedAnswer[httpapi.PrinterResult], 1)
 
-	if changesStorage(cmd.Verb) {
-		written := err
-		if written == nil && !result.OK {
-			written = fmt.Errorf("the printer refused %s", cmd.Verb)
+	d.settling.Go(func() {
+		defer stop()
+		defer stopWithCaller()
+		defer d.releaseKey(entry.id, cmd.Key)
+		defer d.recoverSettle(ctx, entry.id, commandID, cmd.Verb, answered)
+
+		result, failure := d.doCommand(running, entry, cmd)
+
+		pending.Add(-1)
+
+		// The caller's context says how a command it waited for ended, and
+		// it is gone once the caller was answered pending.
+		asked := ctx
+
+		select {
+		case <-mark.Done():
+			asked = context.WithoutCancel(ctx)
+		default:
+			failure = callerEnded(ctx, failure)
 		}
 
-		d.fileChanged(entry, connectorapi.Capability(cmd.Verb), cmd.Args["path"], nil, written)
+		answer, failure := d.commandSettled(ctx, asked, entry, commandID, cmd, result, failure, time.Since(started))
+		answered <- detachedAnswer[httpapi.PrinterResult]{value: answer, err: failure}
+	})
+
+	select {
+	case got := <-answered:
+		return got.value, got.err
+	case <-mark.Done():
+		return httpapi.PrinterResult{OK: true, Pending: true, CommandID: commandID}, nil
 	}
-
-	d.meters.commanded(entry.driver, cmd.Verb, commandOutcome(result, err), time.Since(started))
-
-	// The instruction is held for the print it starts, so the frame that opens
-	// that print can name it. A start the machine refused names nothing: see
-	// printStarts in devicejobevents.go.
-	d.notePrintStart(entry.id, commandID, cmd.Verb, result, err)
-
-	// On a context detached from the request, so a command abandoned by its
-	// caller still terminates its own record. On the request's context, a
-	// caller that went away would leave the command with no settled frame.
-	d.publishSettled(
-		context.WithoutCancel(ctx), ctx, entry.id, commandID, cmd.Verb,
-		result, err, time.Since(started),
-	)
-
-	if err != nil {
-		d.meters.failed(codeOf(err), entry.id)
-
-		// The id goes back with the failure as well as with the answer. A
-		// caller that cannot address the row this wrote holds a problem
-		// document naming a record it cannot read.
-		return httpapi.PrinterResult{}, withCommandID(err, commandID)
-	}
-
-	// A refusal the printer decided is an answer and not a fault of this
-	// server's, so it leaves as a 200 whose body says no, carrying the code for
-	// the refusal beside the machine's own word. That holds whether or not the
-	// firmware said why: a bare REJECTED answering a 409 problem document while a
-	// refusal carrying FILE_EXISTS answers 200 puts the machine's own no in the
-	// shape this API reserves for a refusal this server decided.
-	//
-	// A refusal is not counted as an error either. printer_errors is what an
-	// operator watches to see a machine or a link going wrong, and a printer
-	// answering no is neither.
-	return httpapi.PrinterResult{
-		OK:            result.OK,
-		CommandID:     commandID,
-		FaultCode:     refusalCode(result),
-		MachineReason: refusalReason(result),
-		Answer:        commandAnswer(result),
-		Ignored:       result.Ignored,
-		Substituted:   result.Substituted,
-	}, nil
 }
 
-// Close ends every session and waits for the goroutine reading each one. It
-// runs before the event hub closes, so a printer publishing its way out of
+// Close ends every session and waits for the goroutine reading each one and
+// for every command still running. It runs before the event hub closes, so a printer publishing its way out of
 // service still reaches whoever was watching the shutdown.
 //
 // The record flush is stopped last and writes one more time on its way out.
@@ -658,6 +650,7 @@ func (d *devices) Close() {
 
 	d.pumps.Wait()
 	d.walks.Wait()
+	d.settling.Wait()
 
 	// A second Close is a caller closing what it also deferred, and it must not
 	// close the stop channel twice. Both callers still wait, so neither returns

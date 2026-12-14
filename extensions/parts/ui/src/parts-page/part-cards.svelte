@@ -36,6 +36,7 @@
               part: part.id,
               q: navigation.spot.q,
               tag: navigation.spot.tag,
+              tab: '',
             }}
             class={[props.class, 'grid content-start gap-y-2']}
           >

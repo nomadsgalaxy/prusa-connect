@@ -3,6 +3,8 @@
 // (svelte-data.md).
 import type { PrusaConnect, ErrorCode } from '@prusa/connect';
 
+import type { DataFault } from '../fault';
+
 /** The storages this server declares, as `list-storages` answers. */
 export type StoragePage = Awaited<ReturnType<PrusaConnect['listStorages']>>;
 
@@ -45,6 +47,20 @@ export const BODY_TOO_LARGE = 'core.validation/BODY_TOO_LARGE';
 
 /** The code the core answers a file over `max_upload_bytes` with. */
 export const UPLOAD_TOO_LARGE = 'core.validation/UPLOAD_TOO_LARGE';
+
+/**
+ * The refusal the core would answer a file over `limit` bytes with, for a
+ * store that does not make the request. The code is the core's own, so a
+ * screen draws the same sentence it draws for a file the server refused, and
+ * `limit_bytes` is the parameter that sentence names.
+ */
+export const uploadTooLarge = (limit: number): DataFault => ({
+  code: UPLOAD_TOO_LARGE,
+  traceId: undefined,
+  status: undefined,
+  params: { limit_bytes: limit },
+  message: undefined,
+});
 
 /** What the storage store needs of the SDK, and no more. */
 export type StorageClient = Pick<

@@ -282,7 +282,7 @@ export interface ModuleRegister {
   ): void;
   /** An item in the action menu of each file on a printer's Files tab. A folder has none. */
   deviceFileAction(id: string, run: ActionRuns['device-file-action']): void;
-  /** A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way. */
+  /** A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands. */
   deviceUploadAction(id: string, run: ActionRuns['device-upload-action']): void;
   /** A place under a printer's header and telemetry, above its tabs, with no frame or heading of the host's. */
   deviceHeader(

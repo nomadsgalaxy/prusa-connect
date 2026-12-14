@@ -25,8 +25,9 @@ export type JobList = components['schemas']['JobList'];
 export type SubmitBody = components['schemas']['SubmitBody'];
 
 /** The module's routes, on the host's client. */
-export const apiOn = (host: Pick<ModuleHost, 'client'>): SlicerApi =>
-  bind(host.client);
+export const apiOn = (
+  host: Pick<ModuleHost, 'client' | 'namespace'>,
+): SlicerApi => bind(host.client, host.namespace);
 
 /** Translates one of this module's texts. */
 export type Translate = ModuleHost['t'];

@@ -84,13 +84,12 @@ func watchEvents(t *testing.T, running *process) func() []string {
 	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
 	t.Cleanup(stop)
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"http://"+running.addr+"/api/v1/events", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, running.url("/api/v1/events"), nil)
 	require.NoError(t, err)
 
 	request.Header.Set("Accept", "text/event-stream")
 
-	response, err := http.DefaultClient.Do(request)
+	response, err := running.do(request)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, response.StatusCode)
 

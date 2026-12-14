@@ -10,10 +10,10 @@ export type ToggleVariant = 'default' | 'outline';
  */
 export type ToggleTone = 'default' | 'primary';
 
-/** The three heights, the same set Button offers. */
-export type ToggleSize = 'sm' | 'md' | 'lg';
+/** Density-scaled heights, or the fixed height of a text field. */
+export type ToggleSize = 'sm' | 'md' | 'lg' | 'field';
 
-/** A group item's sizes: the three heights, and `icon` for a glyph alone. */
+/** A group item's heights, and `icon` for a glyph alone. */
 export type ToggleItemSize = ToggleSize | 'icon';
 
 export type ToggleProps = TogglePrimitive.RootProps & {

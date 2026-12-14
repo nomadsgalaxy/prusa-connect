@@ -94,6 +94,14 @@ const DEFAULT_LIMIT = 100;
 const POLL_MS = 500;
 const POLL_FOR_MS = 10_000;
 
+/**
+ * A command the printer took and still runs, such as a filament load that
+ * waits for a person at the printer. The core gives one ten minutes, so the
+ * record is read every two seconds for a little longer than that.
+ */
+const LONG_POLL_MS = 2_000;
+const LONG_POLL_FOR_MS = 12 * 60_000;
+
 /** How long an accepted verb stays pending when the state never changes. */
 const HOLD_MS = 10_000;
 
@@ -243,11 +251,12 @@ export class DeviceCommands {
    * Sends one capability verb and writes how it ended into the log. A verb sent
    * while another is on its way is not sent, and answers unsent.
    *
-   * The answer to the send is the outcome, except in two cases where the
+   * The answer to the send is the outcome, except in three cases where the
    * command is still open on the server: the answer says another request
-   * under the same key is running, or the send failed with the id of the
-   * command it started. Then the command record is read until it settles, and
-   * the store stays sending until then, because the command may still run.
+   * under the same key is running, the answer says the printer took the
+   * command and still runs it, or the send failed with the id of the command
+   * it started. Then the command record is read until it settles, and the
+   * store stays sending until then, because the command may still run.
    */
   async send(
     verb: string,
@@ -269,9 +278,19 @@ export class DeviceCommands {
         verb,
         args,
       );
+      const running = result.pending === true;
       const open =
-        result.duplicate === true ? textOf(result.command_id) : undefined;
-      const record = open === undefined ? undefined : await this.#settle(open);
+        result.duplicate === true || running
+          ? textOf(result.command_id)
+          : undefined;
+      const record =
+        open === undefined
+          ? undefined
+          : await this.#settle(
+              open,
+              running ? LONG_POLL_MS : POLL_MS,
+              running ? LONG_POLL_FOR_MS : POLL_FOR_MS,
+            );
       const entry =
         record === undefined
           ? answered(result, performance.now() - started)
@@ -346,19 +365,24 @@ export class DeviceCommands {
   }
 
   /**
-   * Reads one command until its record says how it ended, or until the
-   * reading time runs out. A record the core has not written yet answers not
-   * found and is read again. Any other refusal, such as a server that keeps
-   * no command record, ends the reading. Answers the last record read.
+   * Reads one command every `every` milliseconds until its record says how it
+   * ended, or until `forMs` runs out. A record the core has not written yet
+   * answers not found and is read again. Any other refusal, such as a server
+   * that keeps no command record, ends the reading. Answers the last record
+   * read.
    */
-  async #settle(commandId: string): Promise<CommandRecord | undefined> {
+  async #settle(
+    commandId: string,
+    every = POLL_MS,
+    forMs = POLL_FOR_MS,
+  ): Promise<CommandRecord | undefined> {
     this.#watching?.abort();
     const watching = new AbortController();
     this.#watching = watching;
     const { signal } = watching;
 
     let last: CommandRecord | undefined;
-    for (let waited = 0; ; waited += POLL_MS) {
+    for (let waited = 0; ; waited += every) {
       try {
         last = await readCommand(this.#client, commandId, signal);
         if (last.status !== undefined || last.outcome_unknown === true) {
@@ -367,12 +391,12 @@ export class DeviceCommands {
       } catch (thrown) {
         if (signal.aborted || faultOf(thrown).status !== NOT_FOUND) return last;
       }
-      if (waited >= POLL_FOR_MS || !(await this.#wait(signal))) return last;
+      if (waited >= forMs || !(await this.#wait(signal, every))) return last;
     }
   }
 
-  /** Waits one polling interval. Answers false when the wait was stopped. */
-  #wait(signal: AbortSignal): Promise<boolean> {
+  /** Waits `ms`. Answers false when the wait was stopped. */
+  #wait(signal: AbortSignal, ms: number): Promise<boolean> {
     return new Promise((resolve) => {
       if (signal.aborted) {
         resolve(false);
@@ -386,7 +410,7 @@ export class DeviceCommands {
       const handle = this.#timers.set(() => {
         signal.removeEventListener('abort', stop);
         resolve(true);
-      }, POLL_MS);
+      }, ms);
       signal.addEventListener('abort', stop, { once: true });
     });
   }

@@ -257,18 +257,79 @@ a printer page and the notification bell show it.
 
 ## The hostname the add-printer page writes
 
-The add-printer page writes the INI with `core.frontend.printer_address`, the
-origin printers dial, for example `http://192.168.1.50:8080`. The setup wizard
-sets it from the address its encryption step asks, which starts from the
-machine's first network address when the wizard was opened on `localhost`. It
-leaves the key alone when the configuration file declares how printers connect.
-With the key empty the page uses the address it was opened on, and warns when
-that is a loopback name, because on a printer `localhost` is the printer
-itself.
+The add-printer page writes the INI with the origin printers dial, for example
+`http://192.168.1.50:8080`. It takes the origin from the first of these that
+is set:
+
+1. `core.frontend.printer_address` in the configuration file
+2. an address an administrator stored in **Settings > Server > Network**
+3. an address the setup wizard wrote, when you gave it a port, a typed host, a
+   printer listener of its own or printer encryption
+4. the address the page was opened on
+
+With the last one, the address follows the server. If the server's address
+changes, the next INI the page writes has the new address. The page shows a
+line under the INI that says which of the four it used.
+
+The last one looks up the address the page was opened on among the addresses
+the server lists for itself. On one of its network addresses, the page uses the
+origin printers dial there. With a printer listener of its own, that origin has
+the listener's scheme and port, not the web app's.
+
+When the page was opened on `localhost` or a `.local` name, the page offers the
+server's first network address instead. The same holds for the address of a
+VPN, tunnel, Docker or virtual machine adapter, and for a network address the
+printer listener is not bound to. If the server has no network
+address with an origin, the page keeps the address it was opened on. It then
+warns that a printer may not reach it.
+
+A name the server does not list, such as a DNS name or a reverse proxy, keeps
+the page's own scheme and port. When printers dial another port, set
+`core.frontend.printer_address` or store an address in the settings. On a
+printer `localhost` is the printer itself, so the page warns about it.
+
+A printer may not resolve a `.local` name. The page warns when the address
+holds one. Use the server's IP address or a name from a DNS server.
+
+The address in the INI has to stay valid for as long as the printer uses it.
+Give the server a fixed address with a DHCP reservation on your router, or
+a DNS name that always points to it. A printer that holds a stale address
+cannot reach the server. The stored address may be one this server no longer
+has. The page then offers to replace it with the address it was opened on, when
+that is one of the server's network addresses.
+
+### Change the address in the settings
+
+An administrator opens **Settings > Server > Network**. The section
+**Address for printers** is a list of choices with one **Save** button. A click
+only selects, and **Save** stores the choice once it differs from what the
+server holds.
+
+- **Automatic** is recommended. It stores nothing, so the address follows the
+  server, and the row shows the address in use now.
+- One row per network address of the server, with the name of its interface.
+  The row shows the origin a printer dials at that address. The server builds
+  it from the listener printers use: its scheme, and the port of their own
+  listener when they have one, otherwise the web app's port. A listener bound
+  to one address gives an origin to that address only. One bound to loopback
+  gives none, so the other addresses get no row. Saving stores the row's
+  origin as a fixed address, so a page opened through a reverse proxy stores
+  the server's port and not the proxy's. It stays when the server's address
+  changes, even when it equals the automatic one. A server in a container
+  offers no rows, because the container's ports are not the published ones.
+- **Other address** takes an address you type, such as
+  `http://192.168.1.50:8080`. The page checks it the way the server does.
+
+Addresses of Docker, virtual machine and VPN adapters sit behind a collapsed
+line, because a printer rarely reaches them. The change applies at once, with
+no restart. While `core.frontend.printer_address` is set in the configuration
+file, the choices are read-only and the section names the key.
 
 The server refuses to start with a value that is not a bare `http` or `https`
-origin. It also refuses a loopback or unspecified hostname, and one longer than
-a printer stores. Inside a container the wizard sees the container's address,
+origin. It also refuses a loopback or unspecified hostname, one longer than
+a printer stores, and a port that is not a plain number from 1 to 65535. The
+printer stores an IPv6 address with its brackets, so they count towards the
+length. Inside a container the wizard sees the container's address,
 not the host's, so check the value it offers there. On a bridge network, enter
 the host's address. Without a port the wizard uses the port through which the
 browser opened it when printers share the web app's listener. When printers
@@ -294,9 +355,9 @@ the name in full. Only the stored copy is cut short, and the printer then
 reports `DNS error` for a host it never held. `printers.workshop.example.net` is
 29 characters and fails this way; `shop.example.net` is 16 and does not.
 
-A name over 29 characters ending in `prusa3d.com` fails the same way, because
-it is shortened first and cut short after, which also loses the two bytes that
-mark it as shortened.
+A name over 29 characters ending in `prusa3d.com` fails the same way. The
+firmware shortens it first and cuts it short after, which also loses the two
+bytes that mark it as shortened.
 
 An IP address is not shortened either, but at 15 characters at most it always
 fits. It only works with `tls = false`, or with a certificate that names the

@@ -7,10 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/prusa3d/prusa-connect/sdk/extension"
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 )
 
@@ -355,5 +358,105 @@ func TestADriftedModuleFileIsRefused(t *testing.T) {
 
 	if err = run(exampleModule(exampleFragment, t.TempDir(), true)); !errors.Is(err, errStale) {
 		t.Errorf("a check over an empty directory reported %v, want errStale", err)
+	}
+}
+
+// TestAModuleClientBindsToTheNamespaceItIsInstalledUnder: a module installed
+// under another namespace than the one its client was generated for is
+// reached through the optional namespace of bindOperations and bind.
+func TestAModuleClientBindsToTheNamespaceItIsInstalledUnder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	opts := exampleModule(exampleFragment, dir, false)
+	opts.namespace = "com.example.a"
+
+	if err := run(opts); err != nil {
+		t.Fatal(err)
+	}
+
+	for file, want := range map[string]string{
+		"src/generated/operations.ts": "export function bindOperations(transport: Transport, namespace?: string): Operations {",
+		moduleIndexPath:               "export function bind(client: Client, namespace?: string): Operations {",
+	} {
+		got, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !strings.Contains(string(got), want) {
+			t.Errorf("%s does not declare %q", file, want)
+		}
+	}
+}
+
+// TestTheEmittedNamespaceGuardAgreesWithExtensionNamespaceValidate holds the
+// namespace grammar the generated client enforces to the one the host hands
+// out, so a change to either shows here. The pattern and the byte limit are
+// read back from the emitted file, and the pattern, a JavaScript literal of
+// constructs RE2 also has, is run by Go's regexp.
+func TestTheEmittedNamespaceGuardAgreesWithExtensionNamespaceValidate(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := run(exampleModule(exampleFragment, dir, false)); err != nil {
+		t.Fatal(err)
+	}
+
+	emitted, err := os.ReadFile(filepath.Join(dir, "src/generated/operations.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pattern := regexp.MustCompile(`const namespacePattern = /(.+)/;`).FindSubmatch(emitted)
+	limit := regexp.MustCompile(`namespace\.length > (\d+)`).FindSubmatch(emitted)
+
+	if pattern == nil || limit == nil {
+		t.Fatal("the emitted client declares no namespacePattern or no length limit")
+	}
+
+	guard := regexp.MustCompile(string(pattern[1]))
+
+	maxBytes, err := strconv.Atoi(string(limit[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	label63 := strings.Repeat("a", extension.MaxNameLen)
+
+	for _, namespace := range []string{
+		"com.example.a",
+		"com.github.aux.acme.example",
+		"a.b",
+		"a1.b-2.c3",
+		label63 + ".b",
+		strings.Repeat(label63+".", 1) + strings.Repeat("b", 32), // 96 bytes
+		strings.Repeat(label63+".", 1) + strings.Repeat("b", 33), // 97 bytes
+		label63 + "a.b", // a 64-byte label
+		"",
+		"core",
+		"com",
+		"com.",
+		".com",
+		"com..example",
+		"-a.b",
+		"a-.b",
+		"a.-b",
+		"Com.Example",
+		"com.exam_ple",
+		"com.example/..",
+		"com.example?x=1",
+		"com.example#x",
+		"com.exa mple",
+		"com.example\n",
+		"com.пример",
+	} {
+		accepted := len(namespace) <= maxBytes && guard.MatchString(namespace)
+		valid := extension.Namespace(namespace).Validate() == nil
+
+		if accepted != valid {
+			t.Errorf("%q: the emitted client accepts it = %v, Namespace.Validate accepts it = %v",
+				namespace, accepted, valid)
+		}
 	}
 }

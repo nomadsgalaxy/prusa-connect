@@ -16,7 +16,7 @@ export interface SettingsPaneProps {
   message?: string | undefined;
   /** The message is a failure, so it is announced rather than queued. */
   messageIsFailure?: boolean;
-  /** Draw a line around the pane, where its ground is painted the same colour. */
+  /** Draw a line around the pane. It is drawn by default; `edged={false}` leaves the pane without it. */
   edged?: boolean;
   class?: ClassValue | undefined;
 }

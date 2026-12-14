@@ -10,10 +10,17 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
-  import { SetupFlow, type SetupWizardClient } from '../../data';
+  import {
+    type SetupConfiguration,
+    SetupFlow,
+    type SetupKey,
+    type SetupWizardClient,
+  } from '../../data';
   import HistoryBlock from './history-block.svelte';
   import { SetupDraft } from './setup-draft.svelte';
   import SetupWizard from './setup-wizard.svelte';
+  import StepEncryption from './step-encryption.svelte';
+  import StepWait from './step-wait.svelte';
 
   const { Story } = defineMeta({
     title: 'Shell/SetupWizard',
@@ -32,6 +39,37 @@
     checkSetupOidc: refuse,
     createSetupCertificates: refuse,
   } as unknown as SetupWizardClient;
+
+  const lockedKey = (path: string, value: string): SetupKey => ({
+    path,
+    group: 'api',
+    level: 'advanced',
+    kind: 'text',
+    default: null,
+    choices: [],
+    doc: '',
+    secret: false,
+    locked: true,
+    value,
+    reference: `config/#key-${path}`,
+  });
+
+  // A configuration file that sets the web app's certificate and key.
+  const fileContract = (
+    certificate: string,
+    key: string,
+  ): SetupConfiguration => ({
+    config_file: { path: '/srv/config/config.yaml', exists: true },
+    setup_file: { path: '/srv/config/config.d/setup.yaml', exists: false },
+    keys: [
+      lockedKey('core.api.tls.certificate', certificate),
+      lockedKey('core.api.tls.key', key),
+    ],
+    storage: { root: '/srv/storage', declared: false },
+    hosts: ['192.168.1.50'],
+    printers: true,
+    printers_tls: false,
+  });
 
   const ignore = (): void => undefined;
   const finish = (): Promise<void> => Promise.resolve();
@@ -63,5 +101,87 @@
 <Story name="History On" asChild>
   <div class="max-w-xl p-6">
     <HistoryBlock draft={new SetupDraft(null, null)} />
+  </div>
+</Story>
+
+<!-- The file sets the web certificate: both paths are shown fixed. -->
+<Story name="Encryption Web Set In File" asChild>
+  <div class="max-w-xl p-6">
+    <StepEncryption
+      draft={new SetupDraft(null, null)}
+      flow={new SetupFlow(client)}
+      contract={fileContract('/etc/prusa/web.crt', '/etc/prusa/web.key')}
+      docsHref={undefined}
+      showErrors={false}
+      page={new URL('https://192.168.1.50:8080')}
+    />
+  </div>
+</Story>
+
+<!-- The file leaves the certificate empty: web encryption is off and fixed. -->
+<Story name="Encryption Web Off In File" asChild>
+  <div class="max-w-xl p-6">
+    <StepEncryption
+      draft={new SetupDraft(null, null)}
+      flow={new SetupFlow(client)}
+      contract={fileContract('', '')}
+      docsHref={undefined}
+      showErrors={false}
+      page={new URL('http://192.168.1.50:8080')}
+    />
+  </div>
+</Story>
+
+<!-- The page polls the new HTTPS address; the help has not appeared yet. -->
+<Story name="Wait On HTTPS" asChild>
+  <div class="max-w-xl p-6">
+    <StepWait
+      phase="following"
+      elapsed={0.05}
+      moves="https://192.168.1.50:8080"
+      certificates={undefined}
+      busy={false}
+      failure={undefined}
+      webOff={false}
+      onretry={ignore}
+      onedit={ignore}
+      onfinish={ignore}
+    />
+  </div>
+</Story>
+
+<!-- A few seconds in: how to trust the certificate and how to turn HTTPS off. -->
+<Story name="Wait On HTTPS With Help" asChild>
+  <div class="max-w-xl p-6">
+    <StepWait
+      phase="following"
+      elapsed={0.3}
+      moves="https://192.168.1.50:8080"
+      certificates={undefined}
+      busy={false}
+      failure={undefined}
+      webOff={false}
+      onretry={ignore}
+      onedit={ignore}
+      onfinish={ignore}
+    />
+  </div>
+</Story>
+
+<!-- The deadline passed: the page says so and keeps the help and the link. -->
+<Story name="HTTPS Unreachable" asChild>
+  <div class="max-w-xl p-6">
+    <StepWait
+      phase="unreachable"
+      elapsed={1}
+      moves="https://192.168.1.50:8080"
+      certificates={undefined}
+      busy={false}
+      failure={undefined}
+      webOff={false}
+      onretry={ignore}
+      onedit={ignore}
+      onfinish={ignore}
+    />
   </div>
 </Story>

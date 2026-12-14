@@ -193,6 +193,12 @@ sequenceDiagram
    command answered `ACCEPTED` is still running on the printer, which refuses
    every other command until it reports `FINISHED` or `FAILED`.
    `awaitRunning` holds the queue until then, for at most the same deadline.
+   `LOAD_FILAMENT` and `UNLOAD_FILAMENT` are marked `settlesOnFinish`: their
+   `ACCEPTED` answers nothing, and the call waits for `FINISHED`, `FAILED` or
+   `REJECTED` for ten minutes or the command deadline, whichever is longer.
+   The `ACCEPTED` closes the `lane.Started` mark the host put on the context.
+   `Command` then answers its HTTP caller pending with the command id, and the
+   settled frame is written when the load ends.
 6. `dispatchEvent` reads the command id first and calls `answer`. `resultOf`
    turns a `REJECTED` event into a result with `OK` false, a fault code and the
    printer's own reason. A `FAILED` event becomes an error. Every other event

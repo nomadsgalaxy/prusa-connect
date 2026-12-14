@@ -115,7 +115,7 @@ export const readJobs = (
  * `stale`. `refresh` makes it ask the printer.
  */
 export const readFiles = (
-  client: DeviceDetailClient,
+  client: Pick<PrusaConnect, 'listDeviceFiles'>,
   deviceId: string,
   path: string,
   signal?: AbortSignal,
@@ -131,6 +131,36 @@ export const readFiles = (
     },
     signal,
   );
+
+/**
+ * The storage-prefixed folder that holds a path, with no slash at either end.
+ * A path that ends in a slash names a folder, which its parent holds.
+ */
+export const folderOf = (path: string): string => {
+  const trimmed = path.replace(/^\/+|\/+$/gu, '');
+
+  return trimmed.slice(0, Math.max(0, trimmed.lastIndexOf('/')));
+};
+
+/**
+ * Whether an entry is the file a name addresses. A printer's storage may be
+ * FAT, where one name in two spellings is one entry, so the name is matched
+ * without case against the long name and the short one, as the server matches
+ * it.
+ */
+export const namesFile = (
+  entry: Pick<DeviceEntry, 'display_name' | 'name' | 'path'>,
+  name: string,
+): boolean => {
+  const wanted = name.toLowerCase();
+
+  return [entry.display_name, entry.name, entry.path.split('/').pop()].some(
+    (spelling) =>
+      spelling !== undefined &&
+      spelling !== '' &&
+      spelling.toLowerCase() === wanted,
+  );
+};
 
 /**
  * A new idempotency key. `crypto.randomUUID` exists only in a secure context,

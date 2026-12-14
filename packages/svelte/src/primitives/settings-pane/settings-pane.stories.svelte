@@ -64,3 +64,22 @@
     messageIsFailure: true,
   }}
 />
+
+<Story name="Header action" asChild>
+  <SettingsPane title="Account">
+    {#snippet headerEnd()}
+      <Button variant="secondary">Edit</Button>
+    {/snippet}
+    <SettingsRow label="Name">
+      {#snippet control()}Alice{/snippet}
+    </SettingsRow>
+  </SettingsPane>
+</Story>
+
+<Story name="Without border" asChild>
+  <SettingsPane title="Account" edged={false}>
+    <SettingsRow label="Name">
+      {#snippet control()}Alice{/snippet}
+    </SettingsRow>
+  </SettingsPane>
+</Story>

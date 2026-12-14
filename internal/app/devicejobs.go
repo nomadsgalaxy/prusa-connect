@@ -47,6 +47,7 @@ const (
 	jobRemainingPath   = connectorapi.JobTimeRemainingPath
 	jobPathPath        = connectorapi.JobPathPath
 	jobDisplayNamePath = connectorapi.JobDisplayPath
+	jobSizePath        = connectorapi.JobSizePath
 	jobPrintingPath    = connectorapi.JobTimePrintingPath
 	jobOutcomePath     = connectorapi.JobOutcomePath
 	jobFilamentPath    = connectorapi.JobFilamentUsedPath
@@ -170,8 +171,11 @@ type jobFacts struct {
 	machineID   string
 	path        string
 	displayName string
-	progress    float64
-	remaining   int64
+	// size is the printed file's length in bytes, and zero for a machine that
+	// reported none.
+	size      int64
+	progress  float64
+	remaining int64
 	// outcome is the driver's own reading of how the print ended, from
 	// /job/outcome, and is empty for a driver that reports none. The set of
 	// words is connectorapi's and the mapping onto it belongs to the driver:
@@ -204,6 +208,7 @@ func jobFactsOf(state map[string]json.RawMessage) jobFacts {
 		machineID:     jobText(state[jobIDPath]),
 		path:          jobText(state[jobPathPath]),
 		displayName:   jobDisplayNameOf(state),
+		size:          int64(jobNumber(state[jobSizePath])),
 		progress:      jobNumber(state[jobProgressPath]),
 		remaining:     int64(jobNumber(state[jobRemainingPath])),
 		outcome:       jobText(state[jobOutcomePath]),
@@ -444,6 +449,7 @@ func jobRowOf(record devicestore.DeviceRecord, facts jobFacts, printID string) (
 		DeviceJobID:   facts.machineID,
 		Path:          facts.path,
 		DisplayName:   facts.displayName,
+		Size:          facts.size,
 		State:         facts.jobState,
 		Progress:      facts.progress,
 		TimeRemaining: facts.remaining,
@@ -591,6 +597,7 @@ func jobRender(job devicestore.PrinterJob) httpapi.DeviceJob {
 		DeviceID:        job.DeviceID,
 		Path:            job.Path,
 		DisplayName:     job.DisplayName,
+		Size:            job.Size,
 		State:           job.State,
 		Progress:        job.Progress,
 		TimeRemainingMS: job.TimeRemaining * millisecondsPerSecond,

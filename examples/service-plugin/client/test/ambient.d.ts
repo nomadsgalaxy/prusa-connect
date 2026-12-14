@@ -12,6 +12,7 @@ declare module "node:assert/strict" {
     function equal<T>(actual: unknown, expected: T, message?: string): asserts actual is T;
     function deepEqual<T>(actual: unknown, expected: T, message?: string): asserts actual is T;
     function ok(value: unknown, message?: string): asserts value;
+    function throws(fn: () => unknown, expected?: unknown, message?: string): void;
     function rejects(promise: Promise<unknown>, expected?: unknown, message?: string): Promise<void>;
   }
   export default assert;

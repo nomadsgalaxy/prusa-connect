@@ -7,12 +7,13 @@ import { expectNoViolations } from '../../test/axe';
 
 interface Props {
   title: string;
-  description: string;
+  description?: string;
   body: string;
   footer: string;
   action?: string;
   landmark?: boolean;
-  tone?: 'default' | 'critical' | 'attention';
+  tone?: 'default' | 'ground' | 'critical' | 'attention';
+  settingsPanel?: boolean;
 }
 
 const words: Props = {
@@ -128,6 +129,26 @@ describe('Card', () => {
   });
 });
 
+describe('Card header height', () => {
+  // The minimum belongs to the settings panel; a header in any other card is
+  // as tall as its line.
+  it('holds a settings panel header to 40px and leaves a plain one at its line', async () => {
+    const oneLine = {
+      title: words.title,
+      body: words.body,
+      footer: words.footer,
+    };
+    const plain = await drawIn('480px', oneLine);
+    const panel = await drawIn('480px', { ...oneLine, settingsPanel: true });
+
+    const height = (card: Element): number =>
+      slot(card, 'card-header').getBoundingClientRect().height;
+
+    expect(height(plain)).toBeLessThan(40);
+    expect(height(panel)).toBeGreaterThanOrEqual(40);
+  });
+});
+
 describe('Card tone', () => {
   it('tints the border of a critical card and leaves a default one', async () => {
     await render(CardProbe, { props: { ...words, tone: 'critical' } });
@@ -136,5 +157,21 @@ describe('Card tone', () => {
       ...document.querySelectorAll<HTMLElement>('[data-slot="card"]'),
     ].map((card) => getComputedStyle(card).borderColor);
     expect(critical).not.toBe(plain);
+  });
+
+  // In the dark theme `default` takes the card colour and `ground` the page
+  // background.
+  it('draws a ground card on a different background than a default one in the dark theme', async () => {
+    document.documentElement.classList.add('dark');
+    try {
+      await render(CardProbe, { props: { ...words, tone: 'ground' } });
+      await render(CardProbe, { props: { ...words } });
+      const [ground, plain] = [
+        ...document.querySelectorAll<HTMLElement>('[data-slot="card"]'),
+      ].map((card) => getComputedStyle(card).backgroundColor);
+      expect(ground).not.toBe(plain);
+    } finally {
+      document.documentElement.classList.remove('dark');
+    }
   });
 });

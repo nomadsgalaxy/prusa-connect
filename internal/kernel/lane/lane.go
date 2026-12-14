@@ -1,6 +1,7 @@
-// Package lane marks a command no person is waiting for. The host sets the mark
-// and a driver that serialises commands reads it, and neither may import the
-// other.
+// Package lane carries marks the host puts on a command for the driver that
+// runs it: a command no person is waiting for, and a command the printer has
+// started. The host sets a mark and a driver reads it, and neither may import
+// the other.
 package lane
 
 import (
@@ -55,4 +56,52 @@ func (b *Background) Promoted() <-chan struct{} {
 	}
 
 	return b.promoted
+}
+
+// Started is closed by a driver when the printer has taken a command that goes
+// on running for minutes, such as a filament load. The host may answer its
+// caller then and wait for the outcome on its own. A driver that answers every
+// command at once never closes it.
+type Started struct {
+	started chan struct{}
+	once    sync.Once
+}
+
+// NewStarted returns a mark that has not been closed.
+func NewStarted() *Started {
+	return &Started{started: make(chan struct{})}
+}
+
+type startedKey struct{}
+
+// WithStarted returns ctx carrying s, which a driver reads with StartedOf.
+func WithStarted(ctx context.Context, s *Started) context.Context {
+	return context.WithValue(ctx, startedKey{}, s)
+}
+
+// StartedOf returns the mark ctx carries, and nil when nobody asked.
+func StartedOf(ctx context.Context) *Started {
+	s, _ := ctx.Value(startedKey{}).(*Started)
+
+	return s
+}
+
+// Start says the printer has taken the command. It is safe to call on nil and
+// more than once.
+func (s *Started) Start() {
+	if s == nil {
+		return
+	}
+
+	s.once.Do(func() { close(s.started) })
+}
+
+// Done closes when Start is first called. On nil it is nil, which a select
+// never picks.
+func (s *Started) Done() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+
+	return s.started
 }

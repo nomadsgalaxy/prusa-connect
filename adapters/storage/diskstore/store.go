@@ -20,6 +20,10 @@ const (
 	fileMode = 0o600
 )
 
+// tempMarker separates the destination's base name from the random text in the
+// name of an upload's temporary file.
+const tempMarker = ".part-"
+
 // errStoreMoved reports that the configured path no longer leads to the
 // directory this provider was built on.
 var errStoreMoved = errors.New("local: the storage root was replaced")
@@ -165,12 +169,18 @@ func dirError(err error) error {
 	return pathError(err)
 }
 
+// owner tags every temporary file this process creates. It is set once and
+// never written, so it stays the same for the life of the process, whichever
+// store, link or reload a writer came through. A sweep tells the file of a
+// running upload from a leftover of an earlier run by this tag.
+var owner = rand.Text()[:ownerLength]
+
 // createTemp opens an exclusive temporary file beside base, through root.
 // os.CreateTemp is not used, because it resolves the directory outside the
-// confinement. The name includes the destination's base name and 128 random
-// bits.
+// confinement. The name is the destination's base name, tempMarker, this
+// process's owner tag and random bits, tempSuffixLength characters in all.
 func createTemp(root *os.Root, dir, base string) (string, *os.File, error) {
-	temp := filepath.Join(dir, "."+base+".part-"+rand.Text())
+	temp := filepath.Join(dir, "."+base+tempMarker+owner+rand.Text()[:tempSuffixLength-ownerLength])
 
 	f, err := root.OpenFile(temp, os.O_RDWR|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {

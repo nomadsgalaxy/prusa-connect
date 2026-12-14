@@ -13,6 +13,7 @@ const connection = {
   tls: false,
   wsUrl: 'ws://printers.local:8080/p/ws',
   registerUrl: 'http://printers.local:8080/p/register',
+  reason: 'page' as const,
 };
 
 const pending: PendingPrinter[] = [
@@ -43,6 +44,7 @@ const screen = (
   refused: undefined,
   printersHref: '/printers',
   onBegin: () => undefined,
+  onReplaceAddress: () => undefined,
   onApprove: () => undefined,
   onReject: () => undefined,
   ...over,
@@ -688,5 +690,186 @@ describe('AddPrinterScreen', () => {
       }),
     );
     await expectNoViolations(container);
+  });
+});
+
+describe('AddPrinterScreen, the address in the file', () => {
+  const lan = {
+    ...connection,
+    host: '192.168.1.9',
+    wsUrl: 'ws://192.168.1.9:8080/p/ws',
+    registerUrl: 'http://192.168.1.9:8080/p/register',
+  };
+
+  it.each([
+    ['page', {}, /\(this page's address\)/],
+    ['saved', {}, /\(saved in settings\)/],
+    ['saved', { fixed: true }, /set in config\.yaml/],
+    ['detected', {}, /found by the server, check it/],
+  ] as const)(
+    'says why the address is the one it is: %s %o',
+    async (reason, over, said) => {
+      await render(AddPrinterScreen, {
+        props: screen({ connection: { ...lan, reason, ...over } }),
+      });
+
+      await expect.element(page.getByText(said)).toBeVisible();
+    },
+  );
+
+  it('links to where the address is changed, when the host names the place', async () => {
+    const { rerender } = await render(AddPrinterScreen, {
+      props: screen({
+        connection: lan,
+        addressHref: '/settings/server/network',
+      }),
+    });
+
+    await expect
+      .element(page.getByRole('link', { name: 'Change this address' }))
+      .toHaveAttribute('href', '/settings/server/network');
+
+    await rerender(screen({ connection: lan, addressHref: undefined }));
+    await expect
+      .element(page.getByRole('link', { name: 'Change this address' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('warns that a printer may not resolve a .local name, and only then', async () => {
+    const { rerender } = await render(AddPrinterScreen, {
+      props: screen({
+        connection: { ...connection, host: 'shop.local', reason: 'saved' },
+      }),
+    });
+
+    await expect.element(page.getByText(/may not resolve/)).toBeInTheDocument();
+    await expect
+      .element(page.getByText(/shop\.local is a \.local name/))
+      .toBeVisible();
+
+    await rerender(screen({ connection: lan }));
+    await expect
+      .element(page.getByText(/may not resolve/))
+      .not.toBeInTheDocument();
+  });
+});
+
+describe('AddPrinterScreen, a stale address', () => {
+  const stale = {
+    ...connection,
+    host: '192.168.1.50',
+    wsUrl: 'ws://192.168.1.50:8080/p/ws',
+    registerUrl: 'http://192.168.1.50:8080/p/register',
+    reason: 'saved' as const,
+  };
+
+  it('offers the address the page is open at, and sends it when pressed', async () => {
+    const replaced: string[] = [];
+    await render(AddPrinterScreen, {
+      props: screen({
+        connection: { ...stale, stale: { replace: '192.168.1.9' } },
+        onReplaceAddress: (host) => {
+          replaced.push(host);
+        },
+      }),
+    });
+
+    await expect
+      .element(page.getByText(/Saved address 192\.168\.1\.50 is out of date/))
+      .toBeVisible();
+    await page.getByRole('button', { name: 'Use 192.168.1.9' }).click();
+
+    expect(replaced).toEqual(['192.168.1.9']);
+  });
+
+  it('holds the button while the replacement is on its way', async () => {
+    await render(AddPrinterScreen, {
+      props: screen({
+        connection: { ...stale, stale: { replace: '192.168.1.9' } },
+        addressSaving: true,
+      }),
+    });
+
+    await expect
+      .element(page.getByRole('button', { name: 'Use 192.168.1.9' }))
+      .toBeDisabled();
+  });
+
+  it('shows a refused replacement by its code', async () => {
+    await render(AddPrinterScreen, {
+      props: screen({
+        connection: { ...stale, stale: { replace: '192.168.1.9' } },
+        addressError: { code: 'core.auth/ACCESS_DENIED', status: 403 },
+      }),
+    });
+
+    await expect
+      .element(page.getByText('core.auth/ACCESS_DENIED'))
+      .toBeVisible();
+  });
+
+  it('names an address to check and offers no button when nothing known better', async () => {
+    await render(AddPrinterScreen, {
+      props: screen({
+        connection: { ...stale, stale: { check: '192.168.1.9' } },
+      }),
+    });
+
+    await expect
+      .element(page.getByText(/Check that printers can reach 192\.168\.1\.9/))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: /^Use / }))
+      .not.toBeInTheDocument();
+  });
+
+  it('names the configuration key and offers no button when the file sets it', async () => {
+    await render(AddPrinterScreen, {
+      props: screen({
+        connection: {
+          ...stale,
+          fixed: true,
+          stale: { replace: '192.168.1.9' },
+        },
+      }),
+    });
+
+    await expect
+      .element(page.getByText(/core\.frontend\.printer_address/))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: /^Use / }))
+      .not.toBeInTheDocument();
+  });
+
+  it('says the certificate must name the new address when printers use https', async () => {
+    const { rerender } = await render(AddPrinterScreen, {
+      props: screen({
+        connection: {
+          ...stale,
+          tls: true,
+          stale: { replace: '192.168.1.9' },
+        },
+      }),
+    });
+
+    await expect
+      .element(page.getByText(/certificate must name 192\.168\.1\.9/))
+      .toBeVisible();
+
+    await rerender(
+      screen({ connection: { ...stale, stale: { replace: '192.168.1.9' } } }),
+    );
+    await expect
+      .element(page.getByText(/certificate must name/))
+      .not.toBeInTheDocument();
+  });
+
+  it('draws no note without a stale address', async () => {
+    await render(AddPrinterScreen, { props: screen({ connection: stale }) });
+
+    await expect
+      .element(page.getByText(/is out of date/))
+      .not.toBeInTheDocument();
   });
 });

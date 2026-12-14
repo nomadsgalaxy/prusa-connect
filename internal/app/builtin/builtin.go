@@ -27,7 +27,9 @@ func filesystemDoc() extension.Doc {
 		Summary: "A storage root on the local disk, the built-in every deployment has.",
 		Description: "It is what makes the resource plane observable without an operator installing " +
 			"anything first. The root is created when it does not exist, with permissions that make it the " +
-			"operator's and nobody else's. It fails rather than degrades: a root that cannot be used is a " +
+			"operator's and nobody else's. A temporary upload file that an earlier run of the server left " +
+			"behind is removed when the server builds the store, so one directory belongs to one running " +
+			"server: a second server process on it would remove the first one's uploads in progress. It fails rather than degrades: a root that cannot be used is a " +
 			"resource the deployment does not have.",
 		Version:   "1.0.0",
 		Contract:  registry.Contract,

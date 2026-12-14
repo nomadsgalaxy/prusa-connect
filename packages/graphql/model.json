@@ -150,7 +150,7 @@
         },
         {
           "name": "path",
-          "description": "The file on the machine's own storage, as the machine spells it.",
+          "description": "The file on the machine's own storage, as the machine's driver names it for a print start. A Buddy printer reports a file on a FAT drive by its short file name (for example /usb/PART~1.GCO), and another file can take that name later. So its driver ends the path in the file's long name. It keeps the short name when the long name is not a plain file name, or when the long path is over the 103 bytes the printer takes. A row keeps the path it was written with.",
           "type": "String!"
         },
         {

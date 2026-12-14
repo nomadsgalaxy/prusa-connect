@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +51,23 @@ type stickSession struct {
 	commands []connectorapi.Command
 	// hold, when set, keeps a send open until it is closed.
 	hold chan struct{}
+	// deaf makes a held send wait for hold alone, as a driver that does not
+	// watch its context until it opens the content.
+	deaf bool
+	// left, when set, makes a send open the content, leave a reader on it and
+	// return leftWith once the read waits. The reader closes left when its
+	// read ends.
+	left     chan struct{}
+	leftWith error
+	// dropFetch makes a send open the content under a context of its own and
+	// end that context while a read waits, as a device that drops its fetch.
+	dropFetch bool
+	// reading is closed once a read of the content waits for the client. A
+	// send with left or dropFetch goes on only then.
+	reading <-chan struct{}
+	// detached makes a send open the content under a context a stop does not
+	// end, as a driver whose device fetches the file on a request of its own.
+	detached bool
 	// mute makes every question about a path go unanswered.
 	mute bool
 	// refuse, when set, is the machine reason every command is refused with.
@@ -56,6 +75,25 @@ type stickSession struct {
 	// fail, when set, is the machine reason every command is taken and then
 	// fails with.
 	fail string
+	// room, when set, is the most a send may carry. A larger file is refused
+	// before its content is opened.
+	room int64
+	// reopen makes a send open its content a second time once it has read it.
+	reopen bool
+	// landed, when set, keeps a send open after its last byte until it is
+	// closed.
+	landed chan struct{}
+	// read is what the sends read, in order.
+	read []string
+	// readOnly, when set, makes a send read that many bytes and return as if
+	// the file landed.
+	readOnly int
+	// panics makes a send panic once it has opened the content.
+	panics bool
+	// kept is the reader of the last send, kept after the send returned.
+	kept io.Reader
+	// asked counts the questions about a path.
+	asked int
 }
 
 func newStickSession(serial string) *stickSession {
@@ -81,6 +119,8 @@ func newStickSession(serial string) *stickSession {
 func (s *stickSession) List(_ context.Context, path string) (connectorapi.Listing, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.asked++
 
 	file, found := s.files[path]
 	if !found || s.mute {
@@ -109,7 +149,14 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 	hold := s.hold
 	s.mu.Unlock()
 
-	if hold != nil {
+	s.mu.Lock()
+	deaf := s.deaf
+	s.mu.Unlock()
+
+	switch {
+	case hold != nil && deaf:
+		<-hold
+	case hold != nil:
 		select {
 		case <-hold:
 		case <-ctx.Done():
@@ -117,16 +164,84 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 		}
 	}
 
-	reader, err := up.Content.Open(ctx, 0)
+	s.mu.Lock()
+	room, reopen, landed, readOnly, panics := s.room, s.reopen, s.landed, s.readOnly, s.panics
+	left, leftWith, dropFetch, detached, reading := s.left, s.leftWith, s.dropFetch, s.detached, s.reading
+	s.mu.Unlock()
+
+	if dropFetch {
+		return dropTheFetch(ctx, up.Content, reading)
+	}
+
+	if room > 0 && up.Content.Size() > room {
+		return connectorapi.TransferRefused.New("the printer would not take the file").
+			With(fault.StringParam("machine_reason", "NO_SPACE")).
+			Wrap(connectorapi.ErrTransferRefused)
+	}
+
+	opening := ctx
+	if detached {
+		opening = context.WithoutCancel(ctx)
+	}
+
+	reader, err := up.Content.Open(opening, 0)
 	if err != nil {
 		return err
 	}
 
-	_, _ = io.Copy(io.Discard, reader)
+	if panics {
+		panic("the driver broke")
+	}
+
+	if left != nil {
+		go func() {
+			defer close(left)
+
+			_, _ = io.Copy(io.Discard, reader)
+		}()
+
+		<-reading
+
+		return leftWith
+	}
+
+	source := io.Reader(reader)
+	if readOnly > 0 {
+		source = io.LimitReader(reader, int64(readOnly))
+	}
+
+	got, err := io.ReadAll(source)
 	_ = reader.Close()
 
 	s.mu.Lock()
+	s.kept = reader
+	s.mu.Unlock()
+
+	if err != nil {
+		return fmt.Errorf("read the file: %w", err)
+	}
+
+	if reopen {
+		again, openErr := up.Content.Open(ctx, 0)
+		if openErr != nil {
+			return openErr
+		}
+
+		_ = again.Close()
+	}
+
+	if landed != nil {
+		select {
+		case <-landed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.read = append(s.read, string(got))
 
 	if _, taken := s.files[up.Path]; taken {
 		return connectorapi.TransferRefused.New("the printer would not take the file").
@@ -209,6 +324,44 @@ func (s *stickSession) sends() []string {
 	return append([]string(nil), s.sent...)
 }
 
+// dropTheFetch opens content under a context of its own, starts reading it,
+// and ends that context once the read waits. It returns what the read
+// returned.
+func dropTheFetch(ctx context.Context, content connectorapi.Content, reading <-chan struct{}) error {
+	fetch, drop := context.WithCancel(ctx)
+
+	reader, err := content.Open(fetch, 0)
+	if err != nil {
+		drop()
+
+		return err
+	}
+
+	read := make(chan error, 1)
+
+	go func() {
+		_, readErr := io.ReadAll(reader)
+		read <- readErr
+	}()
+
+	<-reading
+	drop()
+
+	err = <-read
+	_ = reader.Close()
+
+	return fmt.Errorf("the device dropped its fetch: %w", err)
+}
+
+// keptReader is the reader of the last send once it read the file, nil
+// before.
+func (s *stickSession) keptReader() io.Reader {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.kept
+}
+
 func (s *stickSession) given() []connectorapi.Command {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -229,6 +382,13 @@ type stickRig struct {
 func newStickRig(t *testing.T) stickRig {
 	t.Helper()
 
+	return newStickRigWith(t, nil)
+}
+
+// newStickRigWith is newStickRig whose printer also declares extra.
+func newStickRigWith(t *testing.T, extra connectorapi.Set) stickRig {
+	t.Helper()
+
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "part.gcode"), heldGCode(), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "other.gcode"), heldGCode(), 0o600))
@@ -244,6 +404,7 @@ func newStickRig(t *testing.T) stickRig {
 		connectorapi.Capability(httpapi.StartPrintVerb):           {Flag: true},
 		connectorapi.Capability(httpapi.StartPrintVerb + "#path"): {Flag: true, Kind: connectorapi.KindString},
 	}
+	maps.Copy(baseline, extra)
 
 	host := plane.Arrivals("test", baseline, capability.NewResolver(profile.Registry{}, discard()), "")
 
@@ -378,6 +539,22 @@ func TestKeepBothAndReplaceTogetherAreRefused(t *testing.T) {
 
 	require.Empty(t, rig.session.sends())
 	require.Empty(t, rig.session.deletes())
+}
+
+// A size checks a file the printer holds, so a print from a storage that
+// names one is refused before anything is sent.
+func TestASizeWithAStorageIsRefused(t *testing.T) {
+	t.Parallel()
+
+	rig := newStickRig(t)
+
+	sized := partPrint()
+	sized.Size = 222
+
+	_, err := rig.plane.Print(t.Context(), rig.owner, rig.id, sized)
+	require.Truef(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "the print answered %v", err)
+
+	require.Empty(t, rig.session.sends())
 }
 
 // A printer that holds every numbered name refuses the send as a taken name
@@ -624,7 +801,7 @@ func TestACopyIsFoundByEitherSpellingOfItsName(t *testing.T) {
 	held := rig.session.files["usb/part.gcode"]
 	rig.session.mu.Unlock()
 
-	require.True(t, rig.plane.copies.holds(rig.id, httpapi.DeviceUpload(upper), identityOfStored(t, rig), held))
+	require.True(t, rig.plane.copies.holds(rig.id, upper.Upload(), identityOfStored(t, rig), held))
 }
 
 func identityOfStored(t *testing.T, rig stickRig) string {

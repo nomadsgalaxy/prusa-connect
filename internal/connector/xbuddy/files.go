@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -50,6 +51,11 @@ func (s *Session) Storages(_ context.Context) ([]connectorapi.Storage, error) {
 
 	return slices.Clone(s.storages), nil
 }
+
+// reasonFileNotFound is the reason the firmware refuses SEND_FILE_INFO with for
+// a path that names nothing. It sends no machine reason, and the session
+// carries this one as it.
+const reasonFileNotFound = "File not found"
 
 // List returns one directory of the printer's own file tree.
 //
@@ -105,6 +111,11 @@ func (s *Session) listDirectory(
 			message = "the printer refused to report that path"
 		}
 
+		cause := connectorapi.ErrListingRefused
+		if result.MachineReason == reasonFileNotFound {
+			cause = errors.Join(cause, connectorapi.ErrNothingAtPath)
+		}
+
 		return connectorapi.Listing{}, connectorapi.ListingRefused.
 			New(message).
 			With(
@@ -112,7 +123,7 @@ func (s *Session) listDirectory(
 				fault.StringParam("machine_reason", result.MachineReason),
 				fault.StringParam("reason", said),
 			).
-			Wrap(connectorapi.ErrListingRefused)
+			Wrap(cause)
 	}
 
 	asked := relativePath(absolutePath(path, s.storageOf(path)))

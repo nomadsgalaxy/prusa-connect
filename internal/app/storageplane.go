@@ -296,12 +296,18 @@ func refuseHead(storage, path string, body io.Reader) (io.Reader, error) {
 	head = head[:n]
 
 	if !printfile.HeadLooksPrintable(head) {
-		return nil, fault.StorageNotAPrintFile.
-			New("the file has a print extension but does not start like G-code").
-			With(fault.StringParam("storage_id", storage), fault.StringParam("path", path))
+		return nil, notAPrintFile(fault.StringParam("storage_id", storage), fault.StringParam("path", path))
 	}
 
 	return io.MultiReader(bytes.NewReader(head), body), nil
+}
+
+// notAPrintFile is the refusal of a file under a print name whose head is not
+// G-code (ADR-20261113-4ds rule 5), on its way to a storage or to a printer.
+func notAPrintFile(params ...fault.Param) error {
+	return fault.StorageNotAPrintFile.
+		New("the file has a print extension but does not start like G-code").
+		With(params...)
 }
 
 // refuseNotPrintContent refuses a stored file sent to a printer under a print

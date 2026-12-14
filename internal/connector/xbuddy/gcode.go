@@ -181,25 +181,77 @@ func gcodeHome(args arguments) (string, error) {
 // digits, dash and underscore in a filament name, and the driver refuses any
 // other character. A descriptor cannot declare a set of characters, so the
 // check is here.
+//
+// tool becomes T and slot becomes P. See the wire table for which the firmware
+// reads.
 func gcodeLoadFilament(args arguments) (string, error) {
-	name, ok := args.text("filament")
-	if !ok || name == "" {
-		return "M701 W2", nil
+	var line strings.Builder
+
+	line.WriteString("M701")
+
+	if name, ok := args.text("filament"); ok && name != "" {
+		if err := checkFilamentName(args.verb, name); err != nil {
+			return "", err
+		}
+
+		line.WriteString(` S"` + name + `"`)
 	}
 
+	if tool, ok := args.number("tool"); ok {
+		fmt.Fprintf(&line, " T%.0f", tool)
+	}
+
+	if slot, ok := args.number("slot"); ok {
+		fmt.Fprintf(&line, " P%.0f", slot)
+	}
+
+	return line.String() + " W2", nil
+}
+
+// refuseLoadWithoutSlot refuses a load that names no slot on a printer whose
+// MMU is on. The firmware ignores an M701 without P then, so the printer would
+// accept the load and do nothing.
+func (s *Session) refuseLoadWithoutSlot(cmd connectorapi.Command) error {
+	if cmd.Verb != VerbLoadFilament || !s.slotsOn.Load() {
+		return nil
+	}
+
+	if _, named := cmd.Args["slot"]; named {
+		return nil
+	}
+
+	return connectorapi.ArgumentMissing.
+		New("the printer's MMU is on, and it loads only the slot a load names").
+		With(fault.StringParam("verb", cmd.Verb.String()), fault.StringParam("argument", "slot"))
+}
+
+// gcodeUnloadFilament renders UNLOAD_FILAMENT: M702 on the head tool names,
+// or on the active head. W2 preheats the nozzle for the filament loaded, as it
+// does for a load.
+func gcodeUnloadFilament(args arguments) (string, error) {
+	if tool, ok := args.number("tool"); ok {
+		return fmt.Sprintf("M702 T%.0f W2", tool), nil
+	}
+
+	return "M702 W2", nil
+}
+
+// checkFilamentName refuses a filament name holding a character the firmware
+// does not allow. See gcodeLoadFilament.
+func checkFilamentName(verb connectorapi.Capability, name string) error {
 	for _, char := range name {
 		if !filamentNameCharacter(char) {
-			return "", connectorapi.ArgumentMalformed.New(
+			return connectorapi.ArgumentMalformed.New(
 				"A filament name holds only letters A to Z and a to z, digits, dash and underscore, "+
 					"and at most seven of them.").
-				With(fault.StringParam("verb", args.verb.String()),
+				With(fault.StringParam("verb", verb.String()),
 					fault.StringParam("argument", "filament"),
 					fault.StringParam("allowed_characters", filamentNameAllowed),
 					fault.IntParam("limit_characters", maxFilamentNameLength))
 		}
 	}
 
-	return `M701 S"` + name + `" W2`, nil
+	return nil
 }
 
 // filamentNameAllowed is the set of characters a filament name may hold, in

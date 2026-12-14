@@ -86,7 +86,7 @@ table is `internal/connector/xbuddy/inbound.go:49`. A key that table does not
 carry is not emitted, because inventing a path in a driver would put a second
 copy of the state vocabulary there. A frame the dialect cannot read at all is
 dropped and counted (`Session.refuse`,
-`internal/connector/xbuddy/inbound.go:504`) rather than hung up on.
+`internal/connector/xbuddy/inbound.go:561`) rather than hung up on.
 
 **[4]** is the one place backpressure is decided, and it decides by asking
 whether the printer will say the thing again. Telemetry is a repeating snapshot,
@@ -339,7 +339,7 @@ The command path assumes a printer already exists. It arrives like this.
         the socket goes under the session and the read loop starts
 ```
 
-`register` (`internal/app/devices.go:997`) matters more than it looks. The
+`register` (`internal/app/devices.go:981`) matters more than it looks. The
 graph's first grant deliberately writes nothing on any printer, so a printer is
 invisible until whatever registered it says where it belongs. Without the `org`
 tuple, a printer that dialled in successfully would be visible to nobody.

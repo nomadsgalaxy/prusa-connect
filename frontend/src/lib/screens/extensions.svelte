@@ -697,7 +697,7 @@
           {/if}
           <Button
             variant="ghost"
-            size="control"
+            size="sm"
             aria-expanded={settingsOpen}
             aria-controls={settingsId}
             data-part="marketplace-settings"

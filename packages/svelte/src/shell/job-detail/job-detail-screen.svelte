@@ -123,7 +123,12 @@
   const again = $derived<PrintableFile | undefined>(
     job === undefined
       ? undefined
-      : { name: job.display_name, source: job.path, thumbnailUrl },
+      : {
+          name: job.display_name,
+          source: job.path,
+          size: job.size,
+          thumbnailUrl,
+        },
   );
 
   const fileLink = $derived(

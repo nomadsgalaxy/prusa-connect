@@ -36,3 +36,33 @@ func TestABackgroundIsPromotedOnce(t *testing.T) {
 		t.Fatal("a nil Background handed back a channel, and a select needs nil to block")
 	}
 }
+
+func TestAStartedMarkClosesOnce(t *testing.T) {
+	t.Parallel()
+
+	s := lane.NewStarted()
+
+	if got := lane.StartedOf(t.Context()); got != nil {
+		t.Fatalf("a plain context carried %p, want nil", got)
+	}
+
+	if got := lane.StartedOf(lane.WithStarted(t.Context(), s)); got != s {
+		t.Fatalf("WithStarted carried %p, want %p", got, s)
+	}
+
+	s.Start()
+	s.Start()
+
+	select {
+	case <-s.Done():
+	default:
+		t.Fatal("a started command's channel is still open")
+	}
+
+	var none *lane.Started
+	none.Start()
+
+	if none.Done() != nil {
+		t.Fatal("a nil Started handed back a channel, and a select needs nil to block")
+	}
+}

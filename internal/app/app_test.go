@@ -298,6 +298,10 @@ type process struct {
 	addr   string
 	cancel context.CancelFunc
 	done   chan error
+	// origin is the scheme the API is served over, http:// when empty, and
+	// client the client that trusts it, http.DefaultClient when nil.
+	origin string
+	client *http.Client
 	once   sync.Once
 	err    error
 }
@@ -558,7 +562,7 @@ func (p *process) try(t *testing.T, method, path, body string) *answer {
 		reader = strings.NewReader(body)
 	}
 
-	request, err := http.NewRequestWithContext(t.Context(), method, "http://"+p.addr+path, reader)
+	request, err := http.NewRequestWithContext(t.Context(), method, p.url(path), reader)
 	require.NoError(t, err)
 
 	if body != "" {
@@ -566,7 +570,7 @@ func (p *process) try(t *testing.T, method, path, body string) *answer {
 		request.Header.Set("If-None-Match", "*")
 	}
 
-	response, err := http.DefaultClient.Do(request)
+	response, err := p.do(request)
 	if err != nil {
 		return nil
 	}
@@ -577,6 +581,26 @@ func (p *process) try(t *testing.T, method, path, body string) *answer {
 	require.NoError(t, err)
 
 	return &answer{status: response.StatusCode, body: string(read), header: response.Header}
+}
+
+// url is path on the core, over the scheme the API is served over.
+func (p *process) url(path string) string {
+	origin := p.origin
+	if origin == "" {
+		origin = "http://"
+	}
+
+	return origin + p.addr + path
+}
+
+// do sends request with the client that trusts the core.
+func (p *process) do(request *http.Request) (*http.Response, error) {
+	client := p.client
+	if client == nil {
+		client = http.DefaultClient
+	}
+
+	return client.Do(request) //nolint:wrapcheck // the client's own error is what the test reads.
 }
 
 // handedOut holds every address freeAddr has returned in this process. The

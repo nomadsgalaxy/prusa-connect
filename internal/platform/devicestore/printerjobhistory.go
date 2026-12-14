@@ -26,7 +26,7 @@ import (
 // The comparisons that resume a page are written out and not as a row value,
 // because SQLite compiles a row-value comparison only from 3.15 and this
 // string has to render for both engines.
-const selectEndedJobsSQL = `SELECT j.printer_job_id, j.device_id, j.device_job_id, j.path, j.display_name, j.state,
+const selectEndedJobsSQL = `SELECT j.printer_job_id, j.device_id, j.device_job_id, j.path, j.display_name, j.size, j.state,
 		j.progress, j.time_remaining, j.started, j.ended, j.objects, j.outcome
 	FROM printer_job j
 	JOIN device_access a ON a.device_id = j.device_id

@@ -2,6 +2,9 @@ import { formatNumber } from '@prusa/connect-ui/i18n';
 
 import type { Spool } from '../api';
 
+/** The heaviest weight the module records, 100 kg, as `MaxWeightG` in the store. */
+export const MAX_WEIGHT_G = 100_000;
+
 /** Grams as the kilograms a person reads, one decimal at most. */
 export const kilograms = (grams: number): string =>
   formatNumber(grams / 1000, { maximumFractionDigits: 1 });

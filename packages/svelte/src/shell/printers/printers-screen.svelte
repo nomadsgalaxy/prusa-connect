@@ -355,9 +355,9 @@
   );
 </script>
 
-{#snippet addButton()}
+{#snippet addButton(compact = false)}
   <Button
-    size="lg"
+    size={compact ? 'md' : 'lg'}
     onclick={() => {
       onAdd();
     }}
@@ -385,7 +385,7 @@
   <!-- Hidden rather than left out, so the toggle stays under the pointer
        that pressed it, and a second press cannot land on add instead. -->
   <div class={retired ? 'invisible' : undefined}>
-    {@render addButton()}
+    {@render addButton(true)}
   </div>
 {/snippet}
 
@@ -445,11 +445,8 @@
   <!-- An empty fleet offers the add act in its empty state, but the retired
        printers stay reachable. The retired list offers no add, because a
        printer added there would land in the other list, and its heading says
-       which list is on screen: the cards of both look alike. The header keeps
-       the height of the large add button, so the page does not move when the
-       fleet arrives. -->
+       which list is on screen: the cards of both look alike. -->
   <PageHeader
-    class="min-h-button-large [&_[data-slot=page-header-actions]]:ms-auto"
     title={retired ? t('printers.retired.only') : t('printers.title')}
     actions={fleetIsEmpty ? retiredToggle : headerActions}
   />

@@ -115,6 +115,15 @@ func (s *walkSession) askedAbout() map[string]int {
 func arriveWalking(t *testing.T, session *walkSession, state string) (*devices, string, string) {
 	t.Helper()
 
+	return arriveCounted(t, session, &session.countedSession, state)
+}
+
+// arriveCounted is arriveWalking for any session built on a countedSession.
+func arriveCounted(
+	t *testing.T, session connectorapi.Session, counted *countedSession, state string,
+) (*devices, string, string) {
+	t.Helper()
+
 	plane := newPlane(t)
 	plane.previews = newPreviewCache(1 << 20)
 	plane.prefetchThumbnails = true
@@ -123,18 +132,21 @@ func arriveWalking(t *testing.T, session *walkSession, state string) (*devices, 
 		connectorapi.VerbSendInfo:                       {Flag: true},
 		connectorapi.VerbSendFileInfo:                   {Flag: true},
 		connectorapi.Capability(httpapi.StartPrintVerb): {Flag: true},
+		connectorapi.ArgumentKey(connectorapi.Capability(httpapi.StartPrintVerb), httpapi.StartPrintPathArgument): {
+			Flag: true, Kind: connectorapi.KindString,
+		},
 	}
 
 	host := plane.Arrivals("test", baseline, capability.NewResolver(profile.Registry{}, discard()), "")
 
-	_, err := host.Admit(t.Context(), session.identity)
+	_, err := host.Admit(t.Context(), counted.identity)
 	require.NoError(t, err)
 	require.NoError(t, host.Arrived(t.Context(), session))
-	t.Cleanup(func() { close(session.patches) })
+	t.Cleanup(func() { close(counted.patches) })
 
-	session.patches <- connectorapi.StatePatch{Path: printerStatePath, Value: json.RawMessage(`"` + state + `"`)}
+	counted.patches <- connectorapi.StatePatch{Path: printerStatePath, Value: json.RawMessage(`"` + state + `"`)}
 
-	id := plane.idOf(session.identity)
+	id := plane.idOf(counted.identity)
 	require.Eventually(t, func() bool { return plane.entries[id].idle() == (state == "IDLE") },
 		time.Second, time.Millisecond)
 

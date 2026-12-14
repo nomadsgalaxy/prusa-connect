@@ -94,6 +94,10 @@
           "flag": true,
           "kind": "string"
         },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.mesh_bed_leveling": {
           "flag": true
         },
@@ -557,6 +561,10 @@
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -1022,6 +1030,10 @@
           "flag": true,
           "kind": "string"
         },
+        "core.command.load_filament#tool": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.mesh_bed_leveling": {
           "flag": true
         },
@@ -1342,6 +1354,10 @@
         },
         "core.command.unload_filament": {
           "flag": true
+        },
+        "core.command.unload_filament#tool": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.upgrade": {
           "flag": true
@@ -1490,6 +1506,10 @@
           "flag": true,
           "kind": "string"
         },
+        "core.command.load_filament#tool": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.mesh_bed_leveling": {
           "flag": true
         },
@@ -1810,6 +1830,10 @@
         },
         "core.command.unload_filament": {
           "flag": true
+        },
+        "core.command.unload_filament#tool": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.upgrade": {
           "flag": true
@@ -2794,6 +2818,10 @@
           "flag": true,
           "kind": "string"
         },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.mesh_bed_leveling": {
           "flag": true
         },
@@ -3219,6 +3247,10 @@
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -3646,6 +3678,10 @@
           "flag": true,
           "kind": "string"
         },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.mesh_bed_leveling": {
           "flag": true
         },
@@ -4071,6 +4107,10 @@
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -4498,6 +4538,10 @@
           "flag": true,
           "kind": "string"
         },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.mesh_bed_leveling": {
           "flag": true
         },
@@ -4923,6 +4967,10 @@
         "core.command.load_filament#filament": {
           "flag": true,
           "kind": "string"
+        },
+        "core.command.load_filament#slot": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.mesh_bed_leveling": {
           "flag": true
@@ -5350,6 +5398,10 @@
           "flag": true,
           "kind": "string"
         },
+        "core.command.load_filament#tool": {
+          "flag": true,
+          "kind": "integer"
+        },
         "core.command.mesh_bed_leveling": {
           "flag": true
         },
@@ -5678,6 +5730,10 @@
         },
         "core.command.unload_filament": {
           "flag": true
+        },
+        "core.command.unload_filament#tool": {
+          "flag": true,
+          "kind": "integer"
         },
         "core.command.upgrade": {
           "flag": true

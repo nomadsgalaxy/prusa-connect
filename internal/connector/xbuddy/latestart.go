@@ -29,13 +29,31 @@ func startDeadlineOf(configured, command time.Duration) time.Duration {
 	return max(configured, command)
 }
 
+// filamentDeadline bounds how long a verb marked settlesOnFinish waits for the
+// FINISHED that ends it. An unload heats the nozzle first, and a load waits
+// for a person at the printer to pick the filament or confirm a spool's tag
+// and to push the filament in. Nothing on the firmware side bounds either.
+const filamentDeadline = 10 * time.Minute
+
+// markStarted closes the host's started mark of a verb marked settlesOnFinish,
+// on the ACCEPTED that says the printer took it. Any other verb's ACCEPTED
+// either answers it or is the SDK printer's preamble, and starts nothing.
+func (c *call) markStarted() {
+	if wireTable[c.verb].settlesOnFinish {
+		c.started.Start()
+	}
+}
+
 // deadlineFor is how long one command waits for its answer once it is written.
 func (s *Session) deadlineFor(pending *call) time.Duration {
-	if wireTable[pending.verb].answersLate {
+	switch form := wireTable[pending.verb]; {
+	case form.answersLate:
 		return s.startDeadline
+	case form.settlesOnFinish:
+		return max(filamentDeadline, s.commandDeadline)
+	default:
+		return s.commandDeadline
 	}
-
-	return s.commandDeadline
 }
 
 // quietLength is how long a quiet window lasts: the start deadline, and the

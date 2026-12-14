@@ -37,12 +37,12 @@ export interface ProjectService {
   thumbnailUrl(storage: string, path: string, index: number): string;
 }
 
-/** The mount the host puts this module's routes under. */
-const MOUNT = '/api/v1/modules/com.github.aux.prusa3d.threemf';
-
 /** The service over the client the host handed this module. */
-export const projectsOn = (client: PrusaConnect): ProjectService => {
-  const routes = bind(client);
+export const projectsOn = (
+  client: PrusaConnect,
+  namespace: string,
+): ProjectService => {
+  const routes = bind(client, namespace);
 
   return {
     project: (storage, path, signal) =>
@@ -52,7 +52,7 @@ export const projectsOn = (client: PrusaConnect): ProjectService => {
     // An `img` sends the session cookie, which is what the host's door reads
     // for a page it serves.
     thumbnailUrl: (storage, path, index) =>
-      `${client.url}${MOUNT}/project/thumbnail` +
+      `${client.url}/api/v1/modules/${namespace}/project/thumbnail` +
       `?storage=${encodeURIComponent(storage)}` +
       `&path=${encodeURIComponent(path)}&index=${String(index)}`,
   };

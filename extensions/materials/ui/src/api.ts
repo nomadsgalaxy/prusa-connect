@@ -174,7 +174,7 @@ export interface MaterialsService {
 
 /** The module's routes, bound onto the client the host handed this module. */
 export const materialsOn = (host: ModuleHost): MaterialsService => {
-  const routes = bind(host.client);
+  const routes = bind(host.client, host.namespace);
   // Every call also ends with the host's signal, so nothing this module asked
   // for carries on once the person who admitted it has left.
   const ended = (signal?: AbortSignal): AbortSignal =>

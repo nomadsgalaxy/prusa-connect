@@ -3,6 +3,7 @@
 
   import type {
     AllowedOriginsSource,
+    PrinterAddressSource,
     TimeServerSource,
     VisibilitySource,
   } from './types';
@@ -66,6 +67,26 @@
     add: () => Promise.resolve(true),
     remove: () => Promise.resolve(true),
     ...over,
+  });
+
+  const addressOf = (): PrinterAddressSource => ({
+    state: {
+      address: 'http://192.168.1.50:8080',
+      source: 'settings',
+      hosts: [
+        {
+          address: '192.168.1.10',
+          interface: 'eth0',
+          kind: 'network',
+          origin: 'http://192.168.1.10:8080',
+        },
+      ],
+      contained: false,
+    },
+    loaded: true,
+    saving: false,
+    error: undefined,
+    set: () => Promise.resolve(true),
   });
 </script>
 
@@ -190,6 +211,16 @@
   <SettingsNetworkScreen
     source={sourceOf()}
     timeServer={timeOf()}
+    origins={originsOf()}
+  />
+</Story>
+
+<Story name="With Printer Address" asChild>
+  <SettingsNetworkScreen
+    source={sourceOf()}
+    timeServer={timeOf()}
+    printerAddress={addressOf()}
+    pageAt={new URL('http://192.168.1.10:8080/settings/server/network')}
     origins={originsOf()}
   />
 </Story>

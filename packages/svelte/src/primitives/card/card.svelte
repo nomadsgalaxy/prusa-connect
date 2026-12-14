@@ -35,8 +35,9 @@
     density === 'tight' && 'gap-1 py-2',
     density === 'flush' && 'gap-0 py-0',
     density === 'panel' && 'gap-4 py-0 @[24rem]/card:gap-6',
-    tone === 'default' &&
+    (tone === 'default' || tone === 'ground') &&
       'border border-border bg-card not-dark:border-panel-outline',
+    tone === 'ground' && 'dark:bg-background',
     tone === 'critical' && 'border border-destructive bg-destructive/5',
     tone === 'attention' && 'border border-warning bg-warning/5',
     tone === 'surface' && 'bg-surface',
@@ -51,7 +52,7 @@
   @reference '../../styles/index.css';
 
   [data-settings-panel] {
-    @apply relative gap-0 overflow-clip border-0 py-0 shadow-settings-pane;
+    @apply relative gap-0 overflow-clip border-0 py-0 shadow-settings-pane ring-1 ring-border not-dark:ring-panel-outline forced-colors:border;
   }
 
   :global(.dark) [data-settings-panel] {

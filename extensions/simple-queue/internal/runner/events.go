@@ -146,9 +146,10 @@ func (r *Runner) jobStarted(ctx context.Context, device string, started event.Jo
 		}
 
 		// A print started by the server's command reports the path the
-		// command named. One started on the printer's screen reports the FAT
-		// short name, such as /usb/BRACKE~1.BGC, and the name the queue gave
-		// the file only as its display name.
+		// command named. One started on the printer's screen can still report
+		// a FAT short name, such as /usb/BRACKE~1.BGC, when the driver keeps
+		// it, and then the name the queue gave the file arrives only as its
+		// display name.
 		return q.Started(started.JobID, started.Path, started.Started) ||
 			q.Started(started.JobID, started.DisplayName, started.Started)
 	})

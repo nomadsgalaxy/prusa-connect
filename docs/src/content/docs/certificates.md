@@ -368,6 +368,6 @@ subjectAltName=IP:192.168.1.50,DNS:192.168.1.50
 
 `DNS:<ip>` is technically not a valid DNS name per RFC 5280, but CA/Browser Forum has historically tolerated it and string equality is the only check done by mbedTLS 2.x, so it works.
 
-**When to skip the workaround:** if you configure the printer with a real DNS hostname (`printer.lan`, `prusa-connect.local` with mDNS, `connect.example.com` with a real DNS server) and set `hostname=<that-name>` in the INI, you only need a `DNS:<name>` SAN. No IP fallback needed.
+**When to skip the workaround:** if you configure the printer with a real DNS hostname (`printer.lan`, `connect.example.com` with a real DNS server) and set `hostname=<that-name>` in the INI, you only need a `DNS:<name>` SAN. No IP fallback needed.
 
-**Practical recommendation:** prefer DNS hostnames (mDNS / local DNS) over IP literals when possible, IPs change with DHCP and you would need to re-generate the cert and Load Settings on every printer.
+**Practical recommendation:** prefer a name from a DNS server, or an IP address that a DHCP reservation keeps fixed, over an IP that can change with DHCP. A changed IP means a new certificate and Load Settings on every printer. A `.local` name may not resolve on the printer, because it needs mDNS, so do not rely on it.

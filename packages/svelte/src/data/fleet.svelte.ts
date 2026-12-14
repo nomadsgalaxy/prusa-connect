@@ -13,6 +13,8 @@ import type {
 import type { ReadonlyFleet } from '../domain/fleet';
 import {
   DIALOG_PATHS,
+  isActivePath,
+  isHeaterPath,
   JOB_DISPLAY_PATH,
   JOB_PATH_PATH,
   JOB_PROGRESS_PATH,
@@ -21,9 +23,11 @@ import {
   STATE_PATH,
 } from '../domain/state-paths';
 import type { Device } from '../domain/command';
+import { HeldReadings, type Reading, withHeldReadings } from './held-readings';
 import { REGISTRATION_EVENTS } from './registration-events';
 import { DEVICE_FILES_EVENTS } from './services/device';
 import { TRANSFER_EVENTS } from './services/transfers';
+import { systemTimers, type Timers } from './timers';
 
 /**
  * What the fleet needs of the SDK. A `PrusaConnect` satisfies it, and naming
@@ -63,6 +67,14 @@ export const FLEET_JOB_EVENTS: readonly EventType[] = [
 ];
 
 /**
+ * The type that carries a printer's whole issue list, in the shape the listing
+ * carries it. The row takes the list from the frame; a frame the store cannot
+ * read sends it back for the row.
+ */
+export const FLEET_ISSUES_EVENT: EventType =
+  'com.prusa.connect.device.issues.changed';
+
+/**
  * The files on their way to any printer. The fleet changes nothing on them
  * and passes them to its listeners, so the header indicator reads every
  * printer's transfers on the stream the app already holds.
@@ -87,6 +99,7 @@ export const CAMERAS_CHANGED_EVENT: EventType =
  */
 export const FLEET_STREAM_EVENTS: readonly EventType[] = [
   ...FLEET_EVENTS,
+  FLEET_ISSUES_EVENT,
   ...FLEET_JOB_EVENTS,
   ...FLEET_TRANSFER_EVENTS,
   CAMERA_FRAME_EVENT,
@@ -102,11 +115,17 @@ export const FLEET_STREAM_EVENTS: readonly EventType[] = [
 export const FLEET_STREAM_INTERVAL_MS = 1000;
 
 /**
- * The state-tree paths the fleet keeps current on its rows: the machine's own
- * state word, the print on its bed and the question it is waiting on. A frame
- * on any other path is dropped where it lands, because the rows have nowhere
- * to put a nozzle temperature and one printer's page reads those through
- * `LiveTelemetry`.
+ * How long heater readings are held before a store writes them to its rows.
+ * The server sends one window of frames at a time, so this only has to be long
+ * enough for one window to land as one write.
+ */
+export const FLEET_HEATER_WINDOW_MS = 200;
+
+/**
+ * The state-tree paths the fleet writes to its rows at once: the machine's own
+ * state word, the print on its bed and the question it is waiting on. The
+ * picked tool is written at once too (`isActivePath`), and the heaters are
+ * held (`isHeaterPath`).
  */
 const FLEET_PATHS: ReadonlySet<string> = new Set([
   STATE_PATH,
@@ -202,13 +221,6 @@ export const withdrawnOriginOf = (
   return { kind: origin.slice(0, at), id: origin.slice(at + 1) };
 };
 
-/** One reading: the path in the printer's state tree, and what it now reads. */
-interface Reading {
-  readonly path: string;
-  /** `null` is the core removing the node, which is not a reading of zero. */
-  readonly value: number | string | boolean | readonly string[] | null;
-}
-
 /**
  * Reads one telemetry frame. The core publishes no payload schema, so every
  * member is read behind a check rather than trusted (typescript.md). A frame
@@ -219,7 +231,14 @@ export const readingOf = (payload: unknown): Reading | undefined => {
   if (typeof payload !== 'object' || payload === null) return undefined;
 
   const named = payload as { path?: unknown; value?: unknown };
-  if (typeof named.path !== 'string' || !FLEET_PATHS.has(named.path)) {
+  if (
+    typeof named.path !== 'string' ||
+    !(
+      FLEET_PATHS.has(named.path) ||
+      isHeaterPath(named.path) ||
+      isActivePath(named.path)
+    )
+  ) {
     return undefined;
   }
 
@@ -242,6 +261,40 @@ export const readingOf = (payload: unknown): Reading | undefined => {
   }
 
   return undefined;
+};
+
+type IssueSeverity = NonNullable<Device['issues']>[number]['severity'];
+
+const isSeverity = (value: unknown): value is IssueSeverity =>
+  value === 'info' || value === 'warning' || value === 'error';
+
+/**
+ * The issue list an issues frame carries, or undefined when the frame holds
+ * none this reads. The core publishes no payload schema, so every entry is
+ * checked against the listing's shape rather than trusted.
+ */
+export const issuesOf = (payload: unknown): Device['issues'] | undefined => {
+  if (typeof payload !== 'object' || payload === null) return undefined;
+  const listed = (payload as { issues?: unknown }).issues;
+  if (!Array.isArray(listed)) return undefined;
+
+  const issues: NonNullable<Device['issues']> = [];
+  for (const entry of listed as unknown[]) {
+    if (typeof entry !== 'object' || entry === null) return undefined;
+    const { reason, severity, detail } = entry as {
+      reason?: unknown;
+      severity?: unknown;
+      detail?: unknown;
+    };
+    if (typeof reason !== 'string' || !isSeverity(severity)) return undefined;
+    issues.push({
+      reason,
+      severity,
+      ...(typeof detail === 'string' ? { detail } : {}),
+    });
+  }
+
+  return issues;
 };
 
 /** One print of a `Device`, which is what the fleet card draws. */
@@ -370,14 +423,22 @@ export class Fleet implements ReadonlyFleet {
   #resets = 0;
 
   readonly #identity: FleetIdentity | undefined;
+  readonly #timers: Timers;
+  readonly #heaters = new HeldReadings();
+  #heatersDue: number | undefined;
 
   /**
    * The identity is optional. Without it the fleet cannot tell who a new
    * cookie belongs to, so it never opens a stream again and shows the error.
    */
-  constructor(client: FleetClient, identity?: FleetIdentity) {
+  constructor(
+    client: FleetClient,
+    identity?: FleetIdentity,
+    timers: Timers = systemTimers,
+  ) {
     this.#client = client;
     this.#identity = identity;
+    this.#timers = timers;
   }
 
   /** Read-only by design: the collection is the server's (svelte-5.md). */
@@ -528,12 +589,38 @@ export class Fleet implements ReadonlyFleet {
     const id = deviceIdOf(event);
     if (id === undefined) return;
 
+    // The issues frame carries the whole list, so a row takes it as it is. A
+    // frame this cannot read sends the store back for the row.
+    if (event.type === FLEET_ISSUES_EVENT) {
+      const issues = issuesOf(event.payload);
+      if (issues === undefined) {
+        await this.readDevice(id);
+
+        return;
+      }
+      const at = this.#devices.findIndex((row) => row.id === id);
+      const row = this.#devices[at];
+      if (row === undefined) return;
+
+      const next = [...this.#devices];
+      next[at] = { ...row, issues };
+      this.#devices = next;
+
+      return;
+    }
+
     // A print as it runs, applied to the row it names. A frame about a
     // printer this caller cannot see, or on a path the list does not draw,
     // changes nothing and asks for nothing.
     if (FLEET_JOB_EVENTS.includes(event.type)) {
       const reading = readingOf(event.payload);
       if (reading === undefined) return;
+
+      if (isHeaterPath(reading.path)) {
+        this.#holdHeater(id, reading);
+
+        return;
+      }
 
       const at = this.#devices.findIndex((row) => row.id === id);
       const row = this.#devices[at];
@@ -547,6 +634,14 @@ export class Fleet implements ReadonlyFleet {
     }
 
     await this.readDevice(id);
+  }
+
+  #holdHeater(id: string, reading: Reading): void {
+    this.#heaters.hold(id, reading);
+    this.#heatersDue ??= this.#timers.set(() => {
+      this.#heatersDue = undefined;
+      this.#devices = withHeldReadings(this.#devices, this.#heaters.take());
+    }, FLEET_HEATER_WINDOW_MS);
   }
 
   /**
@@ -670,6 +765,9 @@ export class Fleet implements ReadonlyFleet {
   reset(): void {
     this.#resets += 1;
     this.#flight = undefined;
+    if (this.#heatersDue !== undefined) this.#timers.clear(this.#heatersDue);
+    this.#heatersDue = undefined;
+    this.#heaters.take();
     const listening = this.#listening;
     this.#listening = undefined;
     listening?.current?.close();
@@ -685,4 +783,5 @@ export class Fleet implements ReadonlyFleet {
 export const createFleet = (
   client: FleetClient,
   identity?: FleetIdentity,
-): Fleet => new Fleet(client, identity);
+  timers?: Timers,
+): Fleet => new Fleet(client, identity, timers);

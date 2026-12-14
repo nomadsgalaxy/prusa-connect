@@ -103,6 +103,6 @@
   }}
   thumbnailFor={(row: JobRow) =>
     row.path && !observeOnly.has(row.printerId)
-      ? ctx.deviceThumbnail?.(row.printerId, row.path)
+      ? ctx.deviceThumbnail?.(row.printerId, row.path, row.size)
       : undefined}
 />

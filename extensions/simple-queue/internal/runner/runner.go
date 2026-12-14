@@ -417,6 +417,9 @@ type Printer struct {
 	CanBeReady bool `json:"can_be_ready"`
 	// Free says the printer takes a print now.
 	Free bool `json:"free"`
+	// Declares says the connector told the server what its states take. When
+	// it did not, nothing here can say a job is absent, only that it may be.
+	Declares bool `json:"declares"`
 	// Ready says a person told the printer its bed is clear.
 	Ready bool `json:"ready"`
 	// Paused says the printer takes the verb that resumes a print.
@@ -490,6 +493,7 @@ func printerOf(device deviceapi.Device) Printer {
 		Connected:  device.Connected,
 		CanBeReady: slices.Contains(device.Capabilities, VerbSetReady),
 		Free:       free,
+		Declares:   device.Accepts != nil,
 		Ready:      device.Ready,
 		Paused:     slices.Contains(device.Accepts, VerbResumePrint),
 	}
@@ -790,16 +794,16 @@ func (r *Runner) PrinterFile(ctx context.Context, principal, device, file string
 	return *listing.Entry, nil
 }
 
-// Printing answers what the printer says of its print: how many seconds it
-// still takes, and how far it is in whole percent. Each is zero when it prints
-// nothing or does not say.
-func (r *Runner) Printing(ctx context.Context, device string) (int64, float64) {
-	jobs, err := r.fleet.Jobs(ctx, deviceapi.JobsParams{ID: device})
-	if err != nil || jobs.Current == nil {
-		return 0, 0
+// Current answers the print the printer reports now, or nil when it reports
+// none. principal is the person reading the queue; background reconciliation
+// uses the empty principal instead.
+func (r *Runner) Current(ctx context.Context, principal, device string) (*deviceapi.Job, error) {
+	jobs, err := r.fleet.Jobs(ctx, deviceapi.JobsParams{Principal: principal, ID: device})
+	if err != nil {
+		return nil, err
 	}
 
-	return max(jobs.Current.TimeRemaining, 0), max(jobs.Current.Progress, 0)
+	return jobs.Current, nil
 }
 
 // sourceOf is the file's path in its storage, and empty for a file already on

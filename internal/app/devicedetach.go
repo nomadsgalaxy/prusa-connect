@@ -64,11 +64,7 @@ func outliveCaller[T any](
 				return
 			}
 
-			answer <- detachedAnswer[T]{err: driverStopped(path)}
-
-			d.log.ErrorContext(relaying, "a driver stopped while relaying a file",
-				"device_id", id, "path", path, "panic", fmt.Sprint(recovered),
-				"stack", string(debug.Stack()))
+			answer <- detachedAnswer[T]{err: d.driverPanicked(relaying, id, path, recovered)}
 		}()
 
 		value, err := work(relaying)
@@ -83,4 +79,14 @@ func outliveCaller[T any](
 
 		return zero, ctx.Err()
 	}
+}
+
+// driverPanicked logs a driver panic that happened while a file moved. It
+// returns the error for the caller.
+func (d *devices) driverPanicked(ctx context.Context, id, path string, recovered any) error {
+	d.log.ErrorContext(ctx, "a driver stopped while relaying a file",
+		"device_id", id, "path", path, "panic", fmt.Sprint(recovered),
+		"stack", string(debug.Stack()))
+
+	return driverStopped(path)
 }

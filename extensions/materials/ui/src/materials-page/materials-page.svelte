@@ -18,6 +18,7 @@
     ListingNoMatch,
     ListingSkeleton,
     PageHeader,
+    SortableTableHead,
     Table,
     TableBody,
     TableHead,
@@ -29,7 +30,7 @@
 
   import AddDialog from '../add-dialog/add-dialog.svelte';
   import CustomDialog from './custom-dialog.svelte';
-  import { materialsOn } from '../api';
+  import { type ListQuery, materialsOn } from '../api';
   import { heldHost } from '../host';
   import { follow } from '../live';
   import { heldList } from '../list.svelte';
@@ -51,7 +52,25 @@
   let creatingCustom = $state(false);
   let adding = $state<{ material?: string | undefined } | undefined>(undefined);
 
-  const narrowed = $derived(Object.keys(list.query).length > 0);
+  // An order alone narrows nothing, so an empty sorted list still invites a spool.
+  const narrowed = $derived(list.filtered);
+
+  type Column = NonNullable<ListQuery['order']>;
+
+  /** How the list is sorted by a column, undefined when by another one. */
+  const directionOf = (
+    column: Column,
+  ): 'ascending' | 'descending' | undefined => {
+    if (list.query.order !== column) return undefined;
+
+    return list.query.desc === true ? 'descending' : 'ascending';
+  };
+
+  // A header sorts through the same query as the order menu, so the menu
+  // shows the order a header picked.
+  const sortBy = (column: Column, order: 'asc' | 'desc' | undefined): void => {
+    void list.narrow({ order: column, desc: order === 'desc' || undefined });
+  };
 
   const service = materialsOn(host);
   /** The filters as the module keeps them, once they are read. */
@@ -106,6 +125,14 @@
     service.keepFilters(kept(list.query)).catch(() => undefined);
   });
 </script>
+
+{#snippet heading(label: string, column: Column)}
+  <SortableTableHead
+    {label}
+    direction={directionOf(column)}
+    onSort={(order: 'asc' | 'desc' | undefined) => sortBy(column, order)}
+  />
+{/snippet}
 
 <section class="@container flex flex-col gap-4">
   <!-- Until the core answers, the actions are drawn invisible so the header keeps its height. -->
@@ -191,11 +218,11 @@
             <TableHeader class="@max-md:hidden">
               <TableRow>
                 <TableHead>{t('materials.column.colour')}</TableHead>
-                <TableHead>{t('materials.column.name')}</TableHead>
-                <TableHead>{t('materials.column.brand')}</TableHead>
-                <TableHead>{t('materials.column.type')}</TableHead>
-                <TableHead>{t('materials.column.spools')}</TableHead>
-                <TableHead>{t('materials.column.weight')}</TableHead>
+                {@render heading(t('materials.column.name'), 'name')}
+                {@render heading(t('materials.column.brand'), 'brand')}
+                {@render heading(t('materials.column.type'), 'type')}
+                {@render heading(t('materials.column.spools'), 'spools')}
+                {@render heading(t('materials.column.weight'), 'weight')}
                 <TableHead></TableHead>
               </TableRow>
             </TableHeader>

@@ -55,6 +55,7 @@ export const sizes: Record<ToggleSize, string> = {
   sm: 'h-control-height min-w-control-height px-2 text-xs',
   md: 'h-9 min-w-9 px-2.5 text-sm',
   lg: 'h-11 min-w-11 px-3 text-base',
+  field: 'h-input-height min-w-input-height px-3 text-xs',
 };
 
 // A group item's steps: the toggle's heights with 12px of inline padding at
@@ -64,5 +65,6 @@ export const itemSizes: Record<ToggleItemSize, string> = {
   sm: 'h-control-height min-w-control-height px-3 text-xs',
   md: 'h-9 min-w-9 px-3 text-sm',
   lg: 'h-11 min-w-11 px-3 text-base',
+  field: 'h-input-height min-w-input-height px-3 text-xs',
   icon: 'h-input-height min-w-input-height text-xs',
 };

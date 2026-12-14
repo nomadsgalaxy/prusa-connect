@@ -210,6 +210,7 @@ already holds.
 | 19 | `internal/app` test: `first-run.json` holds no byte of the password |
 | 22, 24 | `internal/app` test: a start with the file applies it, and a start that fails rolls back |
 | 30 | `packages/svelte` test: `localStorage` never holds the password or the code |
+| 32 | `packages/svelte` test: a move to HTTPS on the same host and port opens the address only after it answers |
 | 35 | `internal/app` test: a read-only folder is refused, and the check creates nothing |
 | 36 | `internal/app` test: both leaves verify against the authority, are ECDSA, and carry an address as IP and DNS |
 | 41 | `internal/app/config` test: every key's page exists |

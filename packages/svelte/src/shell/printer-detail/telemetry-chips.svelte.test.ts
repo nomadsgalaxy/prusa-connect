@@ -276,6 +276,27 @@ describe('TelemetryChips', () => {
     });
   });
 
+  // The firmware reads the tag of the spool on the holder only for a load
+  // that names no type, so the chip offers that load beside the types.
+  it('loads with no type so the printer reads the spool tag', async () => {
+    const onCommand = vi.fn();
+    await render(TelemetryChips, {
+      props: { telemetry: silent, device: filament, commands: { onCommand } },
+    });
+
+    await page.getByRole('button', { name: 'Material Load / unload' }).click();
+    await (
+      await openSurface()
+    )
+      .getByRole('button', { name: 'Let the printer pick' })
+      .click();
+
+    expect(onCommand).toHaveBeenCalledWith(
+      'core.command.load_filament',
+      undefined,
+    );
+  });
+
   // A driver whose load verb takes no type loads whatever the printer asks
   // for, so a type picker there would promise what the printer ignores.
   it('offers a plain load where the verb declares no filament argument', async () => {
@@ -304,6 +325,270 @@ describe('TelemetryChips', () => {
       'core.command.load_filament',
       undefined,
     );
+  });
+
+  // With an MMU on, the firmware loads only the slot it is sent, so the
+  // load names the slot picked. An unload takes no slot.
+  it('loads the MMU slot picked from the material chip', async () => {
+    const onCommand = vi.fn();
+    const material = (abbreviation: string) => ({
+      package: { material: { abbreviation } },
+    });
+    await render(TelemetryChips, {
+      props: {
+        telemetry: silent,
+        device: {
+          ...filament,
+          capabilities: [
+            ...filament.capabilities,
+            'core.command.load_filament#slot',
+          ],
+          tools: {
+            tool_count: 1,
+            tools: {
+              '0': { active: true, feeder: { slot_count: 3 } },
+              '0.0': {
+                active: true,
+                material_package_instance: material('PLA'),
+              },
+              '0.1': null,
+              '0.2': { active: false },
+            },
+          },
+        },
+        commands: { onCommand },
+      },
+    });
+
+    await page.getByRole('button', { name: 'Material Load / unload' }).click();
+    const surface = await openSurface();
+    await expect
+      .element(surface.getByRole('radio', { name: 'Slot 2' }))
+      .not.toBeInTheDocument();
+    await surface.getByRole('radio', { name: 'Slot 3' }).click();
+    await surface.getByRole('button', { name: 'PETG' }).click();
+
+    expect(onCommand).toHaveBeenCalledWith('core.command.load_filament', {
+      filament: 'PETG',
+      slot: '2',
+    });
+
+    await page.getByRole('button', { name: 'Material Load / unload' }).click();
+    await (
+      await openSurface()
+    )
+      .getByRole('button', { name: 'Unload filament' })
+      .click();
+
+    expect(onCommand).toHaveBeenLastCalledWith(
+      'core.command.unload_filament',
+      undefined,
+    );
+  });
+
+  // A tool changer loads and unloads the head picked, the active one first.
+  it('loads and unloads the head picked on a tool changer', async () => {
+    const onCommand = vi.fn();
+    await render(TelemetryChips, {
+      props: {
+        telemetry: silent,
+        device: {
+          ...filament,
+          capabilities: [
+            ...filament.capabilities,
+            'core.command.load_filament#tool',
+            'core.command.unload_filament#tool',
+          ],
+          state: {
+            ...filament.state,
+            '/tools/1/active': true,
+            '/tools/1/nozzle_temp': 30,
+          },
+        },
+        commands: { onCommand },
+      },
+    });
+
+    await page.getByRole('button', { name: 'Material Load / unload' }).click();
+    const surface = await openSurface();
+    await expect
+      .element(surface.getByRole('radio', { name: 'Tool 2' }))
+      .toBeChecked();
+    await surface.getByRole('button', { name: 'Unload filament' }).click();
+
+    expect(onCommand).toHaveBeenCalledWith('core.command.unload_filament', {
+      tool: '1',
+    });
+
+    await page.getByRole('button', { name: 'Material Load / unload' }).click();
+    const again = await openSurface();
+    await again.getByRole('radio', { name: 'Tool 1' }).click();
+    await again.getByRole('button', { name: 'ASA' }).click();
+
+    expect(onCommand).toHaveBeenLastCalledWith('core.command.load_filament', {
+      filament: 'ASA',
+      tool: '0',
+    });
+  });
+
+  describe('on an MMU', () => {
+    const material = (abbreviation: string) => ({
+      package: { material: { abbreviation } },
+    });
+    // Three slots. The one in use is the third, unless a test says otherwise.
+    const mmu = (id: string, active = '0.2') => ({
+      ...filament,
+      id,
+      capabilities: [
+        ...filament.capabilities,
+        'core.command.load_filament#slot',
+      ],
+      tools: {
+        tool_count: 1,
+        tools: {
+          '0': { active: true, feeder: { slot_count: 3 } },
+          '0.0': {
+            active: active === '0.0',
+            material_package_instance: material('PLA'),
+          },
+          '0.1': { active: active === '0.1' },
+          '0.2': { active: active === '0.2' },
+        },
+      },
+    });
+    const openFilament = async () => {
+      await page
+        .getByRole('button', { name: 'Material Load / unload' })
+        .click();
+
+      return openSurface();
+    };
+
+    // The toggle opens on the slot the printer feeds from, as the head
+    // picker opens on the active head.
+    it('loads the slot in use when no slot was picked', async () => {
+      const onCommand = vi.fn();
+      await render(TelemetryChips, {
+        props: { telemetry: silent, device: mmu('a'), commands: { onCommand } },
+      });
+
+      const surface = await openFilament();
+      await expect
+        .element(surface.getByRole('radio', { name: 'Slot 3' }))
+        .toBeChecked();
+      await surface.getByRole('button', { name: 'PETG' }).click();
+
+      expect(onCommand).toHaveBeenCalledWith('core.command.load_filament', {
+        filament: 'PETG',
+        slot: '2',
+      });
+    });
+
+    // The page keeps this component when the reader moves to another
+    // printer, so a pick made on one printer must not load the other.
+    it('forgets the slot picked when the printer changes', async () => {
+      const onCommand = vi.fn();
+      const { rerender } = await render(TelemetryChips, {
+        props: { telemetry: silent, device: mmu('a'), commands: { onCommand } },
+      });
+
+      await (
+        await openFilament()
+      )
+        .getByRole('radio', { name: 'Slot 2' })
+        .click();
+      await userEvent.keyboard('{Escape}');
+
+      await rerender({
+        telemetry: silent,
+        device: mmu('b', '0.0'),
+        commands: { onCommand },
+      });
+      await (
+        await openFilament()
+      )
+        .getByRole('button', { name: 'PETG' })
+        .click();
+
+      expect(onCommand).toHaveBeenCalledWith('core.command.load_filament', {
+        filament: 'PETG',
+        slot: '0',
+      });
+    });
+  });
+
+  // A load holds the printer until it finishes, which may wait for a person
+  // at the printer, so the chip says so and holds the other buttons.
+  it('says a load is running and sends nothing until it ends', async () => {
+    const onCommand = vi.fn();
+    const { rerender } = await render(TelemetryChips, {
+      props: {
+        telemetry: silent,
+        device: filament,
+        commands: {
+          onCommand,
+          sending: true,
+          pending: 'core.command.load_filament',
+        },
+      },
+    });
+
+    await page.getByRole('button', { name: /Loading filament/ }).click();
+    const surface = await openSurface();
+    await expect
+      .element(surface.getByText(/The printer may be waiting for you/))
+      .toBeVisible();
+    const petg = surface.getByRole('button', { name: 'PETG' });
+    await expect.element(petg).toBeDisabled();
+    await petg.click({ force: true });
+    await surface
+      .getByRole('button', { name: 'Unload filament' })
+      .click({ force: true });
+
+    expect(onCommand).not.toHaveBeenCalled();
+
+    // The printer refused the load, or it ended: the store lets go.
+    await userEvent.keyboard('{Escape}');
+    await rerender({
+      telemetry: silent,
+      device: filament,
+      commands: { onCommand },
+    });
+    await (
+      await (async () => {
+        await page
+          .getByRole('button', { name: 'Material Load / unload' })
+          .click();
+
+        return openSurface();
+      })()
+    )
+      .getByRole('button', { name: 'PETG' })
+      .click();
+
+    expect(onCommand).toHaveBeenCalledOnce();
+  });
+
+  // Prusa Connect sends a load only to a printer that is not busy, and a
+  // busy printer would run it as soon as it is free.
+  it('holds a load while the printer is busy', async () => {
+    const onCommand = vi.fn();
+    await render(TelemetryChips, {
+      props: {
+        telemetry: silent,
+        device: { ...filament, state: { ...filament.state, '/state': 'BUSY' } },
+        commands: { onCommand },
+      },
+    });
+
+    await page.getByRole('button', { name: 'Material Load / unload' }).click();
+    const surface = await openSurface();
+    await expect
+      .element(surface.getByRole('button', { name: 'PETG' }))
+      .toBeDisabled();
+    await expect
+      .element(surface.getByRole('button', { name: 'Unload filament' }))
+      .toBeDisabled();
   });
 
   it('unloads the filament from the material chip', async () => {

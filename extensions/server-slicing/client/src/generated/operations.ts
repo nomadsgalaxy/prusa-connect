@@ -150,19 +150,51 @@ export interface Operations {
   ): Promise<operations["upload-job"]["responses"][202]["content"]["application/json"]>;
 }
 
-/** bindOperations closes every operation over the transport that sends it. */
-export function bindOperations(transport: Transport): Operations {
+/** The mount every path of operationTable starts with. */
+const generatedMount = "/api/v1/modules/com.github.aux.prusa3d.server-slicing/";
+
+// A module namespace is two or more DNS-1123 labels joined by dots: lowercase
+// letters, digits and inner hyphens, at most 63 bytes each.
+const namespacePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+// routeTo returns the function that sends an operation to the mount of the
+// namespace. The path parameters are filled by the transport, after it.
+function routeTo(namespace: string | undefined): (operation: Operation) => Operation {
+  if (namespace === undefined) return (operation) => operation;
+  if (namespace.length > 96 || !namespacePattern.test(namespace)) {
+    throw new Error(
+      `bindOperations: ${JSON.stringify(namespace)} is not a module namespace, ` +
+        "which is two or more lowercase DNS labels joined by dots",
+    );
+  }
+  const mount = `/api/v1/modules/${namespace}/`;
+  if (mount === generatedMount) return (operation) => operation;
+  return (operation) => ({
+    ...operation,
+    path: mount + operation.path.slice(generatedMount.length),
+  });
+}
+
+/**
+ * bindOperations closes every operation over the transport that sends it.
+ * A module installed under another namespace than the one its paths were
+ * generated for passes it, and each request then goes to that mount. A
+ * value that is not a module namespace throws.
+ */
+export function bindOperations(transport: Transport, namespace?: string): Operations {
+  const route = routeTo(namespace);
+
   return {
-    cancelJob: (request, signal) => transport.call(operationTable["cancel-job"], request, signal),
-    installSlicer: (request, signal) => transport.call(operationTable["install-slicer"], request, signal),
-    listJobs: (request = {}, signal) => transport.call(operationTable["list-jobs"], request, signal),
-    listSlicers: (request = {}, signal) => transport.call(operationTable["list-slicers"], request, signal),
-    pinSlicer: (request, signal) => transport.call(operationTable["pin-slicer"], request, signal),
-    readJob: (request, signal) => transport.call(operationTable["read-job"], request, signal),
-    readStatus: (request = {}, signal) => transport.call(operationTable["read-status"], request, signal),
-    refreshSlicers: (request = {}, signal) => transport.call(operationTable["refresh-slicers"], request, signal),
-    removeSlicer: (request, signal) => transport.call(operationTable["remove-slicer"], request, signal),
-    submitJob: (request, signal) => transport.call(operationTable["submit-job"], request, signal),
-    uploadJob: (request, signal) => transport.call(operationTable["upload-job"], request, signal),
+    cancelJob: (request, signal) => transport.call(route(operationTable["cancel-job"]), request, signal),
+    installSlicer: (request, signal) => transport.call(route(operationTable["install-slicer"]), request, signal),
+    listJobs: (request = {}, signal) => transport.call(route(operationTable["list-jobs"]), request, signal),
+    listSlicers: (request = {}, signal) => transport.call(route(operationTable["list-slicers"]), request, signal),
+    pinSlicer: (request, signal) => transport.call(route(operationTable["pin-slicer"]), request, signal),
+    readJob: (request, signal) => transport.call(route(operationTable["read-job"]), request, signal),
+    readStatus: (request = {}, signal) => transport.call(route(operationTable["read-status"]), request, signal),
+    refreshSlicers: (request = {}, signal) => transport.call(route(operationTable["refresh-slicers"]), request, signal),
+    removeSlicer: (request, signal) => transport.call(route(operationTable["remove-slicer"]), request, signal),
+    submitJob: (request, signal) => transport.call(route(operationTable["submit-job"]), request, signal),
+    uploadJob: (request, signal) => transport.call(route(operationTable["upload-job"]), request, signal),
   };
 }

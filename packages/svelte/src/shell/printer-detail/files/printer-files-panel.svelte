@@ -126,8 +126,44 @@
   const deleteVerb = (entry: PrinterFileEntry): string =>
     entry.folder ? DELETE_FOLDER : DELETE_FILE;
 
+  // Delete is never hidden: a refused one says why. The printer's own refusal
+  // comes first, then the file's.
+  const deleteRefusalOf = (entry: PrinterFileEntry): CommandControl => {
+    const control = commandControl(project(deleteVerb(entry)));
+    if (control === undefined)
+      return {
+        disabled: true,
+        reason: t(
+          entry.folder
+            ? 'printerDetailFiles.delete.unsupportedFolder'
+            : 'printerDetailFiles.delete.unsupportedFile',
+        ),
+      };
+    if (control.disabled) return control;
+    if (entry.read_only)
+      return {
+        disabled: true,
+        reason: t(
+          entry.folder
+            ? 'printerDetailFiles.delete.readOnlyFolder'
+            : 'printerDetailFiles.delete.readOnlyFile',
+        ),
+      };
+
+    return control;
+  };
+
+  // A command still on its way refuses a Delete the printer and the file allow.
+  const deleteControl = (entry: PrinterFileEntry): CommandControl => {
+    const control = deleteRefusalOf(entry);
+
+    return !control.disabled && commands.sending === true
+      ? { disabled: true, reason: t('printerDetailFiles.delete.sending') }
+      : control;
+  };
+
   const canDelete = (entry: PrinterFileEntry): boolean =>
-    !entry.read_only && allows(deleteVerb(entry));
+    !deleteControl(entry).disabled;
 
   const refusal = $derived(
     files.filesError === undefined
@@ -337,6 +373,19 @@
     revealed.filter((entry) => selection.has(entry.path)),
   );
   const deletable = $derived(pickedEntries.filter(canDelete));
+  // One reason is said as it is; several are summed up. A send in flight
+  // disables the bar's Delete but has no reason of its own here.
+  const deleteRefusal = $derived.by(() => {
+    const refusals = pickedEntries.map(deleteRefusalOf);
+    if (refusals.length === 0 || refusals.some((control) => !control.disabled))
+      return undefined;
+    const reasons = new Set(refusals.map((control) => control.reason));
+    const [only] = reasons;
+
+    return reasons.size === 1 && only !== undefined
+      ? only
+      : t('printerDetailFiles.delete.noneSelected');
+  });
 
   // This answers the folder that holds a path. A write to the path changes
   // that folder.
@@ -496,7 +545,7 @@
     isFirmware,
     isModel,
     canFlash,
-    canDelete,
+    deleteControl,
     shows,
     selection,
     discloses: () => discloses,
@@ -594,6 +643,7 @@
         <PrinterFilesToolbar
           {selection}
           {deletable}
+          {deleteRefusal}
           {query}
           {drives}
           {drive}

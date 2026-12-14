@@ -1,6 +1,8 @@
 package app
 
 import (
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
+	"github.com/prusa3d/prusa-connect/internal/discovery"
 )
 
 // TestAFolderIsCheckedWithoutBeingCreated holds rule 35 of ADR-20261015-ejz: a folder
@@ -81,14 +84,39 @@ func TestAReadOnlyFolderIsRefused(t *testing.T) {
 func TestTheBannerNamesWhereToOpenTheWizard(t *testing.T) {
 	t.Parallel()
 
-	everywhere := browserAddresses(config.Listener{Addr: ":8080"})
-	require.NotEmpty(t, everywhere)
-	require.Equal(t, "http://localhost:8080", everywhere[0])
-	require.LessOrEqual(t, len(everywhere), maxAnnouncedAddresses+1)
+	names := []string{"printbox", "10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"}
+
+	everywhere := browserAddresses(config.Listener{Addr: ":8080"}, names)
+	require.Equal(t, []string{
+		"http://localhost:8080", "http://10.0.0.1:8080", "http://10.0.0.2:8080", "http://10.0.0.3:8080",
+	}, everywhere)
+	require.Len(t, everywhere, maxAnnouncedAddresses+1)
 
 	bound := browserAddresses(config.Listener{
 		Addr: "192.168.1.10:9090",
 		TLS:  config.TLS{Certificate: "/c.pem", Key: "/k.pem"},
-	})
+	}, names)
 	require.Equal(t, []string{"https://192.168.1.10:9090"}, bound)
+}
+
+// TestTheRankedAddressesDecideTheNamesAndTheBanner is the order a certificate
+// and the banner take from the ranking: the adapter the route leaves through
+// first, a WSL switch after it, and every address still there.
+func TestTheRankedAddressesDecideTheNamesAndTheBanner(t *testing.T) {
+	t.Parallel()
+
+	up := net.FlagUp | net.FlagBroadcast | net.FlagMulticast
+	ranked := addressStrings(discovery.RankHostInterfaces([]discovery.HostInterface{
+		{Name: "vEthernet (WSL)", Flags: up, Prefixes: []netip.Prefix{netip.MustParsePrefix("172.22.16.1/20")}},
+		{Name: "Ethernet", Flags: up, Prefixes: []netip.Prefix{netip.MustParsePrefix("192.168.10.23/24")}},
+	}, netip.MustParseAddr("192.168.10.23")))
+
+	require.Equal(t, []string{"192.168.10.23", "172.22.16.1"}, ranked)
+
+	names := suggestedFor("Printbox.example.org", ranked)
+	require.Equal(t, []string{"printbox", "printbox.local", "192.168.10.23", "172.22.16.1"}, names)
+
+	require.Equal(t,
+		[]string{"http://localhost:8080", "http://192.168.10.23:8080", "http://172.22.16.1:8080"},
+		browserAddresses(config.Listener{Addr: ":8080"}, names))
 }

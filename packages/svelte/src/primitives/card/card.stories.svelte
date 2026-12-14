@@ -95,8 +95,9 @@
 </Story>
 
 <Story name="Tones" asChild>
-  <div class="grid gap-4 @md:grid-cols-3">
+  <div class="grid gap-4 @md:grid-cols-4">
     <Card tone="default"><CardContent>Default</CardContent></Card>
+    <Card tone="ground"><CardContent>Ground</CardContent></Card>
     <Card tone="attention"><CardContent>Attention</CardContent></Card>
     <Card tone="critical"><CardContent>Critical</CardContent></Card>
   </div>
@@ -121,5 +122,15 @@
 <Story name="Panel" asChild>
   <Card class="w-80" density="panel" radius="md">
     <CardContent class="py-6">Ready to print</CardContent>
+  </Card>
+</Story>
+
+<Story name="Settings panel" asChild>
+  <Card data-settings-panel>
+    <CardHeader>
+      <CardTitle>API tokens</CardTitle>
+      <CardAction><Button>New token</Button></CardAction>
+    </CardHeader>
+    <CardContent>Tokens let applications connect to this server.</CardContent>
   </Card>
 </Story>

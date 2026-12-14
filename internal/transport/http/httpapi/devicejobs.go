@@ -25,7 +25,7 @@ import (
 type DeviceJobSummary struct {
 	ID          string `json:"id"            doc:"The print's identity, a version 7 UUID this server gives each print. It is the same id the jobs route reports. It is empty for a print the machine began since this server last wrote its records, which takes up to two seconds."`
 	DeviceJobID string `json:"device_job_id" doc:"The job number the machine issued, as the machine spells it. It is not unique: a machine reuses its numbers after a firmware reset and when its counter wraps."`
-	Path        string `json:"path"          doc:"The file on the machine's own storage, as the machine spells it. It is empty until the machine has said what it is printing."`
+	Path        string `json:"path"          doc:"The file on the machine's own storage, as the machine's driver names it for a print start, the same path the jobs route reports. It is empty until the machine has said what it is printing."`
 	DisplayName string `json:"display_name"  doc:"What the machine shows on its screen for the file, which is not always the last segment of the path."`
 
 	// State is the machine's own word and carries no enum. The states belong to
@@ -55,11 +55,12 @@ type JobObject struct {
 // DeviceJob is one print as the record store holds it: what was printed, the
 // last reading taken while it ran, and when it ran.
 type DeviceJob struct {
-	ID          string `json:"id"            doc:"The print's identity, a version 7 UUID this server gives each print. A print that reuses a job number the machine issued before is a print of its own with an id of its own."`
-	DeviceJobID string `json:"device_job_id" doc:"The job number the machine issued, as the machine spells it. It is not unique: a machine reuses its numbers after a firmware reset and when its counter wraps."`
-	DeviceID    string `json:"device_id"     doc:"The device the print ran on, as the listing reports it."`
-	Path        string `json:"path"          doc:"The file on the machine's own storage, as the machine spells it."`
-	DisplayName string `json:"display_name"  doc:"What the machine shows on its screen for the file."`
+	ID          string `json:"id"             doc:"The print's identity, a version 7 UUID this server gives each print. A print that reuses a job number the machine issued before is a print of its own with an id of its own."`
+	DeviceJobID string `json:"device_job_id"  doc:"The job number the machine issued, as the machine spells it. It is not unique: a machine reuses its numbers after a firmware reset and when its counter wraps."`
+	DeviceID    string `json:"device_id"      doc:"The device the print ran on, as the listing reports it."`
+	Path        string `json:"path"           doc:"The file on the machine's own storage, as the machine's driver names it for a print start. A Buddy printer reports a file on a FAT drive by its short file name (for example /usb/PART~1.GCO), and another file can take that name later. So its driver ends the path in the file's long name. It keeps the short name when the long name is not a plain file name, or when the long path is over the 103 bytes the printer takes. A row keeps the path it was written with."`
+	DisplayName string `json:"display_name"   doc:"What the machine shows on its screen for the file."`
+	Size        int64  `json:"size,omitempty" doc:"The file's length in bytes, as the machine reported it with the path. With the shown name it names the file: a page passes it to the picture and to the print start, so a file of another length at the path is not shown and not started. Absent for a machine that reports none and for a print recorded before this server kept it."`
 
 	State string `json:"state" doc:"The machine's own word for what the print was doing when this row was last written. Read it as an open value: the states belong to the device kind that declares them."`
 

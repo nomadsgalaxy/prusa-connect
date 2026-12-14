@@ -8,6 +8,7 @@ package xbuddy
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -574,7 +575,130 @@ func TestAJobNamesTheFileByItsLongName(t *testing.T) {
 	printer.text(t, `{"event":"JOB_INFO","state":"PRINTING",`+
 		`"data":{"state":"PRINTING","path":"/usb/1A_PET~7.GCO","job_id":12,`+
 		`"display_name":"1A_PETG_0.4n_0.2mm_XL_5h.bgcode"}}`)
-	printer.awaitDialogTree(t, map[string]string{jobDisplayPath: `"1A_PETG_0.4n_0.2mm_XL_5h.bgcode"`})
+	printer.awaitDialogTree(t, map[string]string{
+		jobDisplayPath: `"1A_PETG_0.4n_0.2mm_XL_5h.bgcode"`,
+		jobPathPath:    `"/usb/1A_PETG_0.4n_0.2mm_XL_5h.bgcode"`,
+	})
+}
+
+// Only display_name names the printed file. A display key, which no Buddy
+// firmware sends, is shown as the job's name and does not rename its path.
+func TestAJobPathIsNotNamedByDisplay(t *testing.T) {
+	t.Parallel()
+
+	printer := standHostile(t)
+
+	printer.text(t, `{"event":"JOB_INFO","state":"PRINTING","job_id":12,`+
+		`"data":{"state":"PRINTING","display":"Spacer, second try","path":"/usb/SPACER~1.BGC"}}`)
+	printer.awaitDialogTree(t, map[string]string{
+		jobPathPath:    `"/usb/SPACER~1.BGC"`,
+		jobDisplayPath: `"Spacer, second try"`,
+	})
+}
+
+// JOB_INFO carries the printed file's length beside its path when the firmware
+// could read the file, in the order src/connect/render.cpp writes the fields.
+// The length rides with the path: a frame that ends the print names no file and
+// keeps it, and a path that comes without a length writes null, so the last
+// print's length never names the next print's file.
+func TestAJobCarriesTheFileSizeWithItsPath(t *testing.T) {
+	t.Parallel()
+
+	printer := standHostile(t)
+
+	printer.text(t, `{"event":"JOB_INFO","state":"PRINTING","job_id":12,`+
+		`"data":{"state":"PRINTING","size":4815162,"m_timestamp":1765100000,`+
+		`"display_name":"spacer.bgcode","path":"/usb/SPACER~1.BGC"}}`)
+	printer.awaitDialogTree(t, map[string]string{
+		jobPathPath:              `"/usb/spacer.bgcode"`,
+		connectorapi.JobSizePath: `4815162`,
+	})
+
+	printer.text(t, `{"event":"JOB_INFO","state":"IDLE","job_id":12,"data":{"state":"FINISHED"}}`)
+	printer.text(t, `{"state":"IDLE","temp_nozzle":201}`)
+	printer.awaitDialogTree(t, map[string]string{"/tools/0/nozzle_temp": "201"})
+
+	if held := printer.dialogValue(connectorapi.JobSizePath); held != `4815162` {
+		t.Errorf("%s reads %s after a frame that named no file, want 4815162", connectorapi.JobSizePath, held)
+	}
+
+	printer.text(t, `{"event":"JOB_INFO","state":"PRINTING","job_id":13,`+
+		`"data":{"state":"PRINTING","display_name":"tangle.bgcode","path":"/usb/TANGLE~1.BGC"}}`)
+	printer.awaitDialogTree(t, map[string]string{
+		jobPathPath:              `"/usb/tangle.bgcode"`,
+		connectorapi.JobSizePath: `null`,
+	})
+}
+
+// A size that is not a whole number above zero is no size, and the rest of the
+// frame still counts: the path, the shown name and the state are written.
+func TestAJobSizeThatIsNotANumberIsNoSize(t *testing.T) {
+	t.Parallel()
+
+	printer := standHostile(t)
+
+	printer.text(t, `{"event":"JOB_INFO","state":"PRINTING","job_id":12,`+
+		`"data":{"state":"PRINTING","size":4815162,"display_name":"spacer.bgcode","path":"/usb/SPACER~1.BGC"}}`)
+	printer.awaitDialogTree(t, map[string]string{connectorapi.JobSizePath: `4815162`})
+
+	printer.text(t, `{"event":"JOB_INFO","state":"PRINTING","job_id":13,`+
+		`"data":{"state":"PRINTING","size":"big","display_name":"tangle.bgcode","path":"/usb/TANGLE~1.BGC"}}`)
+	printer.awaitDialogTree(t, map[string]string{
+		jobPathPath:              `"/usb/tangle.bgcode"`,
+		jobDisplayPath:           `"tangle.bgcode"`,
+		connectorapi.JobSizePath: `null`,
+	})
+
+	printer.text(t, `{"event":"JOB_INFO","state":"PRINTING","job_id":14,`+
+		`"data":{"state":"PRINTING","size":7,"display_name":"cube.bgcode","path":"/usb/CUBE~1.BGC"}}`)
+	printer.awaitDialogTree(t, map[string]string{connectorapi.JobSizePath: `7`})
+
+	printer.text(t, `{"event":"JOB_INFO","state":"PRINTING","job_id":15,`+
+		`"data":{"state":"PRINTING","size":0,"display_name":"empty.bgcode","path":"/usb/EMPTY~1.BGC"}}`)
+	printer.awaitDialogTree(t, map[string]string{
+		jobPathPath:              `"/usb/empty.bgcode"`,
+		connectorapi.JobSizePath: `null`,
+	})
+}
+
+// The printed file's path ends in its long name, because the short file name
+// (for example `/usb/SPACER~1.BGC`) can belong to another file after a USB
+// stick swap. The reported path stays
+// where the long one is not a file name or would not fit a print start.
+func TestAJobPathEndsInTheLongName(t *testing.T) {
+	t.Parallel()
+
+	long := "spacer test v2_0.4n_0.1mm_PETG,PETG,PLA_XLIS_14h59m.bgcode"
+	tooLong := strings.Repeat("a", maxStartPathBytes-len("/usb/")-len(".bgcode")+1) + ".bgcode"
+	fits := strings.Repeat("a", maxStartPathBytes-len("/usb/")-len(".bgcode")) + ".bgcode"
+
+	cases := []struct {
+		name, printed, shown, want string
+	}{
+		{"a short name in the root", "/usb/SPACER~1.BGC", long, "/usb/" + long},
+		{"a short name in a folder", "/usb/PRINTS~1/SPACER~1.BGC", long, "/usb/PRINTS~1/" + long},
+		{"a name the machine did not shorten", "/usb/tangle.bgcode", "tangle.bgcode", "/usb/tangle.bgcode"},
+		{"a long path of exactly the most a print start takes", "/usb/AAAAAA~1.BGC", fits, "/usb/" + fits},
+		{"a long path over the most a print start takes", "/usb/AAAAAA~1.BGC", tooLong, "/usb/AAAAAA~1.BGC"},
+		{"no name shown", "/usb/SPACER~1.BGC", "", "/usb/SPACER~1.BGC"},
+		{"no file", "", long, ""},
+		{"a shown name that is a path", "/usb/SPACER~1.BGC", "../x.bgcode", "/usb/SPACER~1.BGC"},
+		{"a shown name with a backslash", "/usb/SPACER~1.BGC", `..\x.bgcode`, "/usb/SPACER~1.BGC"},
+		{"a shown name that is the folder", "/usb/SPACER~1.BGC", ".", "/usb/SPACER~1.BGC"},
+		{"a shown name that is the parent", "/usb/SPACER~1.BGC", "..", "/usb/SPACER~1.BGC"},
+		{"a shown name with a NUL", "/usb/SPACER~1.BGC", "x\x00.bgcode", "/usb/SPACER~1.BGC"},
+		{"a shown name with a line break", "/usb/SPACER~1.BGC", "x\n.bgcode", "/usb/SPACER~1.BGC"},
+	}
+
+	for _, one := range cases {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := jobFile(one.printed, one.shown); got != one.want {
+				t.Errorf("jobFile(%q, %q) = %q, want %q", one.printed, one.shown, got, one.want)
+			}
+		})
+	}
 }
 
 func TestALongMoveOverAPrintDoesNotPauseTheJobState(t *testing.T) {

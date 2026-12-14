@@ -15,6 +15,7 @@ import {
   DeviceStates,
   DiscoveryVisibility,
   AllowedOrigins,
+  PrinterAddressStore,
   TimeServerSwitch,
   Fleet,
   FleetListing,
@@ -75,6 +76,7 @@ export const appContext = (
     discovery: new DiscoveryVisibility(client),
     timeServer: new TimeServerSwitch(client),
     allowedOrigins: new AllowedOrigins(client),
+    printerAddress: new PrinterAddressStore(client),
     health: new ServerHealth(client),
     maintenance: new Maintenance(client, undefined, {
       upgrades: () => settings.upgrades,

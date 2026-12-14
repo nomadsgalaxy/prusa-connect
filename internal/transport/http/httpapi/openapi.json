@@ -465,7 +465,7 @@
             "type": "boolean"
           },
           "max_upload_bytes": {
-            "description": "The largest file, in bytes, this server's storages take in one upload. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.",
+            "description": "The largest file, in bytes, this server takes in one upload, to a storage or straight to a printer. It is core.api.max_upload_size, so a page can refuse a larger file before sending it.",
             "format": "int64",
             "readOnly": true,
             "type": "integer"
@@ -3301,13 +3301,18 @@
             "type": "string"
           },
           "path": {
-            "description": "The file on the machine's own storage, as the machine spells it.",
+            "description": "The file on the machine's own storage, as the machine's driver names it for a print start. A Buddy printer reports a file on a FAT drive by its short file name (for example /usb/PART~1.GCO), and another file can take that name later. So its driver ends the path in the file's long name. It keeps the short name when the long name is not a plain file name, or when the long path is over the 103 bytes the printer takes. A row keeps the path it was written with.",
             "type": "string"
           },
           "progress": {
             "description": "How far the print had got when this row was last written, in whole percent. A print that finished reads 100 and one that was interrupted keeps the figure it was interrupted at.",
             "format": "double",
             "type": "number"
+          },
+          "size": {
+            "description": "The file's length in bytes, as the machine reported it with the path. With the shown name it names the file: a page passes it to the picture and to the print start, so a file of another length at the path is not shown and not started. Absent for a machine that reports none and for a print recorded before this server kept it.",
+            "format": "int64",
+            "type": "integer"
           },
           "started": {
             "description": "When this server first saw the print.",
@@ -3399,7 +3404,7 @@
             ]
           },
           "path": {
-            "description": "The file on the machine's own storage, as the machine spells it. It is empty until the machine has said what it is printing.",
+            "description": "The file on the machine's own storage, as the machine's driver names it for a print start, the same path the jobs route reports. It is empty until the machine has said what it is printing.",
             "type": "string"
           },
           "progress": {
@@ -3760,13 +3765,19 @@
             "type": "boolean"
           },
           "path": {
-            "description": "The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed.",
+            "description": "The file on the printer, storage-prefixed and relative, such as usb/bracket.bgcode. With a storage it is where the file lands; without one it is the file that is printed. Where a file lands, a path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
             "maxLength": 1024,
             "type": "string"
           },
           "replace": {
             "description": "With a storage, delete the file the printer holds at path before sending this one. Without it any file there other than this server's unchanged copy of the same stored file is refused with core.printer/FILE_NAME_TAKEN, so a page can ask the person first.",
             "type": "boolean"
+          },
+          "size": {
+            "description": "Without a storage, the length in bytes the printer's file must have, such as the size a print's record carries. A file of another length and a file the printer reports as not found are refused with core.storage/FILE_NOT_FOUND and not started. Any other refusal from the printer is answered as the printer gave it. Refused together with storage.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           },
           "source": {
             "description": "The file's path inside that storage, relative to its root. Required with storage and refused without it. A temporary copy is deleted as it is for a send.",
@@ -4241,7 +4252,7 @@
             "type": "string"
           },
           "source": {
-            "description": "The file's path inside that storage.",
+            "description": "The file's path inside that storage. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "started_at": {
@@ -4254,7 +4265,7 @@
             "type": "string"
           },
           "storage": {
-            "description": "The storage resource the file came from.",
+            "description": "The storage resource the file came from. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "transfer_id": {
@@ -4286,7 +4297,7 @@
             "type": "boolean"
           },
           "path": {
-            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode.",
+            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
             "maxLength": 1024,
             "type": "string"
           },
@@ -8880,6 +8891,83 @@
         ],
         "type": "object"
       },
+      "PrinterAddressHost": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "An IPv4 address of this machine.",
+            "examples": [
+              "192.168.1.10"
+            ],
+            "type": "string"
+          },
+          "interface": {
+            "description": "The name the operating system gives the network interface that holds the address.",
+            "examples": [
+              "eth0"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the interface is: network for a LAN or Wi-Fi adapter a printer may be on, virtual for a host-only network of a container or a virtual machine, tunnel for a VPN or an overlay.",
+            "enum": [
+              "network",
+              "virtual",
+              "tunnel"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "description": "The origin a printer dials at this address: the scheme and port of the listener printers use, which is their own when they have one and the API's otherwise. Absent when that listener does not answer at this address: it is bound to another address or to loopback, or its port is not fixed.",
+            "examples": [
+              "http://192.168.1.10:8080"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "interface",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "PrinterAddressState": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The origin printers dial, such as http://192.168.1.50:8080. Absent when none is stored, and the page then uses the address it was opened at or the first of hosts.",
+            "type": "string"
+          },
+          "contained": {
+            "description": "True when this server runs in a container whose addresses are its own, so none of its addresses is one a printer can reach and hosts is empty.",
+            "type": "boolean"
+          },
+          "hosts": {
+            "description": "The IPv4 addresses of this machine on the networks it is up on, best first, each with the interface that holds it. Read at every request. Empty when the server runs in a container.",
+            "items": {
+              "$ref": "#/components/schemas/PrinterAddressHost"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "Where address comes from: operator_file for core.frontend.printer_address in the configuration file, settings for the value stored through this API, setup for the file the setup wizard wrote, and automatic when none is stored. Only settings and automatic can be changed through this API.",
+            "enum": [
+              "operator_file",
+              "settings",
+              "setup",
+              "automatic"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "hosts",
+          "contained"
+        ],
+        "type": "object"
+      },
       "PrinterCommand": {
         "additionalProperties": false,
         "properties": {
@@ -9036,6 +9124,10 @@
           },
           "ok": {
             "description": "Whether the printer accepted the command.",
+            "type": "boolean"
+          },
+          "pending": {
+            "description": "True when the printer took the command and is still carrying it out, such as a filament load that waits for a person at the printer. ok is true, and how the command ended is in its record, read under command_id, once its status is set.",
             "type": "boolean"
           },
           "substituted": {
@@ -9793,7 +9885,7 @@
             ]
           },
           "device_upload_action": {
-            "description": "A choice in the question a file dropped on a printer's page asks. The action runs once the copy is on its way.",
+            "description": "A choice for a file dropped on a printer's page. It runs once a copy is on its way, or once a file sent straight lands.",
             "items": {
               "$ref": "#/components/schemas/ResourceAction"
             },
@@ -11170,7 +11262,7 @@
             "type": "string"
           },
           "source": {
-            "description": "The file's path inside that storage.",
+            "description": "The file's path inside that storage. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "started_at": {
@@ -11187,7 +11279,7 @@
             "type": "string"
           },
           "storage": {
-            "description": "The storage resource the file came from.",
+            "description": "The storage resource the file came from. Empty for a file an upload to the printer carried.",
             "type": "string"
           },
           "transfer_id": {
@@ -11474,6 +11566,23 @@
         ],
         "type": "object"
       },
+      "SetPrinterAddressInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The origin printers dial: an http or https scheme, a host and an optional port, with no path. Empty stores that the address follows the server, and replaces a value from the setup wizard's file.",
+            "examples": [
+              "http://192.168.1.50:8080"
+            ],
+            "maxLength": 253,
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
       "SetTagsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -11701,6 +11810,10 @@
           "config_file": {
             "$ref": "#/components/schemas/SetupFile",
             "description": "The operator's file. A key it sets wins over the wizard."
+          },
+          "contained": {
+            "description": "Whether this server runs in a container whose addresses are its own, such as a bridge network's. No entry of hosts is then an address a printer can reach. Absent means false.",
+            "type": "boolean"
           },
           "hosts": {
             "description": "The names and addresses this machine answers on, which a certificate the wizard makes is likely to need.",
@@ -19853,6 +19966,205 @@
         "x-long-running": true
       }
     },
+    "/api/v1/devices/{device_id}/files/content": {
+      "put": {
+        "description": "Sends the request body to the printer as a file, and stores no copy on this server. Only a printer whose capabilities carry core.feature.file_upload and core.feature.file_upload_sequential takes it: its driver reads the file once, from its first byte. Any other printer is refused with core.printer/CAPABILITY_NOT_SUPPORTED before the body is read. The request states the file's length in Content-Length. A request without it is refused with core.validation/LENGTH_REQUIRED, and a length over core.api.max_upload_size with core.validation/UPLOAD_TOO_LARGE, both before the body is read. The first 4 KiB of a file whose `path` has a print extension (.gcode, .bgcode, .gco, .g) are checked. If they are not G-code, the file is refused with 400 core.storage/NOT_A_PRINT_FILE before the printer is asked anything. A file the printer already holds at `path` is refused with core.printer/FILE_NAME_TAKEN, and `replace` and `keep_both` answer it as they do on send-device-file. A printer with no room for the file refuses it with core.printer/TRANSFER_REFUSED. These three refusals come before more of the body is read than those first 4 KiB. After any of them, the rest of the body is read for at most 10 seconds, and the connection is closed after the answer. It returns when the printer reports the file arrived. A client that goes away before the last byte ends the transfer. The stop route ends it at once, also while the server waits for the client's next bytes, and over HTTP/1.1 the connection is then closed after the answer. The transfer is listed with an empty storage and source. It takes operate on the printer, and write_storage on the storage kind, which a new file also needs on its way through a storage.",
+        "operationId": "upload-device-file",
+        "parameters": [
+          {
+            "description": "The device's identity, as the listing reports it.",
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "description": "The device's identity, as the listing reports it.",
+              "examples": [
+                "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "Where the file lands on the printer: storage-prefixed and relative, such as usb/part.bgcode. A path that starts or ends in white space, ends in a slash or a dot, or holds a control character, is refused.",
+              "examples": [
+                "usb/bracket.bgcode"
+              ],
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN.",
+            "explode": false,
+            "in": "query",
+            "name": "replace",
+            "schema": {
+              "description": "Delete a file the printer already holds at path before sending this one. Without it such a file is refused with core.printer/FILE_NAME_TAKEN.",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace.",
+            "explode": false,
+            "in": "query",
+            "name": "keep_both",
+            "schema": {
+              "description": "Send under a free name when the printer already holds a file at path, such as usb/part[1].bgcode, and keep the printer's file. Refused together with replace.",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "example": "M104 S215\nM140 S60\nG28\n",
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The file's bytes, streamed. Nothing on this path holds the file.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "path": "usb/models/warmup.gcode",
+                  "transfer": {
+                    "bytes_sent": 23,
+                    "bytes_total": 23,
+                    "ended_at": "2025-08-26T09:15:12Z",
+                    "path": "usb/models/warmup.gcode",
+                    "source": "",
+                    "started_at": "2025-08-26T09:14:05Z",
+                    "state": "done",
+                    "storage": "",
+                    "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SendFileOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "411": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Length Required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Upload a file straight to a printer",
+        "tags": [
+          "devices"
+        ],
+        "x-long-running": true,
+        "x-sample-query": "path=usb/models/warmup.gcode"
+      }
+    },
     "/api/v1/devices/{device_id}/files/thumbnail": {
       "get": {
         "description": "Serves the thumbnail the printer reads out of a .gcode or .bgcode file on its own storage, as image/png or image/jpeg. The printer is asked for it unless the request names the version of the file with size and modified and this server already holds the picture for that version. After a listing comes from the printer, and unless core.device_thumbnail_prefetch is off, this server asks it for the picture of each listed print file, one file at a time and only while the printer is idle, so such a request usually finds the picture held. A version that carries no picture is remembered as well. Unless core.device_thumbnail_disk is off, both are kept on disk too, so a restart does not ask the printer again. It carries an ETag taken from the file's size and modification time, and a client that sends it back in If-None-Match is answered 304 with no body. Cache-Control is private, no-cache. A file that carries no picture, and a folder, answer 404 with core.storage/NO_THUMBNAIL. It takes operate on the printer, because answering it can put a frame on the wire.",
@@ -19888,12 +20200,12 @@
             }
           },
           {
-            "description": "The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks.",
+            "description": "The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size.",
             "explode": false,
             "in": "query",
             "name": "size",
             "schema": {
-              "description": "The file's size as the listing reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Absent or zero always asks.",
+              "description": "The file's size as the listing or a print's record reported it. With modified, it names the version of the file, and a picture this server holds for that version is served without asking the printer. Without modified, the time comes from the held listing of the folder. A file of another size is not served and answers core.storage/NO_THUMBNAIL. Absent or zero takes the held listing's version and checks no size.",
               "examples": [
                 4096
               ],
@@ -28147,6 +28459,177 @@
         ]
       }
     },
+    "/api/v1/printer-address": {
+      "get": {
+        "description": "Reports the origin the add-printer page writes into a printer's settings file, where it comes from, and this machine's own addresses, best first. The addresses are read at every request, so a change of the machine's address shows with no restart. Unlike get-ui-settings it takes a credential, because the addresses are not for a caller who can only reach the port. It takes view_resource on the link resource kind, which every org viewer holds.",
+        "operationId": "get-printer-address",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "http://192.168.1.10:8080",
+                  "contained": false,
+                  "hosts": [
+                    {
+                      "address": "192.168.1.10",
+                      "interface": "eth0",
+                      "kind": "network",
+                      "origin": "http://192.168.1.10:8080"
+                    }
+                  ],
+                  "source": "settings"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterAddressState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The address printers dial and the addresses of this server",
+        "tags": [
+          "discovery"
+        ]
+      },
+      "put": {
+        "description": "Stores the origin in the machine-owned file and applies it at once, with no restart: get-ui-settings and the add-printer page answer it from the next request. An empty address stores that the address follows the server, and replaces a value from the setup wizard's file. The server refuses the write with RESOURCE_NOT_WRITABLE while the configuration file sets core.frontend.printer_address, because that file wins. It takes configure_resource on the link resource kind, which every org administrator holds. A build older than this one refuses to start while the machine-owned file holds printer_address; remove the member to start it.",
+        "operationId": "set-printer-address",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "address": "http://192.168.1.10:8080"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SetPrinterAddressInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "address": "http://192.168.1.10:8080",
+                  "contained": false,
+                  "hosts": [
+                    {
+                      "address": "192.168.1.10",
+                      "interface": "eth0",
+                      "kind": "network",
+                      "origin": "http://192.168.1.10:8080"
+                    }
+                  ],
+                  "source": "settings"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterAddressState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Store the address printers dial",
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
     "/api/v1/printer-authority": {
       "get": {
         "description": "The DER file a printer loads from its USB drive as connect.der, so it trusts the certificate this server shows. It answers 404 when printers are not set up to trust this server's own authority, or when the wizard has not made one. It takes admit_device on the driver resource kind.",
@@ -33859,6 +34342,7 @@
                   "enabled": true,
                   "max_upload_bytes": 209715200,
                   "modules": true,
+                  "printer_address": "http://192.168.1.10:8080",
                   "printer_admission": "approval",
                   "printer_custom_ca": false,
                   "theme": "system",

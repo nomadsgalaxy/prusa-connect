@@ -245,7 +245,7 @@ a client can tell a set it cached from the one in force.
 ## A printer sends something unreadable
 
 The frame goes and the connection stays. `Session.refuse`
-(`internal/connector/xbuddy/inbound.go:504`) counts it and logs it at warn.
+(`internal/connector/xbuddy/inbound.go:561`) counts it and logs it at warn.
 
 A printer runs firmware this build does not control, so an unreadable frame is
 a key or a shape nobody here has seen rather than an attack. Hanging up on it
@@ -267,17 +267,17 @@ is logged at warn, the rest at debug, and none is counted as a refusal.
 
 Only the first refusal on a connection is logged and the rest are counted, with
 the total written once as the connection ends
-(`summariseRefusals`, `internal/connector/xbuddy/inbound.go:519`). A firmware
+(`summariseRefusals`, `internal/connector/xbuddy/inbound.go:576`). A firmware
 speaking something else refuses every frame, and one record each is an
 operator's disk spent saying the same sentence.
 
-`Refused()` (`internal/connector/xbuddy/session.go:1062`) is the counter, and it
+`Refused()` (`internal/connector/xbuddy/session.go:1084`) is the counter, and it
 is what separates a deliberate drop from a silent one. A printer that is
 connected, is counting up there and is reporting no telemetry is one whose
 frames are all being refused, and no other observation separates that from a
 printer with nothing to say.
 
-`Dropped()` (`internal/connector/xbuddy/session.go:1042`) is the other counter:
+`Dropped()` (`internal/connector/xbuddy/session.go:1064`) is the other counter:
 state patches discarded because the host was not reading them. A dialog is never
 among them, because each dialog path holds a slot the backlog cannot evict, so
 this number counts the paths a later frame repeats and nothing else. Both are
@@ -328,7 +328,7 @@ A listing is the only thing that says which printers there are.
 
 ## Configuration is invalid
 
-`Core.Validate` (`internal/app/config/config.go:796`) runs before anything is
+`Core.Validate` (`internal/app/config/config.go:797`) runs before anything is
 constructed, so a rejected configuration binds no port, writes no file and
 starts no goroutine. It reports the first key it will not start on, and the
 message names the key and the value.

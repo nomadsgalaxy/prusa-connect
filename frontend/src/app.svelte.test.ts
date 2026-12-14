@@ -137,6 +137,7 @@ beforeEach(() => {
   localStorage.setItem('pcl.person.last', RECORDED_PERSON);
   screen.mounts = 0;
   screen.registry = undefined;
+  screen.ctx = undefined;
   screen.failing = false;
 });
 
@@ -161,6 +162,22 @@ describe('isolated module tabs', () => {
     expect(registry).toBe(screen.registry);
     // The browser's own reading of the document is left in place.
     expect(read).toBeUndefined();
+  });
+});
+
+// The app's own thumbnail source, as its screens reach it through the
+// context: the size a print recorded names the file with its path.
+describe('a job thumbnail', () => {
+  it('names the file by the size the screen asks with', async () => {
+    const { default: App } = await import('./app.svelte');
+
+    await render(App);
+
+    await expect.poll(() => screen.ctx).toBeDefined();
+    const url = screen.ctx?.deviceThumbnail?.('one', 'usb/BENCHY~1.BGC', 4096);
+    expect(new URL(url ?? '', location.href).searchParams.get('size')).toBe(
+      '4096',
+    );
   });
 });
 

@@ -98,6 +98,7 @@ var unboundGroups = []struct {
 			"get-module-why-not",
 			"get-module-state",
 			"get-principal",
+			"get-printer-address",
 			"get-resource",
 			"get-resource-log",
 			"get-resource-memory",
@@ -152,6 +153,7 @@ var unboundGroups = []struct {
 			"set-allowed-origins",
 			"set-discovery-visibility",
 			"set-module-marketplace",
+			"set-printer-address",
 			"set-time-server",
 			"start-beta-portal-pairing",
 			"stage-server-upgrade",
@@ -169,7 +171,7 @@ var unboundGroups = []struct {
 		"get-printer-authority", "get-storage-thumbnail", "post-storage-object",
 		"put-camera-snapshot",
 		"run-printer-gcode-preset", "send-device-file", "send-printer-gcode",
-		"stage-server-upgrade-bundle", "upload-storage-object",
+		"stage-server-upgrade-bundle", "upload-device-file", "upload-storage-object",
 	}},
 	{reasonStream, []string{
 		"get-developer-view", "get-metrics", "stream-camera", "stream-events", "watch-camera",
@@ -263,6 +265,7 @@ const (
 	absentHostDecides            = "it is what the host decided for one HTTP caller, and the wire answers no equivalent"
 	absentObjectsNotPorted       = "the objects a print can skip are read from the REST jobs route; this module does not map them yet"
 	absentOutcomeNotPorted       = "how a print ended is read from the REST jobs route; this module does not map it yet"
+	absentSizeNotPorted          = "the printed file's size is read from the REST jobs route; this module does not map it yet"
 )
 
 // objects is every schema this module serves.
@@ -314,6 +317,7 @@ var objects = []objectBinding{
 			"object_count": absentObjectsNotPorted,
 			"objects":      absentObjectsNotPorted,
 			"outcome":      absentOutcomeNotPorted,
+			"size":         absentSizeNotPorted,
 		},
 	},
 	{
@@ -356,6 +360,7 @@ var objects = []objectBinding{
 			"command_id": absentNotOnWire,
 			"duplicate":  "the wire carries no idempotency key, so no command is ever a repeat of one",
 			"fault_code": "a refusal leaves through the GraphQL errors list and carries the code there",
+			"pending":    absentNotOnWire,
 		},
 	},
 }

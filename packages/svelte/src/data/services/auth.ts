@@ -249,6 +249,26 @@ export const probeHealth = async (
   await client.getHealth({}, signal);
 };
 
+const PROBE_TIMEOUT_MS = 5000;
+
+// The one request the page makes to an origin other than the core's API: the
+// root of the new address, whose answer is never read. The SDK client cannot
+// reach another origin without CORS, and a no-cors fetch needs none.
+export const reaches = async (origin: string): Promise<boolean> => {
+  try {
+    // eslint-disable-next-line no-restricted-globals
+    await fetch(new URL('/', origin), {
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Records the decision. `record-setup` is `POST /api/v1/setup`. A mode of
  * `required` creates the first administrator and answers with their session

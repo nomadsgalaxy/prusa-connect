@@ -17,6 +17,10 @@ import type {
   StreamEvent,
 } from '@prusa/connect';
 
+import type {
+  PrinterAddressClient,
+  PrinterAddressState,
+} from './services/printer-address';
 import type { Timers } from './timers';
 
 /** A test clock. `advance(ms)` runs the tasks whose delay has elapsed. */
@@ -184,6 +188,46 @@ export class StubApiError extends Error {
     this.params = params;
   }
 }
+
+/** What a printer-address client fake holds and was asked. */
+export interface HeldPrinterAddress {
+  answer: PrinterAddressState;
+  written: string[];
+  reads: number;
+  refusal?: StubApiError;
+}
+
+/**
+ * A printer-address client that answers with `start`, takes a write the way
+ * the server does and refuses it while `held.refusal` is set.
+ */
+export const stubPrinterAddress = (
+  start: PrinterAddressState,
+): { client: PrinterAddressClient; held: HeldPrinterAddress } => {
+  const held: HeldPrinterAddress = { answer: start, written: [], reads: 0 };
+  const client: PrinterAddressClient = {
+    getPrinterAddress: () => {
+      held.reads += 1;
+
+      return Promise.resolve(held.answer);
+    },
+    setPrinterAddress: (request) => {
+      held.written.push(request.body.address);
+      if (held.refusal) return Promise.reject(held.refusal);
+
+      const { address } = request.body;
+      const { hosts, contained } = held.answer;
+      held.answer =
+        address === ''
+          ? { hosts, contained, source: 'automatic' }
+          : { hosts, contained, address, source: 'settings' };
+
+      return Promise.resolve(held.answer);
+    },
+  };
+
+  return { client, held };
+};
 
 /** A transport that fills a path template, for the camera URLs. */
 export const stubUrlBuilder = (

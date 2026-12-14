@@ -38,6 +38,30 @@ func (s *Session) Send(ctx context.Context, up connectorapi.Upload) error {
 	return nil
 }
 
+// SendSequential puts one file on the printer through a driver that reads it
+// once, from its first byte. It is Send for a printer whose resolved set also
+// carries VerbFileUploadSequential.
+func (s *Session) SendSequential(ctx context.Context, up connectorapi.Upload) error {
+	if err := s.Sequential(); err != nil {
+		return err
+	}
+
+	return s.Send(ctx, up)
+}
+
+// Sequential refuses a printer whose resolved set does not carry
+// VerbFileUploadSequential. A host asks before it reads a file it does not
+// store, so a refusal reads none of it.
+func (s *Session) Sequential() error {
+	if _, err := s.transfers(connectorapi.VerbFileUploadSequential); err != nil {
+		return err
+	}
+
+	_, err := s.transfers(connectorapi.VerbFileUpload)
+
+	return err
+}
+
 // transfers is the driver's transfer half, once the resolved set says the verb
 // it is spoken through is one this printer has.
 func (s *Session) transfers(verb connectorapi.Capability) (connectorapi.Transfers, error) {

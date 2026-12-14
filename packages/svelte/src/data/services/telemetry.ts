@@ -1,9 +1,9 @@
 // One printer's live readings, read from the event stream. A service names the
 // SDK operation and its parameters and keeps no state (svelte-data.md).
 //
-// The fleet store does not subscribe to telemetry, because four hundred
-// printers report several times a second and the fleet list does not draw a
-// reading. One printer's page subscribes for that printer alone.
+// The fleet store keeps only the few readings a card draws, because four
+// hundred printers report several times a second. One printer's page
+// subscribes for that printer alone and keeps every path.
 import type { PrusaConnect, EventType, StreamEvent } from '@prusa/connect';
 
 import type { JobObject } from '../../domain/command';

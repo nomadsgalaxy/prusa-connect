@@ -10,6 +10,8 @@ import {
   dialogAnswer,
   dialogButtonLabel,
   dialogOf,
+  isActivePath,
+  isHeaterPath,
   NOZZLE_PATH,
   numberAt,
   activeHeadOf,
@@ -355,4 +357,41 @@ describe('toolArgument', () => {
     expect(toolArgument(0)).toBe('0');
     expect(toolArgument(4)).toBe('4');
   });
+});
+
+describe('isHeaterPath', () => {
+  it.each([
+    '/tools/0/nozzle_temp',
+    '/tools/4/nozzle_target_temp',
+    '/temperature/bed',
+    '/temperature/bed_target',
+    '/temperature/chamber',
+    '/temperature/chamber_target',
+  ])('takes %s', (path) => {
+    expect(isHeaterPath(path)).toBe(true);
+  });
+
+  it.each([
+    '/tools/0.2/nozzle_temp',
+    '/tools/01/nozzle_temp',
+    '/tools/0/nozzle_temp/x',
+    '/tools/0/active',
+    '/temperature/bed/x',
+    '/job/progress',
+  ])('leaves out %s', (path) => {
+    expect(isHeaterPath(path)).toBe(false);
+  });
+});
+
+describe('isActivePath', () => {
+  it.each(['/tools/0/active', '/tools/1.3/active'])('takes %s', (path) => {
+    expect(isActivePath(path)).toBe(true);
+  });
+
+  it.each(['/tools/01/active', '/tools/0/active/x', '/tools/0/nozzle_temp'])(
+    'leaves out %s',
+    (path) => {
+      expect(isActivePath(path)).toBe(false);
+    },
+  );
 });

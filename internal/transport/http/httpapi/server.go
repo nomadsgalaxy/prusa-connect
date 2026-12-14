@@ -228,6 +228,10 @@ type Config struct {
 	// TimeServer is the SNTP server on the local network. Nil reports off and
 	// answers not found to a change.
 	TimeServer TimeServer
+	// PrinterAddress is the origin printers dial, which the printer-address
+	// operations read and write and get-ui-settings answers from. Nil reports
+	// no stored address and answers not found to a change.
+	PrinterAddress PrinterAddressSettings
 	// Endpoints is the addresses this server dials, which the endpoint
 	// operations read and write. It shares the machine-owned overlay with
 	// Resources, so one implementation satisfies both and a write to either
@@ -330,6 +334,10 @@ type Config struct {
 	// so this is the ceiling over the whole response rather than what notices a
 	// peer that stopped.
 	StreamBudget time.Duration
+	// UploadIdleWindow is how long the body of a file upload may go without a
+	// byte before the server stops reading it. Zero is one minute. A test
+	// shortens it to see a deadline expire.
+	UploadIdleWindow time.Duration
 	// MaxBodyBytes bounds a request body. Nothing here allocates in proportion
 	// to a body; this stops a client trying to make it.
 	MaxBodyBytes int64
@@ -536,7 +544,7 @@ func New(cfg Config) (*Server, error) {
 	// The first run comes before identity. On an install that has recorded no
 	// decision there is no answer to who the caller is, because that is the
 	// decision nobody has taken yet.
-	api.UseMiddleware(requestMiddleware,
+	api.UseMiddleware(requestMiddleware(cfg.UploadIdleWindow),
 		setupMiddleware(api, cfg.Setup),
 		principalMiddleware(api, cfg.Principals, cfg.Logger))
 

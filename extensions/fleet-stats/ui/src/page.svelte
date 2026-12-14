@@ -157,6 +157,8 @@
           </Select>
         {/if}
         <ToggleGroup
+          variant="outline"
+          size="field"
           type="single"
           aria-label={t('fleet-stats.range.label')}
           value={String(view.days)}
@@ -212,6 +214,8 @@
           class="flex flex-row flex-wrap items-center justify-between gap-2"
           >{@render heading(t('fleet-stats.trend.heading'))}
           <ToggleGroup
+            variant="outline"
+            size="field"
             type="single"
             aria-label={t('fleet-stats.trend.pick')}
             value={metric}

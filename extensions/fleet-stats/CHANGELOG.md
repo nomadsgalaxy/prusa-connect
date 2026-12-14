@@ -7,6 +7,12 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.3.5 - 2026-12-11
+
+### Changed
+
+- The period and metric selectors have the height of a text field.
+
 ## 0.3.4 - 2026-11-17
 
 ### Changed

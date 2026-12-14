@@ -142,6 +142,12 @@ func (noPrinters) Send(
 	return httpapi.DeviceTransfer{}, errNoPrinter
 }
 
+func (noPrinters) SendBody(
+	context.Context, string, string, httpapi.DeviceFileBody, io.Reader,
+) (httpapi.DeviceTransfer, error) {
+	return httpapi.DeviceTransfer{}, errNoPrinter
+}
+
 func (noPrinters) Transfers(context.Context, string, string) ([]httpapi.DeviceTransfer, error) {
 	return nil, errNoPrinter
 }

@@ -149,6 +149,12 @@ var writingCommands = map[string]bool{
 // delay on the JSON path alone would leave part of the command surface unable
 // to reach a host-side timeout.
 func (p *Printer) serve(ctx context.Context, conn *websocket.Conn, f frame) error {
+	// A load or unload runs as a background G-code, and the firmware refuses
+	// every command until it ends, with no reason (Planner::command).
+	if f.kind != frameTransfer && f.kind != frameDebug && p.filamentRunning() {
+		return p.reject(conn, f.id, "")
+	}
+
 	switch f.kind {
 	case frameJSON:
 		p.waitResponseDelay(ctx)
@@ -334,11 +340,18 @@ func (p *Printer) serveGCode(conn *websocket.Conn, f frame) error {
 	p.noteMetricsConfig(f.payload)
 
 	answer := map[string]any{AnswerKey: p.gcodeAnswer(f.payload)}
+	started := p.beginFilament(f.id, f.payload)
 
 	if err := p.send(conn, event{
 		Event: eventAccepted, CommandID: &f.id, State: p.State(), Data: answer,
 	}); err != nil {
 		return err
+	}
+
+	// The firmware sends FINISHED once the load or unload has run: see
+	// finishFilament.
+	if started {
+		return nil
 	}
 
 	return p.send(conn, event{

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { searchOf, spotOf, TOP } from './navigation-query';
+import { searchOf, type Spot, spotOf, TOP } from './navigation-query';
 import { type Address, Navigation } from './navigation.svelte';
 
 /** A browser with an address bar, a history and an event target, and nothing else. */
@@ -47,7 +47,13 @@ const fakeBrowser = (pathname = '/m/ns/parts', search = '') => {
 
 describe('the place in the address', () => {
   it('reads every field it writes', () => {
-    const spot = { folder: 4, part: 12, q: 'hook', tag: 'garage' };
+    const spot: Spot = {
+      folder: 4,
+      part: 12,
+      q: 'hook',
+      tag: 'garage',
+      tab: 'files',
+    };
 
     expect(spotOf(searchOf(spot))).toEqual(spot);
     expect(searchOf(TOP)).toBe('');
@@ -56,6 +62,15 @@ describe('the place in the address', () => {
   it('leaves out what it cannot read rather than guessing', () => {
     expect(spotOf('?folder=-1&part=abc&q=')).toEqual(TOP);
     expect(spotOf('?folder=99999999999')).toEqual(TOP);
+  });
+
+  it('keeps an open tab it knows and drops one it does not', () => {
+    expect(spotOf('?part=5&tab=versions').tab).toBe('versions');
+    expect(spotOf('?part=5&tab=printers').tab).toBe('');
+    expect(searchOf({ ...TOP, part: 5, tab: 'files' })).toBe(
+      '?part=5&tab=files',
+    );
+    expect(searchOf({ ...TOP, part: 5 })).toBe('?part=5');
   });
 
   it('cuts a search to the length the module answers', () => {
@@ -89,6 +104,29 @@ describe('Navigation', () => {
     expect(browser.pushed).toEqual(['/m/ns/parts?folder=7']);
     expect(routerHeard).toBe(1);
     expect(navigation.spot.folder).toBe(7);
+  });
+
+  it('opens a tab of the part, keeping the place under it', () => {
+    const browser = fakeBrowser('/m/ns/parts', '?folder=4&part=12');
+    const navigation = new Navigation(browser.address);
+    navigation.attach();
+
+    navigation.openTab('versions');
+
+    expect(browser.pushed).toEqual([
+      '/m/ns/parts?folder=4&part=12&tab=versions',
+    ]);
+    expect(navigation.spot.tab).toBe('versions');
+
+    // Back to the default tab writes no tab: the default stays out of the
+    // address, as everywhere else in it.
+    navigation.openTab('overview');
+    expect(browser.pushed.at(-1)).toBe('/m/ns/parts?folder=4&part=12');
+    expect(navigation.spot.tab).toBe('');
+
+    // The back button to an address without a tab shows the first tab again.
+    browser.back('/m/ns/parts?folder=4&part=12');
+    expect(navigation.spot.tab).toBe('');
   });
 
   it('writes nothing for a move to the place already on screen', () => {

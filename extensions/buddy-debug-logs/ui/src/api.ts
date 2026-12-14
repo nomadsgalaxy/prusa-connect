@@ -18,8 +18,9 @@ export type SeriesPoint = components['schemas']['SeriesPoint'];
 export type SetupAccepted = components['schemas']['SetupAccepted'];
 
 /** The module's routes, on the host's client. */
-export const apiOn = (host: Pick<ModuleHost, 'client'>): LogsApi =>
-  bind(host.client);
+export const apiOn = (
+  host: Pick<ModuleHost, 'client' | 'namespace'>,
+): LogsApi => bind(host.client, host.namespace);
 
 /** The core's own answer about the app, which names the address printers dial. */
 export type AppClient = Pick<ModuleHost['client'], 'getUiSettings'>;

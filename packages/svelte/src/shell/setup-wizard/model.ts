@@ -1,6 +1,6 @@
 // What the first-run wizard asks and in which order, worked out from the
 // configuration contract the server sends (ADR-20261015-ejz rules 10 to 15, 28, 29).
-import type { SetupConfiguration, SetupKey } from '../../data';
+import type { SetupConfiguration, SetupKey, SetupPhase } from '../../data';
 import type { SetupMode } from './setup-draft.svelte';
 
 /** The short path asks the basic keys, the long one asks every key. */
@@ -442,4 +442,52 @@ export const movedOrigin = (
   if (next === originAfter(contract, {}, current)) return undefined;
 
   return next === current.origin ? undefined : next;
+};
+
+const DEFAULT_PORT: Readonly<Record<string, string>> = {
+  'http:': '80',
+  'https:': '443',
+};
+
+/**
+ * Whether the move from the page's address to `to` only turns `http:` into
+ * `https:`, keeping host and port. It is the one move the page's own security
+ * policy lets it probe, because `connect-src 'self'` matches such an upgrade.
+ * A missing port is the scheme's default, so `http://h/` to `https://h/`
+ * changes the port from 80 to 443 and is not an upgrade here. The policy also
+ * matches that default-port form; it is left to the timed open instead.
+ */
+export const upgradesOnly = (from: URL, to: string): boolean => {
+  const next = new URL(to);
+  const portOf = (url: URL): string =>
+    url.port === '' ? (DEFAULT_PORT[url.protocol] ?? '') : url.port;
+
+  return (
+    from.protocol === 'http:' &&
+    next.protocol === 'https:' &&
+    from.hostname === next.hostname &&
+    portOf(from) === portOf(next)
+  );
+};
+
+/** The address the page may probe: the move when it only upgrades the scheme. */
+export const followTarget = (
+  current: URL,
+  moves: string | undefined,
+): string | undefined =>
+  moves !== undefined && upgradesOnly(current, moves) ? moves : undefined;
+
+/**
+ * How long the page waits before it opens the moved address, in ms. A followed
+ * move has already answered; any other move gets a moment to start listening.
+ */
+export const openDelay = (followed: boolean): number => (followed ? 0 : 4000);
+
+/** The catalogue key of the heading over the wait, by where the wait stands. */
+export const waitTitleKey = (phase: SetupPhase): string => {
+  if (phase === 'ready') return 'setupWizard.done.title';
+  if (phase === 'timeout') return 'setupWizard.timeout.title';
+  if (phase === 'unreachable') return 'setupWizard.unreachable.title';
+
+  return 'setupWizard.wait.title';
 };

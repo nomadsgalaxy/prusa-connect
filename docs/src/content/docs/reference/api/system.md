@@ -592,6 +592,7 @@ The server answers `200`:
   "enabled": true,
   "max_upload_bytes": 209715200,
   "modules": true,
+  "printer_address": "http://192.168.1.10:8080",
   "printer_admission": "approval",
   "printer_custom_ca": false,
   "theme": "system",

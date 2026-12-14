@@ -313,7 +313,7 @@
       },
       ready.map((deviceId) =>
         sending.storage === undefined
-          ? { deviceId, path: sending.source }
+          ? { deviceId, path: sending.source, size: sending.size }
           : {
               deviceId,
               // The file lands on the machine under its own name.

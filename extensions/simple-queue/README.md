@@ -32,7 +32,10 @@ printer's Files tab. The third is the question a file dropped on a
 printer's page asks. Its Print queue page lists the files of every queue in
 time, on one axis with a lane for each printer, or as a row of cards for
 each printer. Each person's choice is kept in the module's store. It reads them all with one
-`GET /queues` request, so twenty printers cost no more than one. A
+`GET /queues` request, so twenty printers cost no more than one. The timeline
+puts a print the printer is already running before the queued files, even when
+that print was started outside this queue. If the printer is busy but its
+current job is unavailable, the later times are shown as lower bounds. A
 printer's name opens its Queue tab. The page links to the core's API
 reference, which draws `openapi.json`. Each operation there names the token
 scope it needs in `x-scope` and the codes it refuses with in `x-codes`. Its

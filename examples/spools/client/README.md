@@ -26,6 +26,11 @@ try {
 methods it returns take the same request object and `AbortSignal` as the
 core's, and they send the client's credential.
 
+A module's namespace is set by the path it is installed under. A page passes
+`host.namespace` as the second argument, `bind(host.client, host.namespace)`.
+Without it every call goes to `com.github.aux.acme.spools`, which is wrong for a fork or a
+local build installed under another namespace.
+
 ## Errors and events
 
 A module's fragment carries no error registry, no event types and no

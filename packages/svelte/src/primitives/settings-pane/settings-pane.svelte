@@ -2,10 +2,6 @@
   // The shape every settings tab uses: a heading, one line of description, the
   // rows, and a band at the foot holding what saves them (earlier research
   // recommendation 6).
-  //
-  // It is painted rather than outlined, and it takes the
-  // card surface, because a screen that mixes panes and cards reads as one
-  // surface at one height.
   import type { SettingsPaneProps } from './types';
 
   let {
@@ -16,7 +12,7 @@
     headerEnd,
     message,
     messageIsFailure = false,
-    edged = false,
+    edged = true,
     class: className,
   }: SettingsPaneProps = $props();
 
@@ -30,7 +26,8 @@
   aria-labelledby={headingId}
   class={[
     'rounded-panel @container/pane relative flex flex-col overflow-clip rounded-md bg-card text-card-foreground shadow-settings-pane dark:shadow-none',
-    edged && 'border border-border not-dark:border-panel-outline',
+    edged &&
+      'ring-1 ring-border not-dark:ring-panel-outline forced-colors:border',
     className,
   ]}
 >

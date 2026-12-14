@@ -182,6 +182,7 @@ export type ErrorCode =
   | "core.validation/FIELD_IMMUTABLE"
   | "core.validation/FRAME_NOT_AN_IMAGE"
   | "core.validation/GCODE_MALFORMED"
+  | "core.validation/LENGTH_REQUIRED"
   | "core.validation/METHOD_NOT_ALLOWED"
   | "core.validation/MODULE_DIGEST_MISMATCH"
   | "core.validation/MODULE_NOT_OFFERED"
@@ -394,6 +395,7 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.validation/FIELD_IMMUTABLE": { status: 422, retryable: false, params: ["field"], summary: "The write changes a field that is fixed for the life of the instance", action: "Delete the instance and declare a new one. A different implementation cannot inherit the identity of the old one, and the data rows that reference it would follow the wrong type." },
   "core.validation/FRAME_NOT_AN_IMAGE": { status: 415, retryable: false, params: ["resource"], summary: "The body is not the JPEG image this operation takes", action: "Send the frame as image/jpeg, with the encoded image as the whole body. Nothing is converted here, so a camera that cannot encode JPEG cannot use this path." },
   "core.validation/GCODE_MALFORMED": { status: 400, retryable: false, params: ["gcode", "command_id"], summary: "The payload is not one gcode command", action: "Send one command: a G, M or T followed immediately by its number, then its parameters, in printable ASCII and on one line. Several commands are a sequence, not a payload, so split them and send them as separate steps." },
+  "core.validation/LENGTH_REQUIRED": { status: 411, retryable: false, params: [], summary: "The upload does not state the file's length", action: "Send the file with a Content-Length header. A printer that takes the file straight from the request needs its length before the first byte." },
   "core.validation/METHOD_NOT_ALLOWED": { status: 405, retryable: false, params: ["method", "path"], summary: "The path exists but publishes no operation for that method", action: "Use one of the methods the OpenAPI document lists for this path." },
   "core.validation/MODULE_DIGEST_MISMATCH": { status: 400, retryable: false, params: ["source", "declared", "found"], summary: "The downloaded release is not the one this server's catalogue lists", action: "The bytes fetched from the release's address hash to another SHA-256 than the one stated, so this server refused them before unpacking anything. Ask the marketplace for the module again, or check that the address and the digest belong together." },
   "core.validation/MODULE_NOT_OFFERED": { status: 400, retryable: false, params: ["name", "version"], summary: "No catalogue this server reads offers such a release for this server", action: "Read the module index again and install a version a row offers. The index file, core.modules_local and the marketplace are the only sources. The marketplace lists only releases built for this server's platform and accepting its version." },

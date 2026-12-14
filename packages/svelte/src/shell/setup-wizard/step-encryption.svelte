@@ -10,7 +10,12 @@
   import { onMount } from 'svelte';
 
   import type { SetupConfiguration, SetupFlow } from '../../data';
-  import { isOwnAddress } from '../../domain/printer-address';
+  import {
+    isLocalName,
+    isOwnAddress,
+    networkAddress,
+    printerTarget,
+  } from '../../domain/printer-address';
   import { t } from '../../i18n';
   import {
     Alert,
@@ -26,9 +31,11 @@
   import CertificateMaker from './certificate-maker.svelte';
   import CertificateSource from './certificate-source.svelte';
   import {
+    effectiveEncryption,
     encryptionErrors,
     needsListener,
     printerHostPort,
+    webTlsFromFile,
   } from './encryption';
   import type {
     CertificateSource as CertificateSourceName,
@@ -41,49 +48,72 @@
     contract: SetupConfiguration;
     docsHref: string | undefined;
     showErrors: boolean;
+    /** The address this page is opened at. */
+    page?: URL | undefined;
   }
 
-  let { draft, flow, contract, docsHref, showErrors }: StepEncryptionProps =
-    $props();
+  let {
+    draft,
+    flow,
+    contract,
+    docsHref,
+    showErrors,
+    page = new URL(location.href),
+  }: StepEncryptionProps = $props();
 
-  const encryption = $derived(draft.encryption);
+  // Web encryption set in the operator's file is fixed: the step shows the
+  // file's paths and the person's own choice for it is not read.
+  const fileTls = $derived(webTlsFromFile(contract) !== undefined);
+  const encryption = $derived(effectiveEncryption(draft.encryption, contract));
   // A file that declares the connectors locks the switch, and it shows what
   // the file decided rather than the draft's default.
   const printersOn = $derived(
     contract.printers ? encryption.printers : contract.printers_tls,
   );
-  const errors = $derived(encryptionErrors(encryption, contract.printers));
+  const errors = $derived(
+    encryptionErrors(encryption, contract.printers, fileTls),
+  );
   const shown = (error: string): string => (showErrors ? error : '');
   const generating = $derived(
     (encryption.web && encryption.webSource === 'generate') ||
       (encryption.printers && encryption.printersSource === 'generate'),
   );
   const own = $derived(
-    (encryption.web && encryption.webSource === 'own') ||
+    (encryption.web && !fileTls && encryption.webSource === 'own') ||
       (encryption.printers && encryption.printersSource === 'own'),
   );
 
   // The names a certificate needs start from the address this page was opened
   // on and the ones the server knows it answers on.
   onMount(() => {
-    // A printer never reaches this machine at a loopback name, so a page
-    // opened on one offers the first address the machine has on the network.
-    const network = (contract.hosts ?? []).find((name) =>
-      /^\d+\.\d+\.\d+\.\d+$/.test(name),
-    );
+    // A printer reaches this machine at neither a loopback name nor a name it
+    // may not resolve, so the field starts from printerTarget: the page's own
+    // host, or the first address the machine has on the network. A container
+    // knows no such address, so the field stays empty there.
+    const target = printerTarget({
+      page,
+      hosts: contract.contained
+        ? []
+        : (contract.hosts ?? []).map(networkAddress),
+    });
     const here =
-      isOwnAddress(location.hostname) && network !== undefined
-        ? network
-        : location.hostname;
+      target.reason === 'unreachable' && isOwnAddress(page.hostname)
+        ? ''
+        : target.origin.hostname;
     if (encryption.names.trim() === '') {
-      const names = [here, ...(contract.hosts ?? []), location.hostname].filter(
+      const names = [here, ...(contract.hosts ?? []), page.hostname].filter(
         (name, index, all) => name !== '' && all.indexOf(name) === index,
       );
       draft.encrypt({ names: names.join('\n') });
     }
-    if (encryption.printerHost.trim() === '')
+    if (encryption.printerHost.trim() === '' && here !== '')
       draft.encrypt({ printerHost: here });
   });
+
+  const localName = $derived(
+    isLocalName(page.hostname) ||
+      isLocalName(printerHostPort(encryption.printerHost).host),
+  );
 
   const make = async (): Promise<void> => {
     const names = encryption.names
@@ -128,11 +158,20 @@
     t('setupWizard.encryption.web.label'),
     t('setupWizard.encryption.web.hint'),
     encryption.web,
-    false,
+    fileTls,
     (next: boolean) => {
       draft.encrypt({ web: next });
     },
   )}
+  {#if fileTls}
+    <p class="text-sm text-muted-foreground" data-part="web-declared">
+      {encryption.web
+        ? t('setupWizard.encryption.web.declaredOn', {
+            file: contract.config_file.path,
+          })
+        : t('setupWizard.encryption.web.declaredOff')}
+    </p>
+  {/if}
   {#if encryption.web}
     <div class="border-s-2 border-primary/40 ps-4" data-part="dependents">
       <CertificateSource
@@ -140,6 +179,7 @@
         source={encryption.webSource}
         certificate={encryption.webCertificate}
         key={encryption.webKey}
+        locked={fileTls}
         error={shown(errors.web)}
         onsource={(source: CertificateSourceName) => {
           draft.encrypt({ webSource: source });
@@ -231,6 +271,15 @@
             },
           }}
         />
+        {#if localName}
+          <Alert variant="warning" data-part="local-name">
+            <AlertDescription
+              >{t(
+                'setupWizard.encryption.listener.localName',
+              )}</AlertDescription
+            >
+          </Alert>
+        {/if}
       </CardContent>
     </Card>
   {/if}

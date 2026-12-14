@@ -173,13 +173,15 @@ const MaxWeightG = 100_000
 // badWeight is true for a weight under 0, over MaxWeightG or not a number.
 func badWeight(w float64) bool { return !(w >= 0 && w <= MaxWeightG) }
 
-// invalidWeights is true for a bad weight or a remaining weight over a known net weight.
+// invalidWeights is true for a bad weight, or a full weight under the empty
+// spool's. The weight left may pass the net weight of a full spool, as cloud
+// Connect allows: a spool often holds more filament than its package names.
 func invalidWeights(remaining float64, full, empty *float64) bool {
 	if badWeight(remaining) || (full != nil && badWeight(*full)) || (empty != nil && badWeight(*empty)) {
 		return true
 	}
 
-	return full != nil && empty != nil && remaining > *full-*empty
+	return full != nil && empty != nil && *full < *empty
 }
 
 // MaxQuantity is the most spools one add may make.

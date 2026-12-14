@@ -36,7 +36,7 @@ const (
 	// Without the COALESCE that write would move the end of a print that
 	// finished before the shutdown to the moment the process started.
 	upsertPrinterJobPrefix = `INSERT INTO printer_job
-		(printer_job_id, device_id, device_job_id, path, display_name, state,
+		(printer_job_id, device_id, device_job_id, path, display_name, size, state,
 		 progress, time_remaining, started, ended, objects, outcome)
 		VALUES `
 
@@ -59,6 +59,8 @@ const (
 				ELSE printer_job.path END,
 			display_name = CASE WHEN printer_job.ended IS NULL THEN excluded.display_name
 				ELSE printer_job.display_name END,
+			size = CASE WHEN printer_job.ended IS NULL THEN excluded.size
+				ELSE printer_job.size END,
 			state = CASE WHEN printer_job.ended IS NULL THEN excluded.state
 				ELSE printer_job.state END,
 			progress = CASE WHEN printer_job.ended IS NULL THEN excluded.progress
@@ -106,17 +108,17 @@ const (
 
 	// printerJobColumns is the column list every read selects, in the order
 	// scanPrinterJob reads it.
-	printerJobColumns = `printer_job_id, device_id, device_job_id, path, display_name, state,
+	printerJobColumns = `printer_job_id, device_id, device_job_id, path, display_name, size, state,
 			progress, time_remaining, started, ended, objects, outcome`
 )
 
 const (
 	// jobColumns is how many parameters one job costs.
-	jobColumns = 12
+	jobColumns = 13
 
-	// jobBatchRows is how many jobs one statement carries. 83 rows of 12
-	// columns is 996 parameters, inside the 999 SQLite shipped before 3.32.
-	jobBatchRows = 83
+	// jobBatchRows is how many jobs one statement carries. 76 rows of 13
+	// columns is 988 parameters, inside the 999 SQLite shipped before 3.32.
+	jobBatchRows = 76
 )
 
 // ErrPrinterJobUnknownDevice reports a job written for a device the directory
@@ -147,6 +149,10 @@ type PrinterJob struct {
 	// the firmware shows for it.
 	Path        string
 	DisplayName string
+
+	// Size is the printed file's length in bytes, and zero for a machine that
+	// reported none. With DisplayName it names the file.
+	Size int64
 
 	// State is the printer's word for what the job is doing, from the
 	// vocabulary the driver reports. Nothing here holds it to a set: the states
@@ -250,7 +256,7 @@ func jobArgs(batch []PrinterJob) []any {
 
 	for _, job := range batch {
 		out = append(out,
-			job.JobID, job.DeviceID, job.DeviceJobID, job.Path, job.DisplayName, job.State,
+			job.JobID, job.DeviceID, job.DeviceJobID, job.Path, job.DisplayName, job.Size, job.State,
 			job.Progress, job.TimeRemaining, job.Started.UTC(), endedValue(job.Ended), job.Objects,
 			outcomeValue(job))
 	}
@@ -394,7 +400,7 @@ func scanPrinterJob(rows interface{ Scan(...any) error }) (PrinterJob, error) {
 	)
 
 	err := rows.Scan(
-		&job.JobID, &job.DeviceID, &job.DeviceJobID, &job.Path, &job.DisplayName, &job.State,
+		&job.JobID, &job.DeviceID, &job.DeviceJobID, &job.Path, &job.DisplayName, &job.Size, &job.State,
 		&job.Progress, &job.TimeRemaining, &job.Started, &ended, &job.Objects, &job.Outcome,
 	)
 	if err != nil {

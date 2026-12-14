@@ -232,6 +232,168 @@ describe('the confirm', () => {
   });
 });
 
+describe('a move to an address the page can probe', () => {
+  const target = 'https://192.168.1.50:8080';
+
+  it('opens the address once the probe answers', async () => {
+    const answers = [false, false, true];
+    const probed: string[] = [];
+    const flow = new SetupFlow(scripted({}), {
+      ...fastClock(),
+      probe: (origin) => {
+        probed.push(origin);
+
+        return Promise.resolve(answers.shift() ?? true);
+      },
+    });
+
+    await flow.confirm(decision, false, target);
+
+    expect(flow.phase).toBe('moved');
+    expect(probed).toEqual([target, target, target]);
+  });
+
+  it('says the address is unreachable when it never answers', async () => {
+    const flow = new SetupFlow(scripted({}), {
+      ...fastClock(),
+      deadlineMs: 10_000,
+      probe: () => Promise.resolve(false),
+    });
+
+    await flow.confirm(decision, false, target);
+
+    expect(flow.phase).toBe('unreachable');
+    expect(flow.elapsed).toBe(1);
+  });
+
+  it('ends in failed when the old address reports a fresh failure', async () => {
+    const flow = new SetupFlow(
+      scripted({
+        setup: [
+          () => Promise.resolve(pendingState()),
+          () =>
+            Promise.resolve(
+              pendingState({
+                last_error: {
+                  message: 'load configuration: no such file',
+                  at: '2026-10-15T11:00:00Z',
+                },
+              }),
+            ),
+        ],
+      }),
+      { ...fastClock(), probe: () => Promise.resolve(false) },
+    );
+
+    await flow.confirm(decision, false, target);
+
+    expect(flow.phase).toBe('failed');
+    expect(flow.failure?.message).toContain('no such file');
+  });
+
+  it('keeps following past a failure from before the confirm', async () => {
+    const old = { message: 'an earlier failure', at: '2026-10-15T10:00:00Z' };
+    const earlier = Array.from(
+      { length: 200 },
+      () => () => Promise.resolve(pendingState({ last_error: old })),
+    );
+    let calls = 0;
+    const flow = new SetupFlow(scripted({ setup: earlier }), {
+      ...fastClock(),
+      probe: () => {
+        calls += 1;
+
+        return Promise.resolve(calls >= 3);
+      },
+    });
+
+    await flow.confirm(decision, false, target);
+
+    expect(flow.phase).toBe('moved');
+    expect(flow.failure).toBeUndefined();
+    expect(calls).toBe(3);
+  });
+
+  it('runs out the wait on a failure from before the confirm', async () => {
+    const old = { message: 'an earlier failure', at: '2026-10-15T10:00:00Z' };
+    const earlier = Array.from(
+      { length: 200 },
+      () => () => Promise.resolve(pendingState({ last_error: old })),
+    );
+    const flow = new SetupFlow(scripted({ setup: earlier }), {
+      ...fastClock(),
+      deadlineMs: 10_000,
+      probe: () => Promise.resolve(false),
+    });
+
+    await flow.confirm(decision, false, target);
+
+    expect(flow.phase).toBe('unreachable');
+    expect(flow.failure).toBeUndefined();
+  });
+
+  it('ends in ready with the failure when the mode was recorded and the listener failed', async () => {
+    const flow = new SetupFlow(
+      scripted({
+        setup: [
+          () => Promise.resolve(pendingState()),
+          () =>
+            Promise.resolve(
+              pendingState({
+                state: 'done',
+                last_error: {
+                  message: 'listen tcp :8443: bind: address in use',
+                  at: '2026-10-15T11:00:00Z',
+                },
+              }),
+            ),
+        ],
+      }),
+      { ...fastClock(), probe: () => Promise.resolve(false) },
+    );
+
+    await flow.confirm(decision, false, target);
+
+    expect(flow.phase).toBe('ready');
+    expect(flow.failure?.message).toContain('address in use');
+  });
+
+  it('stops polling when the person goes back to the answers', async () => {
+    let calls = 0;
+    const flow: SetupFlow = new SetupFlow(scripted({}), {
+      ...fastClock(),
+      probe: () => {
+        calls += 1;
+        flow.edit();
+
+        return Promise.resolve(true);
+      },
+    });
+
+    await flow.confirm(decision, false, target);
+
+    expect(flow.phase).toBe('editing');
+    expect(calls).toBe(1);
+  });
+
+  it('is moved at once when there is no address to follow', async () => {
+    let calls = 0;
+    const flow = new SetupFlow(scripted({}), {
+      ...fastClock(),
+      probe: () => {
+        calls += 1;
+
+        return Promise.resolve(true);
+      },
+    });
+
+    await flow.confirm(decision, false);
+
+    expect(flow.phase).toBe('moved');
+    expect(calls).toBe(0);
+  });
+});
+
 describe('a failure from before the confirm', () => {
   it('is not taken for the failure of this one', async () => {
     const old = { message: 'an earlier failure', at: '2026-10-15T10:00:00Z' };

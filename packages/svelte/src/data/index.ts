@@ -50,6 +50,7 @@ export {
 } from './device-detail.svelte';
 export { DiscoveryVisibility } from './discovery-visibility.svelte';
 export { TimeServerSwitch } from './time-server.svelte';
+export { PrinterAddressStore } from './printer-address.svelte';
 export { AllowedOrigins } from './allowed-origins.svelte';
 export { DeviceFacts, FACTS_PAGE_LIMIT } from './device-facts.svelte';
 export {
@@ -115,6 +116,7 @@ export {
   MissingOperation,
   NETWORK_FAULT,
   OPERATION_MISSING_FAULT,
+  TOO_LARGE_FAULT,
   UNKNOWN_FAULT,
 } from './fault';
 export {
@@ -257,6 +259,10 @@ export {
   type AllowedOriginsClient,
 } from './services/origins';
 export {
+  type PrinterAddressClient,
+  type PrinterAddressState,
+} from './services/printer-address';
+export {
   type DiscoveryClient,
   type NearbyPrinter,
   type TimeServerClient,
@@ -385,6 +391,7 @@ export {
   type RunningTransferPage,
   type RunningTransfersClient,
   type SentFile,
+  fromStoredFile,
   TRANSFER_EVENTS,
   TRANSFER_DONE,
   TRANSFER_RUNNING,
@@ -441,11 +448,14 @@ export {
 export {
   createTransfers,
   Transfers,
+  type BrowserUpload,
   type LandedListener,
   type SendHow,
   type PrintEnd,
   type TakenName,
   type TransfersOptions,
+  type UploadEnd,
+  type UploadHow,
 } from './transfers.svelte';
 export {
   DashboardEditor,

@@ -19,6 +19,7 @@ const jobOf = (id: string, name: string) => ({
   device_id: id,
   display_name: name,
   path: `/usb/${name}`,
+  size: 4_096,
   progress: 100,
   started: '2026-09-01T08:00:00Z',
   ended: '2026-09-01T09:00:00Z',
@@ -124,7 +125,11 @@ describe('the jobs page', () => {
       .getByRole('button', { name: /^Print( on \d+ printers?)?$/ })
       .click();
 
-    await expect.poll(() => bodies).toEqual([{ path: '/usb/part-a.bgcode' }]);
+    // The size the print recorded goes with the path, so the core starts no
+    // file of another size there.
+    await expect
+      .poll(() => bodies)
+      .toStrictEqual([{ path: '/usb/part-a.bgcode', size: 4_096 }]);
     await expect.poll(() => went).toEqual(['/printers/a']);
   });
 
@@ -145,5 +150,24 @@ describe('the jobs page', () => {
     await expect
       .element(page.getByRole('link', { name: 'Every printer' }))
       .toHaveAttribute('href', '/jobs');
+  });
+
+  // The size names the file with its path, so a file of another size at the
+  // path shows no picture.
+  it('asks for the picture of each print with the size it recorded', async () => {
+    const asked: unknown[][] = [];
+    const ctx = appContext(served(['a']), {
+      deviceThumbnail: (...args: [string, string, number?]) => {
+        asked.push(args);
+
+        return undefined;
+      },
+    });
+
+    await render(JobsPage, { props: { ctx } });
+
+    await expect
+      .poll(() => asked)
+      .toContainEqual(['a', '/usb/part-a.bgcode', 4_096]);
   });
 });

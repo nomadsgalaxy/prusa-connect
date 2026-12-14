@@ -31,6 +31,8 @@ func TestLoadFilamentSendsTheFilamentName(t *testing.T) {
 		"no name":          {values: nil, want: "M701 W2"},
 		"an empty name":    {values: map[string]string{"filament": ""}, want: "M701 W2"},
 		"seven characters": {values: map[string]string{"filament": "ABCDEFG"}, want: `M701 S"ABCDEFG" W2`},
+		"an MMU slot":      {values: map[string]string{"filament": "PLA", "slot": "2"}, want: `M701 S"PLA" P2 W2`},
+		"a head":           {values: map[string]string{"tool": "7"}, want: "M701 T7 W2"},
 	}
 
 	for name, tc := range cases {
@@ -107,5 +109,24 @@ func TestTheFilamentNameIsBoundedByTheFirmwareBuffer(t *testing.T) {
 
 	if maxFilamentNameLength != 7 {
 		t.Errorf("the name limit is %d, and the firmware keeps seven bytes of a name", maxFilamentNameLength)
+	}
+}
+
+// M702 unloads the head T names, or the active head without one.
+func TestUnloadFilamentSendsTheHead(t *testing.T) {
+	t.Parallel()
+
+	form := wireTable[VerbUnloadFilament]
+
+	for values, want := range map[string]string{"": "M702 W2", "3": "M702 T3 W2"} {
+		args := map[string]string{}
+		if values != "" {
+			args["tool"] = values
+		}
+
+		got, err := form.gcode(arguments{verb: VerbUnloadFilament, declared: form.args, values: args})
+		if err != nil || got != want {
+			t.Errorf("UNLOAD_FILAMENT with %v renders %q (%v), want %q", args, got, err, want)
+		}
 	}
 }
