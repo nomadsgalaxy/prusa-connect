@@ -44,6 +44,7 @@ const stubServer = (
         default: false,
         manage: true,
         new_person_role: 'none' as const,
+        new_person_group: '',
       };
       groups.push(made);
       grants.push({
@@ -145,6 +146,7 @@ describe('PrinterGroups', () => {
         default: false,
         manage: true,
         new_person_role: 'none',
+        new_person_group: '',
       },
     ]);
     expect(groups.roles('g-1')).toEqual([]);

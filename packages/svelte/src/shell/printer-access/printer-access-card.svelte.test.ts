@@ -212,6 +212,8 @@ describe('PrinterAccessCard', () => {
     await expect
       .element(page.getByRole('button', { name: CLAIM }))
       .toBeDisabled();
+  });
+
   it('says a role comes through a printer group, where the group gives more', async () => {
     const groups = groupsStore();
     await groups.load();

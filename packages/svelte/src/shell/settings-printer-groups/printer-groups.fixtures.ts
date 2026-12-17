@@ -19,6 +19,7 @@ export const groups: PrinterGroup[] = [
     default: false,
     manage: true,
     new_person_role: 'none',
+    new_person_group: '',
   },
   {
     id: 'g-annex',
@@ -28,6 +29,7 @@ export const groups: PrinterGroup[] = [
     default: true,
     manage: true,
     new_person_role: 'none',
+    new_person_group: '',
   },
 ];
 
@@ -40,6 +42,7 @@ export const annexGivingOperator: PrinterGroup = {
   default: true,
   manage: true,
   new_person_role: 'operator',
+  new_person_group: '',
 };
 
 /** The showroom as a manager of the group, who is not the org admin, sees it. */
@@ -52,6 +55,7 @@ export const managed: PrinterGroup[] = [
     default: false,
     manage: false,
     new_person_role: 'none',
+    new_person_group: '',
   },
 ];
 
@@ -65,6 +69,7 @@ export const readOnly: PrinterGroup[] = [
     default: false,
     manage: false,
     new_person_role: 'none',
+    new_person_group: '',
   },
 ];
 

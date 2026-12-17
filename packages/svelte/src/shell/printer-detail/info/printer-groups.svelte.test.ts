@@ -22,6 +22,7 @@ const group = (
   default: false,
   manage: administer,
   new_person_role: 'none',
+  new_person_group: '',
 });
 
 const port = (
