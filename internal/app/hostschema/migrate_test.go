@@ -116,7 +116,7 @@ func TestTheSchemaVersionCountsTheShippedMigrations(t *testing.T) {
 	forEachEngine(t, func(t *testing.T, e engine) {
 		version, err := migrator(t, e.OpenEmpty(t), e).Version()
 		require.NoError(t, err)
-		require.Equal(t, 17, version)
+		require.Equal(t, 18, version)
 		require.LessOrEqual(t, Schema().Compat, version, "the floor is above what this build understands")
 	})
 }
@@ -405,7 +405,7 @@ func TestConcurrentFirstMigrationsAgainstOneDatabaseAllSurvive(t *testing.T) {
 		running.Wait()
 
 		require.Empty(t, errs, "a concurrent migration refused to bring the process up")
-		require.Len(t, ledgerNames(t, handles[0]), 17,
+		require.Len(t, ledgerNames(t, handles[0]), 18,
 			"the ledger does not hold exactly one row per shipped migration")
 		require.False(t, migrator(t, handles[0], e).MigrationLockHeld(t.Context()),
 			"a finished run left the migration lock held")
