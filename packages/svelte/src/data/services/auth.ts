@@ -100,29 +100,45 @@ export const signIn = async (
 };
 
 /**
- * The identity provider this server sends a sign-in to, or `undefined` when it
- * takes a username and a password itself. `get-auth-info` is
+ * Who holds the passwords when this server does not. `redirect` is the
+ * identity provider a sign-in is sent to. `directory` is the directory that
+ * checks the username and password the sign-in form takes. Both are absent
+ * when this server keeps its own accounts.
+ */
+export interface SignInProvider {
+  redirect?: string | undefined;
+  directory?: string | undefined;
+}
+
+/** The provider type an LDAP directory login is named by in `get-auth-info`. */
+const DIRECTORY_PROVIDER = 'ldap';
+
+/**
+ * How this server signs a person in. `get-auth-info` is
  * `GET /api/v1/auth/info` and takes no credential. A client that does not bind
  * it, or a server that cannot answer, gets the password form: it is the one
  * way in that needs nothing from the server to be drawn.
  */
-export const readRedirectProvider = async (
+export const readSignInProvider = async (
   client: AuthClient,
-): Promise<string | undefined> => {
+): Promise<SignInProvider> => {
   const operation = client.getAuthInfo;
-  if (operation === undefined) return undefined;
+  if (operation === undefined) return {};
   try {
     const info = await operation.call(client, {});
 
-    if (!info.redirect) return undefined;
-
     // The name the server gives the provider, such as its host, and the
     // adapter's type from a server that sends none.
-    return info.provider_name !== undefined && info.provider_name !== ''
-      ? info.provider_name
-      : info.provider;
+    const name =
+      info.provider_name !== undefined && info.provider_name !== ''
+        ? info.provider_name
+        : info.provider;
+
+    if (info.redirect) return { redirect: name };
+    if (info.provider === DIRECTORY_PROVIDER) return { directory: name };
+    return {};
   } catch {
-    return undefined;
+    return {};
   }
 };
 

@@ -62,3 +62,22 @@
     onSignIn: () => undefined,
   }}
 />
+
+<Story
+  name="Through A Directory"
+  args={{
+    host: 'printer.local',
+    directoryProvider: 'Example',
+    onSignIn: () => undefined,
+  }}
+/>
+
+<Story
+  name="Directory Refused"
+  args={{
+    host: 'printer.local',
+    directoryProvider: 'Example',
+    error: { code: 'core.auth/LOGIN_REFUSED', status: 401 },
+    onSignIn: () => undefined,
+  }}
+/>

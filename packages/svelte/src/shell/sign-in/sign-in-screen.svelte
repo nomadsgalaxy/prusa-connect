@@ -36,6 +36,7 @@
     failure,
     error,
     redirectProvider,
+    directoryProvider,
     onRedirect,
     onSignIn,
   }: SignInScreenProps = $props();
@@ -130,6 +131,11 @@
               class="flex flex-col gap-4 [&_[data-slot=password-input]]:max-w-none"
               onsubmit={submit}
             >
+              {#if directoryProvider !== undefined}
+                <p class="text-sm text-muted-foreground">
+                  {t('signIn.directory', { provider: directoryProvider })}
+                </p>
+              {/if}
               <Field
                 label={t('signIn.username')}
                 error={usernameError}

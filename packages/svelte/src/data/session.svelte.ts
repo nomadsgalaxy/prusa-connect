@@ -4,7 +4,8 @@ import {
   type AuthClient,
   changeOwnPassword,
   recordSetup,
-  readRedirectProvider,
+  readSignInProvider,
+  type SignInProvider,
   readSetup,
   type SetupDecision,
   type SetupState,
@@ -80,10 +81,10 @@ export class Session {
   #setupAsked = $state(false);
   #setupError = $state<Error | undefined>(undefined);
   #setupFlight: Promise<void> | undefined;
-  // The provider a sign-in is sent to, `''` while the server takes a password,
-  // and `undefined` until `get-auth-info` has answered.
-  #redirect = $state<string | undefined>(undefined);
-  #redirectFlight: Promise<string> | undefined;
+  // Who holds the passwords when this server does not, and `undefined` until
+  // `get-auth-info` has answered.
+  #provider = $state<SignInProvider | undefined>(undefined);
+  #providerFlight: Promise<SignInProvider> | undefined;
   #changing = $state(false);
   #changed = $state(false);
   #passwordFault = $state<unknown>(undefined);
@@ -124,7 +125,25 @@ export class Session {
    * `signed-out`, and shortly after it is `signed-in`. Read-only by design.
    */
   get redirectProvider(): string | undefined {
-    return this.#redirect === '' ? undefined : this.#redirect;
+    return this.#provider?.redirect;
+  }
+
+  /**
+   * The directory that checks the password the sign-in form takes, or
+   * `undefined` when this server keeps its own accounts or sends a sign-in
+   * elsewhere. Known when `redirectProvider` is.
+   */
+  get directoryProvider(): string | undefined {
+    return this.#provider?.directory;
+  }
+
+  /**
+   * Whoever holds the passwords, the identity provider or the directory, or
+   * `undefined` when this server keeps them. A person signed in through one
+   * has no password here to change.
+   */
+  get externalProvider(): string | undefined {
+    return this.#provider?.redirect ?? this.#provider?.directory;
   }
 
   /** The last refusal, in the server's own words. Cleared by the next attempt. */
@@ -168,7 +187,7 @@ export class Session {
     // How a person signs in is a fact of the first run. The wizard restarts
     // the server on a provider, so the answer the page holds from before the
     // restart is the old process's, and the next sign-in screen asks again.
-    this.#redirectFlight = undefined;
+    this.#providerFlight = undefined;
     this.#setupFlight ??= this.#readSetup().finally(() => {
       this.#setupFlight = undefined;
     });
@@ -254,8 +273,8 @@ export class Session {
       // Asked now, so the account screen knows whether the person has a
       // password here, and a sign-out later has the answer and does not keep
       // the fleet on screen while it waits for the network.
-      void this.#askRedirect().then((provider) => {
-        this.#redirect = provider;
+      void this.#askProvider().then((provider) => {
+        this.#provider = provider;
       });
     } catch (thrown) {
       // A refusal counts as "your credential stopped working" only when this
@@ -364,11 +383,9 @@ export class Session {
   }
 
   /** How this server signs a person in, asked once per page. */
-  #askRedirect(): Promise<string> {
-    this.#redirectFlight ??= readRedirectProvider(this.#client).then(
-      (provider) => provider ?? '',
-    );
-    return this.#redirectFlight;
+  #askProvider(): Promise<SignInProvider> {
+    this.#providerFlight ??= readSignInProvider(this.#client);
+    return this.#providerFlight;
   }
 
   /**
@@ -378,7 +395,7 @@ export class Session {
    */
   async #leave(): Promise<void> {
     this.#principal = undefined;
-    this.#redirect = await this.#askRedirect();
+    this.#provider = await this.#askProvider();
     this.#status = 'signed-out';
   }
 }

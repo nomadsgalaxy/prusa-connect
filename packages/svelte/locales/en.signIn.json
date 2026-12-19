@@ -1,4 +1,5 @@
 {
+  "signIn.directory": "Use your {provider} username and password.",
   "signIn.expired.note": "Sign in again to pick up where you left off.",
   "signIn.expired.title": "Your session expired",
   "signIn.failed.cookie": "The server accepted your sign-in, but this browser did not keep the session. If this page is open over http://, open it over https://. If it is already https://, allow cookies for this site.",

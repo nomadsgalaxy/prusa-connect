@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -198,5 +198,62 @@ describe('SignInScreen', () => {
     await expect
       .element(page.getByText(/allow cookies for this site/))
       .toBeVisible();
+  });
+
+  it('says whose account to use when a directory checks the password', async () => {
+    const onSignIn = vi.fn();
+    await render(SignInScreen, {
+      props: { directoryProvider: 'Example', onSignIn },
+    });
+
+    await expect
+      .element(page.getByText('Use your Example username and password.'))
+      .toBeVisible();
+    expect(
+      page.getByRole('button', { name: 'Sign in with Example' }).query(),
+    ).toBe(null);
+
+    await type('Username', 'alice');
+    await type('Password', 'correct horse{Enter}');
+
+    expect(onSignIn).toHaveBeenCalledWith('alice', 'correct horse');
+  });
+
+  it('draws a directory refusal as the one login refusal', async () => {
+    const { container } = await render(SignInScreen, {
+      props: {
+        directoryProvider: 'Example',
+        error: { code: 'core.auth/LOGIN_REFUSED', status: 401 },
+        onSignIn: () => undefined,
+      },
+    });
+
+    await expect
+      .element(page.getByText('Use your Example username and password.'))
+      .toBeVisible();
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    await expectNoViolations(container);
+  });
+
+  it('fits a phone with the directory note and no sideways scroll', async () => {
+    onTestFinished(() => page.viewport(414, 896));
+    await page.viewport(360, 740);
+
+    await render(SignInScreen, {
+      props: {
+        host: 'printer.local',
+        directoryProvider: 'Example Makerspace directory',
+        error: { code: 'core.auth/LOGIN_REFUSED', status: 401 },
+        onSignIn: () => undefined,
+      },
+    });
+
+    const submit = page.getByRole('button', { name: 'Sign in' });
+    await expect.element(submit).toBeVisible();
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+      document.documentElement.clientWidth,
+    );
+    const box = submit.element().getBoundingClientRect();
+    expect(box.right).toBeLessThanOrEqual(360);
   });
 });

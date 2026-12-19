@@ -306,6 +306,7 @@ export {
   type SetupOidcProbe,
   type SetupStorageCheck,
   type SetupWizardClient,
+  type SignInProvider,
 } from './services/auth';
 export {
   type CameraDeclaration,
