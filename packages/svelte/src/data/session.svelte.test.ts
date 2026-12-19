@@ -340,6 +340,32 @@ describe('the way in a server offers', () => {
     expect(session.redirectProvider).toBe('sso.example.com');
   });
 
+  it('names the directory that checks the password, and keeps the form', async () => {
+    const session = withInfo(() =>
+      Promise.resolve({
+        provider: 'ldap',
+        provider_name: 'Hive',
+        credentials: true,
+        redirect: false,
+      }),
+    );
+    await session.read();
+
+    expect(session.redirectProvider).toBeUndefined();
+    expect(session.directoryProvider).toBe('Hive');
+    expect(session.externalProvider).toBe('Hive');
+  });
+
+  it('names no outside provider for local accounts', async () => {
+    const session = withInfo(() =>
+      Promise.resolve({ provider: 'local', credentials: true, redirect: false }),
+    );
+    await session.read();
+
+    expect(session.directoryProvider).toBeUndefined();
+    expect(session.externalProvider).toBeUndefined();
+  });
+
   it('names the provider on a page that opened signed in', async () => {
     const { client, allow } = stubAuth();
     const session = new Session({

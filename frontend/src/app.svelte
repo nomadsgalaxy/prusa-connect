@@ -777,6 +777,7 @@
       failure={signInFailure ?? (session.cookieLost ? 'cookie' : undefined)}
       error={session.error}
       redirectProvider={session.redirectProvider}
+      directoryProvider={session.directoryProvider}
       onRedirect={signInThroughProvider}
       onSignIn={(username: string, password: string) => {
         signInFailure = undefined;

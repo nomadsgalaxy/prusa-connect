@@ -62,3 +62,22 @@
     onSignIn: () => undefined,
   }}
 />
+
+<Story
+  name="Through A Directory"
+  args={{
+    host: 'printer.local',
+    directoryProvider: 'Hive',
+    onSignIn: () => undefined,
+  }}
+/>
+
+<Story
+  name="Directory Refused"
+  args={{
+    host: 'printer.local',
+    directoryProvider: 'Hive',
+    error: { code: 'core.auth/LOGIN_REFUSED', status: 401 },
+    onSignIn: () => undefined,
+  }}
+/>

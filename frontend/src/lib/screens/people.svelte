@@ -24,7 +24,7 @@
   <SettingsPeopleScreen
     {people}
     subject={ctx.session.principal?.id}
-    provider={ctx.session.redirectProvider}
+    provider={ctx.session.externalProvider}
     {personHref}
   />
 </SettingsScreen>

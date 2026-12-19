@@ -28,6 +28,11 @@ export interface SignInScreenProps {
    * form.
    */
   redirectProvider?: string | undefined;
+  /**
+   * The directory that checks the username and password, such as an LDAP
+   * server. Set, the form says whose account to use.
+   */
+  directoryProvider?: string | undefined;
   onRedirect?: (() => void) | undefined;
   onSignIn: (username: string, password: string) => void;
 }

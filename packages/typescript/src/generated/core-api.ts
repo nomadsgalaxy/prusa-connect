@@ -6156,7 +6156,7 @@ export interface components {
         };
         ListSignInRulesOutputBody: {
             /**
-             * @description The claim sign-ins read groups from. Empty means sign-ins read no groups, so no rule applies.
+             * @description The claim sign-ins read groups from, or ldap when an LDAP directory supplies them. Empty means sign-ins read no groups, so no rule applies.
              * @example groups
              */
             groups_claim: string;

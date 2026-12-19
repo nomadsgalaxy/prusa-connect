@@ -61,7 +61,7 @@
         }
       : undefined}
     identityLoading={accounts.loading}
-    passwordless={session.redirectProvider !== undefined}
+    passwordless={session.externalProvider !== undefined}
     onChangePassword={(current: string, next: string) => {
       void session.changePassword(current, next);
     }}
