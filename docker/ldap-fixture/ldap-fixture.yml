@@ -1,0 +1,70 @@
+# The LDAP directory the sign-in group lookup is tested against
+# (internal/platform/auth/ldapgroups). glauth, with three people and three
+# groups, plain LDAP with StartTLS on 3389 and LDAPS on 3636.
+#
+# The directory is baked into the image by the Dockerfile beside this file,
+# so nothing here touches a host path.
+#
+# No host port here. It is in ldap-fixture.local.yml.
+services:
+  ldap-fixture:
+    image: prusa-connect-ldap-fixture:local
+    build:
+      context: .
+    container_name: prusa_connect_ldap_fixture
+    # Behind a profile, as mosquitto-fixture is: only a command that names the
+    # service starts it.
+    profiles:
+      - fixtures
+    restart: "no"
+
+    env_file:
+      - path: ../../.env
+        required: false
+
+    labels:
+      com.prusa3d.description: "Throwaway LDAP directory the sign-in group lookup reads"
+      com.prusa3d.service: "test-fixture"
+
+    read_only: true
+    user: "65534:65534"
+
+    healthcheck:
+      # The image has no shell and no client, so the probe is the server
+      # answering its own version flag. --wait in the make target and the
+      # test's own retry cover the listener.
+      test: ["CMD", "/app/glauth", "--version"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 3s
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+    security_opt:
+      - no-new-privileges:true
+
+    # It listens on 3389 and 3636, so the non-root process needs no capability.
+    cap_drop:
+      - ALL
+
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+        reservations:
+          cpus: "0.05"
+          memory: 16M
+
+    networks:
+      - prusa_connect_backend
+
+networks:
+  prusa_connect_backend:
+    name: prusa_connect_backend
+    driver: bridge

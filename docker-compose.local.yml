@@ -45,6 +45,9 @@ include:
       - docker/authelia-fixture/authelia-fixture.yml
       - docker/authelia-fixture/authelia-fixture.local.yml
   - path:
+      - docker/ldap-fixture/ldap-fixture.yml
+      - docker/ldap-fixture/ldap-fixture.local.yml
+  - path:
       - docker/mosquitto-fixture/mosquitto-fixture.yml
       - docker/mosquitto-fixture/mosquitto-fixture.local.yml
   - path:
