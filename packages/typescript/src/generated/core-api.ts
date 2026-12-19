@@ -6118,6 +6118,11 @@ export interface components {
              * @example groups
              */
             groups_claim: string;
+            /**
+             * @description Whether sign-ins also read groups from an LDAP directory. With no claim and no directory, no rule applies.
+             * @example false
+             */
+            groups_from_ldap: boolean;
             /** @description The rules, by provider group, the catch-all last. */
             items: components["schemas"]["SignInRule"][] | null;
             /** @description Every person matched by a rule that is not automatic, or was approved before it became automatic. */
@@ -24841,6 +24846,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "groups_claim": "groups",
+                     *       "groups_from_ldap": false,
                      *       "items": [
                      *         {
                      *           "auto": false,

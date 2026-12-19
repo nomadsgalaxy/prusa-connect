@@ -6320,6 +6320,13 @@
             ],
             "type": "string"
           },
+          "groups_from_ldap": {
+            "description": "Whether sign-ins also read groups from an LDAP directory. With no claim and no directory, no rule applies.",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
           "items": {
             "description": "The rules, by provider group, the catch-all last.",
             "items": {
@@ -6343,6 +6350,7 @@
         },
         "required": [
           "groups_claim",
+          "groups_from_ldap",
           "items",
           "reviews"
         ],
@@ -33305,6 +33313,7 @@
               "application/json": {
                 "example": {
                   "groups_claim": "groups",
+                  "groups_from_ldap": false,
                   "items": [
                     {
                       "auto": false,

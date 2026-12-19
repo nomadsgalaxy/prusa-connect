@@ -26,7 +26,7 @@
   "signInRules.gives.admin": "Administrator of the organization",
   "signInRules.gives.head": "Gives",
   "signInRules.idpGroup": "Group at the identity provider",
-  "signInRules.noClaim.note": "Set core.auth.groups_claim in the server configuration so sign-ins read people's groups. Until then these rules give nobody a role.",
+  "signInRules.noClaim.note": "Set core.auth.groups_claim or core.auth.ldap in the server configuration so sign-ins read people's groups. Until then these rules give nobody a role.",
   "signInRules.noClaim.title": "Sign-ins don't read groups yet",
   "signInRules.note": "Give people a role from the groups your identity provider puts them in. Each sign-in adds the roles of the rules a person matches and takes back the ones they no longer match. A role you give by hand is never taken back.",
   "signInRules.review.approve": "Approve",

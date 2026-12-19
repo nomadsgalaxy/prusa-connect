@@ -203,6 +203,7 @@ The server answers `200`:
 ```json
 {
   "groups_claim": "groups",
+  "groups_from_ldap": false,
   "items": [
     {
       "auto": false,

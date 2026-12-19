@@ -114,7 +114,7 @@
       <FaultAlert fault={refused} />
     {/if}
 
-    {#if rules.groupsClaim === ''}
+    {#if rules.groupsClaim === '' && !rules.groupsFromLDAP}
       <Alert variant="info" data-part="no-claim">
         <InfoIcon aria-hidden="true" />
         <AlertTitle>{t('signInRules.noClaim.title')}</AlertTitle>

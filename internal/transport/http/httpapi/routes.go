@@ -189,7 +189,7 @@ func registerOperations(api huma.API, cfg Config, closing <-chan struct{}) {
 	registerAllowedOrigins(api, cfg)
 	registerGrants(api, cfg.Grants)
 	registerDeviceGroups(api, cfg.Grants)
-	registerSignInRules(api, cfg.Grants, cfg.GroupsClaim)
+	registerSignInRules(api, cfg.Grants, cfg.GroupsClaim, cfg.GroupsFromLDAP)
 	registerVerbGrants(api, cfg.Verbs)
 
 	registerAccess(api, cfg.Access)

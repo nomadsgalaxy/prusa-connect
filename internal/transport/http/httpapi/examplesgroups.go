@@ -21,7 +21,8 @@ func groupExamples() map[string]operationExample {
 		},
 
 		"list-sign-in-rules": {Response: map[string]any{
-			"groups_claim": "groups",
+			"groups_claim":     "groups",
+			"groups_from_ldap": false,
 			"items": []SignInRule{
 				{ID: exampleRuleID, IDPGroup: "farm-operators", DeviceGroup: exampleGroupID, Role: "operator"},
 				{ID: exampleCatchAllID, DeviceGroup: exampleGroupID, Role: "viewer", Auto: true},

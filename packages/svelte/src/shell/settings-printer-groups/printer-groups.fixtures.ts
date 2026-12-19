@@ -183,6 +183,7 @@ export const fakeRulesSource = (
   items,
   reviews: signInReviews,
   groupsClaim: 'groups',
+  groupsFromLDAP: false,
   loaded: true,
   error: undefined,
   writing: false,

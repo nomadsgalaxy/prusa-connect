@@ -692,6 +692,7 @@ func serveOver(
 		Endpoints:       store,
 		Grants:          graph,
 		GroupsClaim:     groupsClaim(core.Auth),
+		GroupsFromLDAP:  groupsFromLDAP(core.Auth),
 		Verbs:           graph,
 		Access:          graph,
 		Devices:         fleet,

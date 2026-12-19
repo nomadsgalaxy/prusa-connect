@@ -24,7 +24,7 @@ func TestASignInRuleIsWrittenReadAndReviewed(t *testing.T) {
 
 	rec := call(t, handler, http.MethodGet, signInRules, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.JSONEq(t, `{"groups_claim":"",
+	require.JSONEq(t, `{"groups_claim":"","groups_from_ldap":false,
 		"items":[{"id":"r-1","idp_group":"farm","device_group":"g-1","role":"operator","auto":false}],
 		"reviews":[{"principal":"nora","rule_id":"r-1","state":"pending"}]}`, rec.Body.String())
 

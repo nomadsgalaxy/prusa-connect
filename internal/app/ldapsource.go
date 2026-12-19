@@ -65,3 +65,9 @@ func ldapSource(dir config.LDAP) (*ldapgroups.Source, error) {
 		Timeout:            dir.Timeout,
 	}), nil
 }
+
+// groupsFromLDAP says whether sign-ins also read groups from a directory:
+// never without an issuer.
+func groupsFromLDAP(auth config.Auth) bool {
+	return auth.Enabled() && auth.LDAP.Enabled()
+}

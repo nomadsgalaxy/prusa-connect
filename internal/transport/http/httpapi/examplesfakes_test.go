@@ -49,6 +49,7 @@ func exampleDataServer(t *testing.T) *Server {
 		fixed:  workshopOrigins()[1:],
 	}
 	cfg.GroupsClaim = sampled[string](t, "list-sign-in-rules", "groups_claim")
+	cfg.GroupsFromLDAP = sampled[bool](t, "list-sign-in-rules", "groups_from_ldap")
 	cfg.Grants = &exampleGrants{
 		fakeGrantStore: &fakeGrantStore{
 			groups:        groupsOf(sampled[[]DeviceGroup](t, "list-device-groups", "items")),

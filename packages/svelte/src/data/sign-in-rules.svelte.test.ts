@@ -31,7 +31,12 @@ const stubServer = (options: { refuse?: boolean } = {}) => {
     listSignInRules: () =>
       options.refuse
         ? refusal()
-        : Promise.resolve({ items: rules, reviews, groups_claim: 'groups' }),
+        : Promise.resolve({
+            items: rules,
+            reviews,
+            groups_claim: 'groups',
+            groups_from_ldap: false,
+          }),
     createSignInRule: (request) => {
       writes.push(request.body);
 

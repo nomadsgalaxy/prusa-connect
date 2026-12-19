@@ -39,6 +39,7 @@ export type SignInRulesSource = Pick<
   | 'create'
   | 'error'
   | 'groupsClaim'
+  | 'groupsFromLDAP'
   | 'items'
   | 'loaded'
   | 'remove'

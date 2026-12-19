@@ -261,6 +261,19 @@ describe('SettingsPrinterGroupsScreen sign-in rules', () => {
       .toBeVisible();
   });
 
+  it('does not warn when an LDAP directory alone supplies the groups', async () => {
+    await render(SettingsPrinterGroupsScreen, {
+      props: withRules(
+        fakeRulesSource(undefined, { groupsClaim: '', groupsFromLDAP: true }),
+      ),
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Sign-in groups' }))
+      .toBeVisible();
+    expect(page.getByText("Sign-ins don't read groups yet").query()).toBe(null);
+  });
+
   it('shows only the pending people and approves or rejects each by name', async () => {
     const decided: string[] = [];
     await render(SettingsPrinterGroupsScreen, {

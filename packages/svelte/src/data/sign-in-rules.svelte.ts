@@ -51,6 +51,7 @@ export class SignInRules {
   #items = $state.raw<readonly SignInRule[]>([]);
   #reviews = $state.raw<readonly SignInReview[]>([]);
   #claim = $state('');
+  #fromLDAP = $state(false);
   #loaded = $state(false);
   #error = $state<DataFault | undefined>(undefined);
   #writing = $state(false);
@@ -72,6 +73,11 @@ export class SignInRules {
   /** The claim sign-ins read groups from. Empty means no rule applies. */
   get groupsClaim(): string {
     return this.#claim;
+  }
+
+  /** Whether sign-ins also read groups from an LDAP directory. */
+  get groupsFromLDAP(): boolean {
+    return this.#fromLDAP;
   }
 
   get loaded(): boolean {
@@ -138,6 +144,7 @@ export class SignInRules {
     this.#items = [];
     this.#reviews = [];
     this.#claim = '';
+    this.#fromLDAP = false;
     this.#loaded = false;
     this.#error = undefined;
     this.#writing = false;
@@ -173,6 +180,7 @@ export class SignInRules {
         (a, b) => order[a.state] - order[b.state],
       );
       this.#claim = page.groups_claim;
+      this.#fromLDAP = page.groups_from_ldap;
       this.#loaded = true;
       this.#error = undefined;
     } catch (thrown) {

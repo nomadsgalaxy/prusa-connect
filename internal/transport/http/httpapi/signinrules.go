@@ -46,9 +46,11 @@ type SignInReview struct {
 type listSignInRulesOutput struct {
 	Body struct {
 		//nolint:lll // the huma tag is one field's whole contract and does not wrap.
-		GroupsClaim string         `json:"groups_claim" doc:"The claim sign-ins read groups from. Empty means sign-ins read no groups, so no rule applies." example:"groups"`
-		Items       []SignInRule   `json:"items"        doc:"The rules, by provider group, the catch-all last."`
-		Reviews     []SignInReview `json:"reviews"      doc:"Every person matched by a rule that is not automatic, or was approved before it became automatic."`
+		GroupsClaim string `json:"groups_claim" doc:"The claim sign-ins read groups from. Empty means sign-ins read no groups, so no rule applies." example:"groups"`
+		//nolint:lll // the huma tag is one field's whole contract and does not wrap.
+		GroupsFromLDAP bool           `json:"groups_from_ldap" doc:"Whether sign-ins also read groups from an LDAP directory. With no claim and no directory, no rule applies." example:"false"`
+		Items          []SignInRule   `json:"items"        doc:"The rules, by provider group, the catch-all last."`
+		Reviews        []SignInReview `json:"reviews"      doc:"Every person matched by a rule that is not automatic, or was approved before it became automatic."`
 	}
 }
 
@@ -99,7 +101,7 @@ type reviewSignInMatchInput struct {
 }
 
 // registerSignInRules publishes the sign-in group rules.
-func registerSignInRules(api huma.API, store GrantStore, claim string) {
+func registerSignInRules(api huma.API, store GrantStore, claim string, fromLDAP bool) {
 	register(api, huma.Operation{
 		OperationID: "list-sign-in-rules",
 		Method:      http.MethodGet,
@@ -122,6 +124,7 @@ func registerSignInRules(api huma.API, store GrantStore, claim string) {
 
 		out := &listSignInRulesOutput{}
 		out.Body.GroupsClaim = claim
+		out.Body.GroupsFromLDAP = fromLDAP
 		out.Body.Items = make([]SignInRule, 0, len(rules))
 		out.Body.Reviews = make([]SignInReview, 0, len(reviews))
 
