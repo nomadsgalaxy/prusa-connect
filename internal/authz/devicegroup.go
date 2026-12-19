@@ -181,6 +181,26 @@ func (s *Store) RenameDeviceGroup(ctx context.Context, who Subject, id, name str
 	})
 }
 
+// dropGroupTuples deletes every edge on or from a group and the sign-in rules
+// that give a role on it, then moves its printers to the default group.
+func (s *Store) dropGroupTuples(ctx context.Context, tx *sql.Tx, group Object, fallback []Tuple) error {
+	if _, err := tx.ExecContext(ctx, s.q(deleteDeviceGroupTuplesSQL), group.id, group.id); err != nil {
+		return storeFailure("delete device group tuples", err)
+	}
+
+	if err := s.forgetSignInGroup(ctx, tx, group.id); err != nil {
+		return err
+	}
+
+	for _, tuple := range fallback {
+		if _, err := tx.ExecContext(ctx, s.q(insertTupleSQL), tupleArgs(tuple)...); err != nil {
+			return storeFailure("insert default group membership", err)
+		}
+	}
+
+	return nil
+}
+
 // DeleteDeviceGroup removes a group with everything written on it: its grants,
 // its org edge and the edges that put printers in it. The printers stay. It
 // takes access in one change, so nobody is left holding a role on a group
@@ -225,14 +245,8 @@ func (s *Store) DeleteDeviceGroup(ctx context.Context, who Subject, id string) e
 			return 0, failed
 		}
 
-		if _, failed = tx.ExecContext(ctx, s.q(deleteDeviceGroupTuplesSQL), group.id, group.id); failed != nil {
-			return 0, storeFailure("delete device group tuples", failed)
-		}
-
-		for _, tuple := range fallback {
-			if _, failed = tx.ExecContext(ctx, s.q(insertTupleSQL), tupleArgs(tuple)...); failed != nil {
-				return 0, storeFailure("insert default group membership", failed)
-			}
+		if failed = s.dropGroupTuples(ctx, tx, group, fallback); failed != nil {
+			return 0, failed
 		}
 
 		// The org edge was there, or the caller would have been refused, so this
