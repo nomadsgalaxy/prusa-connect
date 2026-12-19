@@ -435,7 +435,7 @@ func (u Upgrade) withDefaults(defaults Upgrade) Upgrade {
 	return u
 }
 
-// withDefaults fills the password keys a file left out.
+// withDefaults fills the password and LDAP keys a file left out.
 func (a Auth) withDefaults(defaults Auth) Auth {
 	if a.PasswordMemoryBytes == 0 {
 		a.PasswordMemoryBytes = defaults.PasswordMemoryBytes
@@ -447,6 +447,18 @@ func (a Auth) withDefaults(defaults Auth) Auth {
 
 	if a.PasswordHashesAtOnce == 0 {
 		a.PasswordHashesAtOnce = defaults.PasswordHashesAtOnce
+	}
+
+	if a.LDAP.UserFilter == "" {
+		a.LDAP.UserFilter = defaults.LDAP.UserFilter
+	}
+
+	if a.LDAP.GroupNameAttribute == "" {
+		a.LDAP.GroupNameAttribute = defaults.LDAP.GroupNameAttribute
+	}
+
+	if a.LDAP.Timeout == 0 {
+		a.LDAP.Timeout = defaults.LDAP.Timeout
 	}
 
 	return a

@@ -136,6 +136,15 @@ const (
 	// same time. The printer build runs one.
 	DefaultPasswordHashesAtOnce = buildprofile.PasswordHashesAtOnce
 
+	// DefaultLDAPUserFilter finds a person by the uid an OpenLDAP or glauth
+	// directory names them by. Active Directory wants (sAMAccountName={username}).
+	DefaultLDAPUserFilter = "(uid={username})"
+	// DefaultLDAPGroupNameAttribute names a group by its common name, as Dex does.
+	DefaultLDAPGroupNameAttribute = "cn"
+	// DefaultLDAPTimeout bounds one lookup, so a directory that hangs refuses
+	// the sign-in in seconds rather than holding the browser.
+	DefaultLDAPTimeout = 5 * time.Second
+
 	// defaultOverlayDir and defaultOverlayFile are where the machine-owned
 	// overlay lands when the operator names no path: beside their own file, in
 	// a directory the API owns, so a write never touches the operator's file.
@@ -417,6 +426,9 @@ type Auth struct {
 	// issuer, such as groups. Set, every sign-in applies the sign-in group
 	// rules to it. Empty reads no groups.
 	GroupsClaim string `yaml:"groups_claim"`
+	// LDAP is a directory the groups are also read from at every sign-in. The
+	// issuer still signs the person in. Empty url reads no directory.
+	LDAP LDAP `yaml:"ldap"`
 	// ProviderName is what the sign-in button calls the issuer, as in "Sign
 	// in with <name>". Empty takes the issuer's host name.
 	ProviderName string `yaml:"provider_name"`
@@ -442,6 +454,84 @@ type Auth struct {
 	// set up by a script. Empty makes the server print a new random code at
 	// every start while the first run is open.
 	SetupCode string `yaml:"setup_code"`
+}
+
+// LDAP is where a person's groups are looked up after the issuer signed them
+// in. A lookup that fails refuses the sign-in, as a groups claim that cannot be
+// read does.
+type LDAP struct {
+	// URL is ldap://host:389 or ldaps://host:636. Empty turns the lookup off.
+	URL string `yaml:"url"`
+	// StartTLS upgrades an ldap:// connection to TLS before the bind.
+	StartTLS bool `yaml:"start_tls"`
+	// CAFile is a PEM file of the authorities the directory's certificate is
+	// checked against. Empty uses the system's.
+	CAFile string `yaml:"ca_file"`
+	// BindDN is the account the lookup binds as.
+	BindDN string `yaml:"bind_dn"`
+	// BindPassword is that account's password. BindPasswordFile reads it from
+	// a file instead, such as a mounted secret. Only one may be set.
+	BindPassword     string `yaml:"bind_password"`
+	BindPasswordFile string `yaml:"bind_password_file"`
+	// BaseDN is where people are searched.
+	BaseDN string `yaml:"base_dn"`
+	// UserFilter finds the person. {username} is the preferred_username the
+	// sign-in carries and {email} its address.
+	UserFilter string `yaml:"user_filter"`
+	// GroupFilter, when set, finds the groups by a search such as
+	// (member={dn}). Empty reads the person's memberOf attribute.
+	GroupFilter string `yaml:"group_filter"`
+	// GroupBaseDN is where groups are searched. Empty is BaseDN.
+	GroupBaseDN string `yaml:"group_base_dn"`
+	// GroupNameAttribute names a group the group filter found.
+	GroupNameAttribute string `yaml:"group_name_attribute"`
+	// Timeout bounds one whole lookup.
+	Timeout time.Duration `yaml:"timeout"`
+}
+
+// Enabled says whether groups are looked up in a directory.
+func (l LDAP) Enabled() bool { return l.URL != "" }
+
+// validate reports the first key the lookup cannot run with.
+func (l LDAP) validate(issuer bool) error {
+	if !l.Enabled() {
+		return nil
+	}
+
+	if !issuer {
+		return fmt.Errorf("%w: core.auth.ldap.url is set and core.auth.issuer is empty, and the "+
+			"directory is read only for a person the issuer signed in", ErrInvalid)
+	}
+
+	parsed, err := url.Parse(l.URL)
+	if err != nil || (parsed.Scheme != "ldap" && parsed.Scheme != "ldaps") || parsed.Host == "" {
+		return fmt.Errorf("%w: core.auth.ldap.url is %q, expected ldap://host:port or ldaps://host:port",
+			ErrInvalid, l.URL)
+	}
+
+	if l.StartTLS && parsed.Scheme == "ldaps" {
+		return fmt.Errorf("%w: core.auth.ldap.start_tls is set on an ldaps:// url, which is TLS already",
+			ErrInvalid)
+	}
+
+	if l.BindPassword != "" && l.BindPasswordFile != "" {
+		return fmt.Errorf("%w: core.auth.ldap.bind_password and bind_password_file are both set", ErrInvalid)
+	}
+
+	if l.BaseDN == "" {
+		return fmt.Errorf("%w: core.auth.ldap.base_dn is empty", ErrInvalid)
+	}
+
+	if !strings.Contains(l.UserFilter, "{username}") && !strings.Contains(l.UserFilter, "{email}") {
+		return fmt.Errorf("%w: core.auth.ldap.user_filter is %q and names neither {username} nor {email}, "+
+			"so it cannot find the person who signed in", ErrInvalid, l.UserFilter)
+	}
+
+	if l.Timeout <= 0 {
+		return fmt.Errorf("%w: core.auth.ldap.timeout is %s, expected more than zero", ErrInvalid, l.Timeout)
+	}
+
+	return nil
 }
 
 // Authz is the authorization graph's storage. There is no key that turns the
@@ -729,6 +819,11 @@ func Default() Core {
 			PasswordMemoryBytes:  DefaultPasswordMemoryBytes,
 			PasswordPasses:       DefaultPasswordPasses,
 			PasswordHashesAtOnce: DefaultPasswordHashesAtOnce,
+			LDAP: LDAP{
+				UserFilter:         DefaultLDAPUserFilter,
+				GroupNameAttribute: DefaultLDAPGroupNameAttribute,
+				Timeout:            DefaultLDAPTimeout,
+			},
 		},
 		Discovery: Discovery{
 			Enabled:     new(true),
@@ -1079,6 +1174,10 @@ func (a Auth) validate() error {
 	if a.Accounts != "" && !a.Local {
 		return fmt.Errorf("%w: core.auth.accounts names %q and core.auth.local is not set, so nothing "+
 			"reads it", ErrInvalid, a.Accounts)
+	}
+
+	if err := a.LDAP.validate(a.Enabled()); err != nil {
+		return err
 	}
 
 	if !a.Enabled() {

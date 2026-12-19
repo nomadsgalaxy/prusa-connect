@@ -189,3 +189,46 @@ func TestAClientSecretIsReadAndNeedsAnIssuer(t *testing.T) {
 	require.ErrorIs(t, err, config.ErrInvalid)
 	require.Contains(t, err.Error(), "client secret")
 }
+
+// TestTheLDAPLookupIsCheckedBeforeStart refuses the LDAP blocks that could
+// never look a person up, and fills the defaults of one that can.
+func TestTheLDAPLookupIsCheckedBeforeStart(t *testing.T) {
+	t.Parallel()
+
+	const issuer = `    issuer: "https://issuer.example"
+    client_id: "prusa-connect"
+    redirect_uri: "https://host.example/api/v1/auth/callback"
+`
+
+	for name, tc := range map[string]struct {
+		auth    string
+		refused string
+	}{
+		"no issuer":      {auth: "    ldap: {url: ldap://dir:389, base_dn: dc=x}\n", refused: "core.auth.issuer is empty"},
+		"not ldap":       {auth: issuer + "    ldap: {url: https://dir, base_dn: dc=x}\n", refused: "expected ldap://"},
+		"no base":        {auth: issuer + "    ldap: {url: ldap://dir:389}\n", refused: "base_dn is empty"},
+		"starttls ldaps": {auth: issuer + "    ldap: {url: ldaps://dir:636, start_tls: true, base_dn: dc=x}\n", refused: "TLS already"},
+		"two passwords":  {auth: issuer + "    ldap: {url: ldap://dir:389, base_dn: dc=x, bind_password: a, bind_password_file: /b}\n", refused: "both set"},
+		"filter no name": {auth: issuer + "    ldap: {url: ldap://dir:389, base_dn: dc=x, user_filter: (uid=alice)}\n", refused: "neither {username} nor {email}"},
+		"good":           {auth: issuer + "    ldap: {url: ldap://dir:389, base_dn: dc=x, start_tls: true}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			core, err := config.Load(writeConfig(t, "core:\n  auth:\n"+tc.auth))
+			require.NoError(t, err)
+
+			err = core.Validate()
+			if tc.refused == "" {
+				require.NoError(t, err)
+				require.Equal(t, config.DefaultLDAPUserFilter, core.Auth.LDAP.UserFilter)
+				require.Equal(t, config.DefaultLDAPTimeout, core.Auth.LDAP.Timeout)
+
+				return
+			}
+
+			require.ErrorIs(t, err, config.ErrInvalid)
+			require.Contains(t, err.Error(), tc.refused)
+		})
+	}
+}

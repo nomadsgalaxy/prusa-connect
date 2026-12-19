@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/dbstore"
+	"github.com/prusa3d/prusa-connect/internal/platform/auth/ldapgroups"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/local"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/oidc"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/session"
@@ -120,6 +122,11 @@ func buildIdentity(
 		logger.ErrorContext(ctx, "every sign-in at the identity provider will be refused", "cause", algErr)
 	}
 
+	directory, err := ldapSource(core.Auth.LDAP)
+	if err != nil {
+		return identity{}, err
+	}
+
 	apps, err := openAppPairings(host, store, verifier, logger)
 	if err != nil {
 		return identity{}, err
@@ -130,7 +137,7 @@ func buildIdentity(
 	return identity{
 		principals: credentialPrincipals{inner: inner},
 		sessions: sessions{
-			login:    newLogin(client, store, subjects, host.graph, logger),
+			login:    newLogin(client, store, subjects, host.graph, directory, logger),
 			verifier: verifier,
 			logger:   logger,
 		},
@@ -149,14 +156,15 @@ func buildIdentity(
 // newLogin is the login runner for an issuer. Every sign-in brings the roles
 // the sign-in group rules gave a person in line with their groups.
 func newLogin(
-	client *oidc.Client, store auth.Store, subjects auth.OIDCSubjects, graph *authz.Store, logger *slog.Logger,
+	client *oidc.Client, store auth.Store, subjects auth.OIDCSubjects, graph *authz.Store,
+	directory *ldapgroups.Source, logger *slog.Logger,
 ) *session.Login {
 	login := session.NewLogin(client, store, nil).WithSubjects(subjects)
 	if graph == nil {
 		return login
 	}
 
-	return login.WithGroups(func(ctx context.Context, principal string, groups []string) error {
+	login.WithGroups(func(ctx context.Context, principal string, groups []string) error {
 		synced, err := graph.SyncSignInGroups(ctx, principal, groups)
 		if err != nil {
 			return fmt.Errorf("apply the sign-in group rules: %w", err)
@@ -176,6 +184,16 @@ func newLogin(
 
 		return nil
 	})
+
+	if directory != nil {
+		login.WithMoreGroups(func(ctx context.Context, profile oidc.Profile) ([]string, error) {
+			return directory.Groups(ctx, ldapgroups.Person{
+				Username: cmp.Or(profile.PreferredUsername, profile.Username), Email: profile.Email,
+			})
+		})
+	}
+
+	return login
 }
 
 // The login a start records, so the next start with an issuer knows whether it

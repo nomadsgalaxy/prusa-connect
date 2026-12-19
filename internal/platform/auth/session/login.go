@@ -47,6 +47,7 @@ type Login struct {
 	store    auth.Store
 	subjects auth.OIDCSubjects
 	groups   func(ctx context.Context, principal string, groups []string) error
+	more     func(ctx context.Context, profile oidc.Profile) ([]string, error)
 	now      func() time.Time
 
 	mu      sync.Mutex
@@ -111,6 +112,16 @@ func (l *Login) WithGroups(sync func(ctx context.Context, principal string, grou
 	return l
 }
 
+// WithMoreGroups returns a login runner that adds the groups more answers, such
+// as from an LDAP directory, to the issuer's before the sync, and runs the sync
+// even when the client reads no groups claim. An error from more refuses the
+// login, as a failed claim read does.
+func (l *Login) WithMoreGroups(more func(ctx context.Context, profile oidc.Profile) ([]string, error)) *Login {
+	l.more = more
+
+	return l
+}
+
 // Begin starts a login and returns where to send the browser.
 func (l *Login) Begin(_ context.Context) (Redirect, error) {
 	pkce, err := oidc.NewPKCE()
@@ -136,6 +147,34 @@ func (l *Login) Begin(_ context.Context) (Redirect, error) {
 	l.mu.Unlock()
 
 	return Redirect{URL: l.client.AuthorizationURL(state, nonce, pkce), State: state}, nil
+}
+
+// groupsOf is the issuer's groups claim, when the client reads one, together
+// with the groups the more source answers.
+func (l *Login) groupsOf(
+	ctx context.Context, claims oidc.Claims, profile oidc.Profile, accessToken string,
+) ([]string, error) {
+	var groups []string
+
+	if l.client.GroupsEnabled() {
+		claimed, err := l.client.Groups(ctx, claims, accessToken)
+		if err != nil {
+			return nil, err
+		}
+
+		groups = claimed
+	}
+
+	if l.more == nil {
+		return groups, nil
+	}
+
+	more, err := l.more(ctx, profile)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(groups, more...), nil
 }
 
 // Complete finishes a login: it consumes the state, exchanges the code for
@@ -192,8 +231,8 @@ func (l *Login) Complete(ctx context.Context, state, code string) (Result, error
 		}
 	}
 
-	if l.groups != nil && l.client.GroupsEnabled() {
-		groups, groupsErr := l.client.Groups(ctx, claims, tokens.AccessToken)
+	if l.groups != nil && (l.client.GroupsEnabled() || l.more != nil) {
+		groups, groupsErr := l.groupsOf(ctx, claims, profile, tokens.AccessToken)
 		if groupsErr != nil {
 			return Result{}, auth.Refuse(groupsErr)
 		}
