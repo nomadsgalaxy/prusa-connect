@@ -333,6 +333,59 @@ var Keys = map[string]Key{
 		DependsOn: "core.auth.issuer",
 		See:       "human-auth/",
 	},
+	"core.auth.ldap.url": {
+		Doc: "An LDAP directory, ldap:// or ldaps://, that every sign-in also reads the person's groups from. " +
+			"The issuer still signs them in. A failed lookup refuses the sign-in.",
+		DependsOn: "core.auth.issuer",
+		See:       "human-auth/",
+	},
+	"core.auth.ldap.start_tls": {
+		Doc:       "Upgrade an ldap:// connection to TLS with StartTLS before the bind.",
+		DependsOn: "core.auth.ldap.url",
+	},
+	"core.auth.ldap.ca_file": {
+		Doc:       "PEM file of the authorities the directory's certificate is checked against. Empty uses the system's.",
+		DependsOn: "core.auth.ldap.url",
+	},
+	"core.auth.ldap.bind_dn": {
+		Doc:       "The account the lookup binds as. Empty binds anonymously.",
+		DependsOn: "core.auth.ldap.url",
+	},
+	"core.auth.ldap.bind_password": {
+		Doc:       "The password of bind_dn. Prefer bind_password_file.",
+		Secret:    true,
+		DependsOn: "core.auth.ldap.url",
+	},
+	"core.auth.ldap.bind_password_file": {
+		Doc:       "A file holding the password of bind_dn, such as a mounted secret. Line breaks at its end are dropped.",
+		DependsOn: "core.auth.ldap.url",
+	},
+	"core.auth.ldap.base_dn": {
+		Doc:       "Where people are searched.",
+		DependsOn: "core.auth.ldap.url",
+	},
+	"core.auth.ldap.user_filter": {
+		Doc: "Finds the person who signed in. {username} is their preferred_username at the issuer and " +
+			"{email} their address. A person it finds no entry for is in no group.",
+		DependsOn: "core.auth.ldap.url",
+	},
+	"core.auth.ldap.group_filter": {
+		Doc: "Finds the person's groups by a search, such as (member={dn}). Empty reads the memberOf " +
+			"attribute and names each group by the first part of its DN.",
+		DependsOn: "core.auth.ldap.url",
+	},
+	"core.auth.ldap.group_base_dn": {
+		Doc:       "Where group_filter searches. Empty is base_dn.",
+		DependsOn: "core.auth.ldap.group_filter",
+	},
+	"core.auth.ldap.group_name_attribute": {
+		Doc:       "The attribute a group that group_filter found is named by.",
+		DependsOn: "core.auth.ldap.group_filter",
+	},
+	"core.auth.ldap.timeout": {
+		Doc:       "How long one lookup may take, from connect to the last search, before the sign-in is refused.",
+		DependsOn: "core.auth.ldap.url",
+	},
 	"core.auth.local": {
 		Doc: "Serve a password login against this server's own account store. It cannot be set together with " +
 			"an issuer.",

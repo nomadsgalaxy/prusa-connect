@@ -1,13 +1,18 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
@@ -16,6 +21,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/dbstore"
+	"github.com/prusa3d/prusa-connect/internal/platform/auth/ldapgroups"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/oidc"
 	"github.com/prusa3d/prusa-connect/internal/platform/auth/session"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
@@ -111,6 +117,11 @@ func buildIdentity(
 		logger.ErrorContext(ctx, "every sign-in at the identity provider will be refused", "cause", algErr)
 	}
 
+	directory, err := ldapSource(core.Auth.LDAP)
+	if err != nil {
+		return identity{}, err
+	}
+
 	apps, err := openAppPairings(host, store, verifier, logger)
 	if err != nil {
 		return identity{}, err
@@ -121,7 +132,7 @@ func buildIdentity(
 	return identity{
 		principals: credentialPrincipals{inner: inner},
 		sessions: sessions{
-			login:    newLogin(client, store, subjects, host.graph, logger),
+			login:    newLogin(client, store, subjects, host.graph, directory, logger),
 			verifier: verifier,
 			logger:   logger,
 		},
@@ -140,7 +151,8 @@ func buildIdentity(
 // newLogin is the login runner for an issuer. A person signing in for the first
 // time gets the role the default printer groups are set to give new people.
 func newLogin(
-	client *oidc.Client, store auth.Store, subjects auth.OIDCSubjects, graph *authz.Store, logger *slog.Logger,
+	client *oidc.Client, store auth.Store, subjects auth.OIDCSubjects, graph *authz.Store,
+	directory *ldapgroups.Source, logger *slog.Logger,
 ) *session.Login {
 	login := session.NewLogin(client, store, nil).WithSubjects(subjects)
 	if graph == nil {
@@ -167,6 +179,14 @@ func newLogin(
 
 		return nil
 	})
+
+	if directory != nil {
+		login.WithMoreGroups(func(ctx context.Context, profile oidc.Profile) ([]string, error) {
+			return directory.Groups(ctx, ldapgroups.Person{
+				Username: cmp.Or(profile.PreferredUsername, profile.Username), Email: profile.Email,
+			})
+		})
+	}
 
 	return login.WithFirstSignIn(func(ctx context.Context, principal string) error {
 		granted, err := graph.GrantNewPerson(ctx, principal)
@@ -211,6 +231,59 @@ func oidcConfig(auth config.Auth) oidc.Config {
 		Scopes:       scopesOf(auth.Scopes),
 		GroupsClaim:  auth.GroupsClaim,
 	}
+}
+
+// ldapSource is the directory sign-ins read groups from, nil when none is set.
+// The password file and the authorities are read once, at start.
+func ldapSource(dir config.LDAP) (*ldapgroups.Source, error) {
+	if !dir.Enabled() {
+		return nil, nil //nolint:nilnil // no directory is not an error
+	}
+
+	password := dir.BindPassword
+	if dir.BindPasswordFile != "" {
+		raw, err := os.ReadFile(dir.BindPasswordFile)
+		if err != nil {
+			return nil, fmt.Errorf("read core.auth.ldap.bind_password_file: %w", err)
+		}
+
+		password = strings.TrimRight(string(raw), "\r\n")
+	}
+
+	var tlsConfig *tls.Config
+
+	if dir.CAFile != "" {
+		pem, err := os.ReadFile(dir.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("read core.auth.ldap.ca_file: %w", err)
+		}
+
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("core.auth.ldap.ca_file %s holds no PEM certificate", dir.CAFile)
+		}
+
+		parsed, err := url.Parse(dir.URL)
+		if err != nil {
+			return nil, fmt.Errorf("parse core.auth.ldap.url: %w", err)
+		}
+
+		tlsConfig = &tls.Config{RootCAs: roots, ServerName: parsed.Hostname(), MinVersion: tls.VersionTLS12}
+	}
+
+	return ldapgroups.New(ldapgroups.Config{
+		URL:                dir.URL,
+		StartTLS:           dir.StartTLS,
+		TLS:                tlsConfig,
+		BindDN:             dir.BindDN,
+		BindPassword:       password,
+		BaseDN:             dir.BaseDN,
+		UserFilter:         dir.UserFilter,
+		GroupBaseDN:        cmp.Or(dir.GroupBaseDN, dir.BaseDN),
+		GroupFilter:        dir.GroupFilter,
+		GroupNameAttribute: dir.GroupNameAttribute,
+		Timeout:            dir.Timeout,
+	}), nil
 }
 
 // groupsClaim is the claim sign-ins read groups from: none without an issuer.

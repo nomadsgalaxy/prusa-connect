@@ -540,3 +540,47 @@ func TestALoginWithNoGroupsClaimSetSkipsTheSync(t *testing.T) {
 	_, err := signIn(t, login)
 	require.NoError(t, err)
 }
+
+// TestMoreGroupsJoinTheIssuersAndRefuseTheLoginWhenTheyFail holds the LDAP
+// lookup's place in a sign-in: its groups reach the sync even with no groups
+// claim, they are added to the claim's when there is one, and a lookup that
+// fails refuses the login before a session is issued.
+func TestMoreGroupsJoinTheIssuersAndRefuseTheLoginWhenTheyFail(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		claim string
+		want  []string
+	}{
+		{claim: "", want: []string{"directory"}},
+		{claim: "groups", want: []string{"farm-operators", "lab", "directory"}},
+	} {
+		var (
+			seen []string
+			fail error
+		)
+
+		store := auth.NewMemoryStore()
+		login := NewLogin(newIssuerClientWith(t, tc.claim), store, nil).
+			WithGroups(func(_ context.Context, _ string, groups []string) error {
+				seen = groups
+
+				return nil
+			}).
+			WithMoreGroups(func(_ context.Context, profile oidc.Profile) ([]string, error) {
+				require.NotEmpty(t, profile.DisplayName(), "the lookup got no profile to search by")
+
+				return []string{"directory"}, fail
+			})
+
+		_, err := signIn(t, login)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, seen, "claim %q", tc.claim)
+
+		fail = errors.New("the directory is down")
+		rows := len(store.Rows())
+		_, err = signIn(t, login)
+		require.Error(t, err, "a failed lookup must refuse the login")
+		require.Len(t, store.Rows(), rows, "a session was issued although the lookup failed")
+	}
+}
