@@ -570,21 +570,6 @@ func operationExamples() map[string]operationExample {
 			},
 		},
 
-		"list-device-groups": {Response: map[string]any{"items": []DeviceGroup{
-			{
-				ID: exampleGroupID, Name: exampleGroupName, Devices: []string{examplePrinterID},
-				Administer: true, Default: true, Manage: true,
-			},
-		}}},
-
-		"create-device-group": {
-			Status:  createdCode,
-			Request: groupNameBody{Name: exampleGroupName},
-			Response: DeviceGroup{
-				ID: exampleGroupID, Name: exampleGroupName, Devices: []string{}, Administer: true, Manage: true,
-			},
-		},
-
 		"list-device-verb-grants": {Response: map[string]any{"items": []VerbGrant{
 			{
 				Device:  "device:" + examplePrinterID,
@@ -743,6 +728,7 @@ func operationExamples() map[string]operationExample {
 	maps.Copy(examples, vocabularyExamples())
 	maps.Copy(examples, setupExamples())
 	maps.Copy(examples, accountExamples())
+	maps.Copy(examples, groupExamples())
 	maps.Copy(examples, credentialExamples())
 	maps.Copy(examples, appPairingExamples())
 	maps.Copy(examples, pairingExamples())

@@ -29,6 +29,7 @@ export const operationTable = {
   "create-pairing": { id: "create-pairing", method: "POST", path: "/api/v1/auth/pairings", body: "application/json", response: "json", anonymous: false },
   "create-server-backup": { id: "create-server-backup", method: "POST", path: "/api/v1/server/backups", response: "json", anonymous: false, longRunning: true },
   "create-setup-certificates": { id: "create-setup-certificates", method: "POST", path: "/api/v1/setup/certificates", body: "application/json", response: "json", anonymous: true },
+  "create-sign-in-rule": { id: "create-sign-in-rule", method: "POST", path: "/api/v1/sign-in-rules", body: "application/json", response: "json", anonymous: false },
   "create-storage-folder": { id: "create-storage-folder", method: "POST", path: "/api/v1/storages/{storage}/folders", body: "application/json", response: "json", anonymous: false },
   "delete-account": { id: "delete-account", method: "DELETE", path: "/api/v1/auth/accounts/{account}", response: "none", anonymous: false },
   "delete-camera": { id: "delete-camera", method: "DELETE", path: "/api/v1/cameras/{camera}", response: "none", anonymous: false },
@@ -42,6 +43,7 @@ export const operationTable = {
   "delete-pairing": { id: "delete-pairing", method: "DELETE", path: "/api/v1/auth/pairings/{provider}/{subject}", response: "none", anonymous: false },
   "delete-resource": { id: "delete-resource", method: "DELETE", path: "/api/v1/resources/{kind}/{name}", response: "none", anonymous: false },
   "delete-server-backup": { id: "delete-server-backup", method: "DELETE", path: "/api/v1/server/backups/{id}", response: "none", anonymous: false },
+  "delete-sign-in-rule": { id: "delete-sign-in-rule", method: "DELETE", path: "/api/v1/sign-in-rules/{rule_id}", response: "none", anonymous: false },
   "delete-storage-entries": { id: "delete-storage-entries", method: "POST", path: "/api/v1/storages/{storage}/deletions", body: "application/json", response: "none", anonymous: false },
   "delete-storage-entry": { id: "delete-storage-entry", method: "DELETE", path: "/api/v1/storages/{storage}/files", response: "none", anonymous: false },
   "deny-app-pairing": { id: "deny-app-pairing", method: "POST", path: "/api/v1/auth/app-pairings/{user_code}/deny", response: "none", anonymous: false },
@@ -138,6 +140,7 @@ export const operationTable = {
   "list-server-backups": { id: "list-server-backups", method: "GET", path: "/api/v1/server/backups", response: "json", anonymous: false },
   "list-server-upgrade-history": { id: "list-server-upgrade-history", method: "GET", path: "/api/v1/server/upgrade/history", response: "json", anonymous: false },
   "list-server-upgrade-releases": { id: "list-server-upgrade-releases", method: "GET", path: "/api/v1/server/upgrade/releases", response: "json", anonymous: false },
+  "list-sign-in-rules": { id: "list-sign-in-rules", method: "GET", path: "/api/v1/sign-in-rules", response: "json", anonymous: false },
   "list-state-namespaces": { id: "list-state-namespaces", method: "GET", path: "/api/v1/state/namespaces", response: "json", anonymous: false },
   "list-storage-files": { id: "list-storage-files", method: "GET", path: "/api/v1/storages/{storage}/files", response: "json", anonymous: false },
   "list-storages": { id: "list-storages", method: "GET", path: "/api/v1/storages", response: "json", anonymous: false },
@@ -170,6 +173,7 @@ export const operationTable = {
   "restart-server": { id: "restart-server", method: "POST", path: "/api/v1/server/restart", body: "application/json", response: "json", anonymous: false },
   "restore-server-backup": { id: "restore-server-backup", method: "POST", path: "/api/v1/server/backups/{id}/restore", response: "json", anonymous: false },
   "retire-device": { id: "retire-device", method: "DELETE", path: "/api/v1/devices/{device_id}", response: "none", anonymous: false },
+  "review-sign-in-match": { id: "review-sign-in-match", method: "PUT", path: "/api/v1/sign-in-rules/{rule_id}/reviews/{principal}", body: "application/json", response: "none", anonymous: false },
   "revoke-credential": { id: "revoke-credential", method: "DELETE", path: "/api/v1/auth/credentials/{credential}", response: "none", anonymous: false },
   "revoke-link-node": { id: "revoke-link-node", method: "POST", path: "/api/v1/links/{name}/nodes/{id}/revoke", response: "json", anonymous: false },
   "run-printer-gcode-preset": { id: "run-printer-gcode-preset", method: "POST", path: "/api/v1/devices/{device_id}/gcode/presets/{preset}", response: "json", anonymous: false },
@@ -187,6 +191,7 @@ export const operationTable = {
   "set-discovery-visibility": { id: "set-discovery-visibility", method: "PUT", path: "/api/v1/discovery/visibility", body: "application/json", response: "json", anonymous: false },
   "set-module-marketplace": { id: "set-module-marketplace", method: "PUT", path: "/api/v1/modules/marketplace", body: "application/json", response: "json", anonymous: false },
   "set-printer-address": { id: "set-printer-address", method: "PUT", path: "/api/v1/printer-address", body: "application/json", response: "json", anonymous: false },
+  "set-sign-in-rule": { id: "set-sign-in-rule", method: "PATCH", path: "/api/v1/sign-in-rules/{rule_id}", body: "application/json", response: "none", anonymous: false },
   "set-time-server": { id: "set-time-server", method: "PUT", path: "/api/v1/time-server", body: "application/json", response: "json", anonymous: false },
   "stage-server-upgrade": { id: "stage-server-upgrade", method: "POST", path: "/api/v1/server/upgrade/staged", body: "application/json", response: "json", anonymous: false, longRunning: true },
   "stage-server-upgrade-bundle": { id: "stage-server-upgrade-bundle", method: "POST", path: "/api/v1/server/upgrade/staged/bundle", body: "application/octet-stream", response: "json", anonymous: false, longRunning: true },
@@ -501,6 +506,18 @@ export interface Operations {
   ): Promise<operations["create-setup-certificates"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * POST /api/v1/sign-in-rules
+   *
+   * Add a sign-in group rule
+   */
+  createSignInRule(
+    request: {
+      body: NonNullable<operations["create-sign-in-rule"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["create-sign-in-rule"]["responses"][201]["content"]["application/json"]>;
+
+  /**
    * POST /api/v1/storages/{storage}/folders
    *
    * Make a folder in a storage
@@ -662,6 +679,18 @@ export interface Operations {
   deleteServerBackup(
     request: {
       path: operations["delete-server-backup"]["parameters"]["path"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
+   * DELETE /api/v1/sign-in-rules/{rule_id}
+   *
+   * Delete a sign-in group rule
+   */
+  deleteSignInRule(
+    request: {
+      path: operations["delete-sign-in-rule"]["parameters"]["path"];
     },
     signal?: AbortSignal,
   ): Promise<void>;
@@ -1768,6 +1797,16 @@ export interface Operations {
   ): Promise<operations["list-server-upgrade-releases"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * GET /api/v1/sign-in-rules
+   *
+   * The sign-in group rules
+   */
+  listSignInRules(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["list-sign-in-rules"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * GET /api/v1/state/namespaces
    *
    * What each module is keeping
@@ -2168,6 +2207,19 @@ export interface Operations {
   ): Promise<void>;
 
   /**
+   * PUT /api/v1/sign-in-rules/{rule_id}/reviews/{principal}
+   *
+   * Approve or reject a person a sign-in group rule matched
+   */
+  reviewSignInMatch(
+    request: {
+      path: operations["review-sign-in-match"]["parameters"]["path"];
+      body: NonNullable<operations["review-sign-in-match"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
    * DELETE /api/v1/auth/credentials/{credential}
    *
    * Revoke an api credential
@@ -2380,6 +2432,19 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<operations["set-printer-address"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * PATCH /api/v1/sign-in-rules/{rule_id}
+   *
+   * Make a sign-in group rule automatic or reviewed
+   */
+  setSignInRule(
+    request: {
+      path: operations["set-sign-in-rule"]["parameters"]["path"];
+      body: NonNullable<operations["set-sign-in-rule"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
 
   /**
    * PUT /api/v1/time-server
@@ -2614,6 +2679,7 @@ export function bindOperations(transport: Transport): Operations {
     createPairing: (request, signal) => transport.call(operationTable["create-pairing"], request, signal),
     createServerBackup: (request = {}, signal) => transport.call(operationTable["create-server-backup"], request, signal),
     createSetupCertificates: (request, signal) => transport.call(operationTable["create-setup-certificates"], request, signal),
+    createSignInRule: (request, signal) => transport.call(operationTable["create-sign-in-rule"], request, signal),
     createStorageFolder: (request, signal) => transport.call(operationTable["create-storage-folder"], request, signal),
     deleteAccount: (request, signal) => transport.call(operationTable["delete-account"], request, signal),
     deleteCamera: (request, signal) => transport.call(operationTable["delete-camera"], request, signal),
@@ -2627,6 +2693,7 @@ export function bindOperations(transport: Transport): Operations {
     deletePairing: (request, signal) => transport.call(operationTable["delete-pairing"], request, signal),
     deleteResource: (request, signal) => transport.call(operationTable["delete-resource"], request, signal),
     deleteServerBackup: (request, signal) => transport.call(operationTable["delete-server-backup"], request, signal),
+    deleteSignInRule: (request, signal) => transport.call(operationTable["delete-sign-in-rule"], request, signal),
     deleteStorageEntries: (request, signal) => transport.call(operationTable["delete-storage-entries"], request, signal),
     deleteStorageEntry: (request, signal) => transport.call(operationTable["delete-storage-entry"], request, signal),
     denyAppPairing: (request, signal) => transport.call(operationTable["deny-app-pairing"], request, signal),
@@ -2723,6 +2790,7 @@ export function bindOperations(transport: Transport): Operations {
     listServerBackups: (request = {}, signal) => transport.call(operationTable["list-server-backups"], request, signal),
     listServerUpgradeHistory: (request = {}, signal) => transport.call(operationTable["list-server-upgrade-history"], request, signal),
     listServerUpgradeReleases: (request = {}, signal) => transport.call(operationTable["list-server-upgrade-releases"], request, signal),
+    listSignInRules: (request = {}, signal) => transport.call(operationTable["list-sign-in-rules"], request, signal),
     listStateNamespaces: (request = {}, signal) => transport.call(operationTable["list-state-namespaces"], request, signal),
     listStorageFiles: (request, signal) => transport.call(operationTable["list-storage-files"], request, signal),
     listStorages: (request = {}, signal) => transport.call(operationTable["list-storages"], request, signal),
@@ -2755,6 +2823,7 @@ export function bindOperations(transport: Transport): Operations {
     restartServer: (request, signal) => transport.call(operationTable["restart-server"], request, signal),
     restoreServerBackup: (request, signal) => transport.call(operationTable["restore-server-backup"], request, signal),
     retireDevice: (request, signal) => transport.call(operationTable["retire-device"], request, signal),
+    reviewSignInMatch: (request, signal) => transport.call(operationTable["review-sign-in-match"], request, signal),
     revokeCredential: (request, signal) => transport.call(operationTable["revoke-credential"], request, signal),
     revokeLinkNode: (request, signal) => transport.call(operationTable["revoke-link-node"], request, signal),
     runPrinterGcodePreset: (request, signal) => transport.call(operationTable["run-printer-gcode-preset"], request, signal),
@@ -2772,6 +2841,7 @@ export function bindOperations(transport: Transport): Operations {
     setDiscoveryVisibility: (request, signal) => transport.call(operationTable["set-discovery-visibility"], request, signal),
     setModuleMarketplace: (request, signal) => transport.call(operationTable["set-module-marketplace"], request, signal),
     setPrinterAddress: (request, signal) => transport.call(operationTable["set-printer-address"], request, signal),
+    setSignInRule: (request, signal) => transport.call(operationTable["set-sign-in-rule"], request, signal),
     setTimeServer: (request, signal) => transport.call(operationTable["set-time-server"], request, signal),
     stageServerUpgrade: (request, signal) => transport.call(operationTable["stage-server-upgrade"], request, signal),
     stageServerUpgradeBundle: (request, signal) => transport.call(operationTable["stage-server-upgrade-bundle"], request, signal),

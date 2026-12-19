@@ -63,6 +63,10 @@ const (
 	// exampleGroupName what it is called.
 	exampleGroupID   = "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
 	exampleGroupName = "Showroom"
+	// exampleRuleID is the sign-in rule the rule examples describe, and
+	// exampleCatchAllID the catch-all beside it.
+	exampleRuleID     = "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c"
+	exampleCatchAllID = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d"
 	// exampleDeclaredModel is a model a driver declared rather than one the
 	// core carries a profile for, which is the only kind with a drawing.
 	exampleDeclaredModel = "Bench_One"
@@ -96,7 +100,9 @@ var parameterExamples = map[string][]string{
 	"object_id":   {examplePrinterID},
 	"object_type": {"device"},
 	"preset":      {examplePresetName},
+	"principal":   {"nora"},
 	"provider":    {examplePairingProvider},
+	"rule_id":     {exampleRuleID},
 	"storage":     {exampleStorageName},
 	"subject":     {exampleSubject, examplePairedSubject},
 	"transfer_id": {exampleTransferID},

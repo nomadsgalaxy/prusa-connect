@@ -2975,6 +2975,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sign-in-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sign-in group rules
+         * @description Every rule, and every person a rule that is not automatic matched.
+         *
+         *     A sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and removes the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role an admin gave is never removed by a rule. Every operation takes the admin role on the org.
+         */
+        get: operations["list-sign-in-rules"];
+        put?: never;
+        /**
+         * Add a sign-in group rule
+         * @description Writes a rule and answers it. It applies from each person's next sign-in.
+         *
+         *     A sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and removes the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role an admin gave is never removed by a rule. Every operation takes the admin role on the org.
+         */
+        post: operations["create-sign-in-rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sign-in-rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a sign-in group rule
+         * @description Removes the rule and every role it gave. A role another rule gives the same way stays until the person next signs in.
+         *
+         *     A sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and removes the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role an admin gave is never removed by a rule. Every operation takes the admin role on the org.
+         */
+        delete: operations["delete-sign-in-rule"];
+        options?: never;
+        head?: never;
+        /**
+         * Make a sign-in group rule automatic or reviewed
+         * @description Turns giving the role at once on or off. People already approved keep the role either way.
+         *
+         *     A sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and removes the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role an admin gave is never removed by a rule. Every operation takes the admin role on the org.
+         */
+        patch: operations["set-sign-in-rule"];
+        trace?: never;
+    };
+    "/api/v1/sign-in-rules/{rule_id}/reviews/{principal}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Approve or reject a person a sign-in group rule matched
+         * @description An approval gives the person the rule's role now. A rejection gives nothing, removes a role the rule gave, and holds while the person stays in the group. Rejecting a person already approved revokes them.
+         *
+         *     A sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and removes the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role an admin gave is never removed by a rule. Every operation takes the admin role on the org.
+         */
+        put: operations["review-sign-in-match"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/state/namespaces": {
         parameters: {
             query?: never;
@@ -6034,6 +6112,17 @@ export interface components {
             /** @description Every transfer still running on a printer the caller may observe, newest first. */
             items: components["schemas"]["RunningTransfer"][] | null;
         };
+        ListSignInRulesOutputBody: {
+            /**
+             * @description The claim sign-ins read groups from. Empty means sign-ins read no groups, so no rule applies.
+             * @example groups
+             */
+            groups_claim: string;
+            /** @description The rules, by provider group, the catch-all last. */
+            items: components["schemas"]["SignInRule"][] | null;
+            /** @description Every person matched by a rule that is not automatic, or was approved before it became automatic. */
+            reviews: components["schemas"]["SignInReview"][] | null;
+        };
         ListStateNamespacesOutputBody: {
             items: components["schemas"]["StateNamespace"][] | null;
         };
@@ -8115,6 +8204,10 @@ export interface components {
              */
             mode: "normal" | "safe";
         };
+        ReviewSignInMatchInputBody: {
+            /** @description true gives the person the role; false rejects them and removes a role the rule gave. */
+            approve: boolean;
+        };
         RoleBody: {
             /** @description The role this account is to hold: viewer, operator or admin. */
             role: string;
@@ -8281,6 +8374,10 @@ export interface components {
              * @example http://192.168.1.50:8080
              */
             address: string;
+        };
+        SetSignInRuleInputBody: {
+            /** @description Give the role at once instead of waiting for an admin. */
+            auto: boolean;
         };
         SetTagsInputBody: {
             /** @description The whole tag list this device is to carry, in the order to show it. A tag left out is removed, so this replaces rather than merges. Each tag is trimmed, keeps its case, and carries no comma. A new tag is at most 64 characters, and a tag the device already carries is kept at any length when its text is exactly the same. Two tags that differ only in case, joiners or emoji selectors are the same tag. */
@@ -8611,6 +8708,65 @@ export interface components {
         SetupStorageInputBody: {
             /** @description The folder to check. A relative path is read from the folder the server was started in. */
             root: string;
+        };
+        SignInReview: {
+            /**
+             * @description The person, by user id.
+             * @example nora
+             */
+            principal: string;
+            /**
+             * @description The rule they match.
+             * @example 5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c
+             */
+            rule_id: string;
+            /**
+             * @description pending waits for an admin; approved gives the role; rejected gives nothing while they stay in the group.
+             * @example pending
+             * @enum {string}
+             */
+            state: "pending" | "approved" | "rejected";
+        };
+        SignInRule: {
+            /**
+             * @description Whether a match gives the role at the next sign-in. Off, an admin approves each person first.
+             * @example false
+             */
+            auto: boolean;
+            /**
+             * @description The printer group the role is on, by id. Empty for admin, which is on the org.
+             * @example 0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e
+             */
+            device_group: string;
+            /**
+             * @description The rule's identity.
+             * @example 5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c
+             */
+            id: string;
+            /**
+             * @description The group at the identity provider, compared without case. Empty is the catch-all, for a person no other rule matches.
+             * @example farm-admins
+             */
+            idp_group: string;
+            /**
+             * @description The role the rule gives.
+             * @example operator
+             * @enum {string}
+             */
+            role: "viewer" | "operator" | "manager" | "admin";
+        };
+        SignInRuleBody: {
+            /** @description Give the role at once instead of waiting for an admin. */
+            auto?: boolean;
+            /** @description The printer group, by id. Required unless the role is admin. */
+            device_group?: string;
+            /** @description The group at the identity provider. Empty is the catch-all. */
+            idp_group: string;
+            /**
+             * @description The role the rule gives.
+             * @enum {string}
+             */
+            role: "viewer" | "operator" | "manager" | "admin";
         };
         StageInputBody: {
             /** @description The release binary, base64 encoded by JSON; omitted for a server download. */
@@ -24649,6 +24805,374 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-sign-in-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "groups_claim": "groups",
+                     *       "items": [
+                     *         {
+                     *           "auto": false,
+                     *           "device_group": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                     *           "id": "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c",
+                     *           "idp_group": "farm-operators",
+                     *           "role": "operator"
+                     *         },
+                     *         {
+                     *           "auto": true,
+                     *           "device_group": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                     *           "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+                     *           "idp_group": "",
+                     *           "role": "viewer"
+                     *         }
+                     *       ],
+                     *       "reviews": [
+                     *         {
+                     *           "principal": "nora",
+                     *           "rule_id": "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c",
+                     *           "state": "pending"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListSignInRulesOutputBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "create-sign-in-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "device_group": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                 *       "idp_group": "farm-operators",
+                 *       "role": "operator"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SignInRuleBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "auto": false,
+                     *       "device_group": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                     *       "id": "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c",
+                     *       "idp_group": "farm-operators",
+                     *       "role": "operator"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SignInRule"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "delete-sign-in-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rule's id, as the listing reports it. */
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-sign-in-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rule's id, as the listing reports it. */
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSignInRuleInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "review-sign-in-match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rule's id, as the listing reports it. */
+                rule_id: string;
+                /** @description The person, by user id. */
+                principal: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewSignInMatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -243,6 +243,9 @@ type Config struct {
 	Endpoints EndpointStore
 	// Grants is the authorization graph the grant operations read and write.
 	Grants GrantStore
+	// GroupsClaim is the ID token claim sign-ins read groups from, and empty
+	// when the sign-in group rules are off. The rules page says which.
+	GroupsClaim string
 	// Verbs is the dangerous tier and the first-seen record: the rows that
 	// reach a verb no class, role or level confers, and the acceptances that
 	// move what the host is holding. The paths are published either way,

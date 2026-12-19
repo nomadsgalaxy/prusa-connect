@@ -130,7 +130,7 @@ func buildIdentity(
 	return identity{
 		principals: credentialPrincipals{inner: inner},
 		sessions: sessions{
-			login:    session.NewLogin(client, store, nil).WithSubjects(subjects),
+			login:    newLogin(client, store, subjects, host.graph, logger),
 			verifier: verifier,
 			logger:   logger,
 		},
@@ -144,6 +144,38 @@ func buildIdentity(
 		expired:       store,
 		secureCookies: core.SecureCookies(),
 	}, nil
+}
+
+// newLogin is the login runner for an issuer. Every sign-in brings the roles
+// the sign-in group rules gave a person in line with their groups.
+func newLogin(
+	client *oidc.Client, store auth.Store, subjects auth.OIDCSubjects, graph *authz.Store, logger *slog.Logger,
+) *session.Login {
+	login := session.NewLogin(client, store, nil).WithSubjects(subjects)
+	if graph == nil {
+		return login
+	}
+
+	return login.WithGroups(func(ctx context.Context, principal string, groups []string) error {
+		synced, err := graph.SyncSignInGroups(ctx, principal, groups)
+		if err != nil {
+			return fmt.Errorf("apply the sign-in group rules: %w", err)
+		}
+
+		for _, grant := range synced.Added {
+			logger.InfoContext(ctx, "a sign-in group rule gave a role", "grant", grant.String())
+		}
+
+		for _, grant := range synced.Removed {
+			logger.InfoContext(ctx, "a sign-in group rule took a role back", "grant", grant.String())
+		}
+
+		for _, rule := range synced.Pending {
+			logger.InfoContext(ctx, "a sign-in group rule waits for an admin", "principal", principal, "rule", rule)
+		}
+
+		return nil
+	})
 }
 
 // The login a start records, so the next start with an issuer knows whether it
@@ -338,6 +370,15 @@ func oidcConfig(auth config.Auth) oidc.Config {
 		Scopes:       scopesOf(auth.Scopes),
 		GroupsClaim:  auth.GroupsClaim,
 	}
+}
+
+// groupsClaim is the claim sign-ins read groups from: none without an issuer.
+func groupsClaim(auth config.Auth) string {
+	if !auth.Enabled() {
+		return ""
+	}
+
+	return auth.GroupsClaim
 }
 
 // scopesOf is the scopes a login asks for: the three every login needs, and

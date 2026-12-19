@@ -241,6 +241,7 @@ var pagesCitingNothing = []string{
 	"reference/api/history.md",
 	"reference/api/registrations.md",
 	"reference/api/resources.md",
+	"reference/api/sign-in-rules.md",
 	"reference/api/storages.md",
 	"reference/api/system.md",
 	"reference/api/vocabularies.md",

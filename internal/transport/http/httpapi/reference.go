@@ -119,6 +119,12 @@ func apiTags() []*huma.Tag {
 				"routes, so one rule decides who may write them.",
 		},
 		{
+			Name: "sign-in-rules",
+			Description: "Sign-in group rules: a group at the identity provider gives a role on a " +
+				"printer group, or admin on the org. Each sign-in adds and removes the roles " +
+				"the rules give, and never a role an admin gave.",
+		},
+		{
 			Name: "access",
 			Description: "What the caller may do, rather than which grants say so. It answers from " +
 				"the same rows the server enforces on, so a client can render an interface without " +

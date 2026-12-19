@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -355,7 +356,12 @@ func grantTuple(t *testing.T, typ authz.Type, id string, relation authz.Relation
 // the permission to administer permissions is the graph's, and a stand-in that
 // made that decision here would be asserting against a second copy of it.
 type fakeGrantStore struct {
-	mu        sync.Mutex
+	mu sync.Mutex
+	// signInRules and signInReviews are what the rule listing answers.
+	signInRules   []authz.SignInRule
+	signInReviews []authz.SignInReview
+	// newRuleID is the id a created rule gets, r-1 when empty.
+	newRuleID string
 	held      []authz.Tuple
 	wrote     bool
 	refuse    error
@@ -515,6 +521,44 @@ func (g *fakeGrantStore) SetDefaultDeviceGroup(_ context.Context, who authz.Subj
 
 func (g *fakeGrantStore) ClearDefaultDeviceGroup(_ context.Context, who authz.Subject, id string) error {
 	return g.changeGroup(who, "clear "+id)
+}
+
+func (g *fakeGrantStore) SignInRules(
+	_ context.Context, who authz.Subject,
+) ([]authz.SignInRule, []authz.SignInReview, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.refuse != nil {
+		return nil, nil, g.refuse
+	}
+
+	g.callers = append(g.callers, who)
+
+	return g.signInRules, g.signInReviews, nil
+}
+
+func (g *fakeGrantStore) CreateSignInRule(
+	_ context.Context, who authz.Subject, rule authz.SignInRule,
+) (authz.SignInRule, error) {
+	rule.ID = cmp.Or(g.newRuleID, "r-1")
+
+	return rule, g.changeGroup(who, "rule "+rule.IDPGroup+" "+rule.DeviceGroup+" "+rule.Role.String()+" "+
+		strconv.FormatBool(rule.Auto))
+}
+
+func (g *fakeGrantStore) SetSignInRuleAuto(_ context.Context, who authz.Subject, id string, auto bool) error {
+	return g.changeGroup(who, "rule auto "+id+" "+strconv.FormatBool(auto))
+}
+
+func (g *fakeGrantStore) DeleteSignInRule(_ context.Context, who authz.Subject, id string) error {
+	return g.changeGroup(who, "rule delete "+id)
+}
+
+func (g *fakeGrantStore) ReviewSignInMatch(
+	_ context.Context, who authz.Subject, principal, ruleID string, approve bool,
+) error {
+	return g.changeGroup(who, "review "+ruleID+" "+principal+" "+strconv.FormatBool(approve))
 }
 
 func (g *fakeGrantStore) changeGroup(who authz.Subject, change string) error {
