@@ -1,12 +1,20 @@
 // The groups as the listing draws them, the rows of one group's people, and
 // the count a delete warns about.
-import type { Account, Grant, GroupRole, PrinterGroup } from '../../data';
+import type {
+  Account,
+  Grant,
+  GroupRole,
+  PrinterGroup,
+  SignInRole,
+  SignInRule,
+} from '../../data';
 import {
   ACCESS_LEVEL,
   type AccessChoice,
   type AccessState,
   orgRoleOf,
 } from '../../domain';
+import { t } from '../../i18n';
 import { displayNameOf, orgRoleLabel } from '../printer-access/presentation';
 import type { AccessRow } from '../printer-access/types';
 import type { GroupRow, PrinterGroupsSource } from './types';
@@ -16,6 +24,41 @@ export const GROUP_ROLE_KEY: Record<GroupRole, string> = {
   viewer: 'printerAccess.choice.viewer',
   operator: 'printerAccess.choice.operator',
   manager: 'printerAccess.choice.manager',
+};
+
+/** The key per role a sign-in rule gives. Admin is People's organization role. */
+export const SIGN_IN_ROLE_KEY: Record<SignInRole, string> = {
+  ...GROUP_ROLE_KEY,
+  admin: 'settingsPeople.role.admin',
+};
+
+/**
+ * What a rule gives, in words: a role on a group, or admin of the org. A
+ * group the reader cannot see any more is named by its id.
+ */
+export const ruleGivesOf = (
+  rule: SignInRule,
+  groups: readonly PrinterGroup[],
+): string => {
+  if (rule.role === 'admin') return t('signInRules.gives.admin');
+  const group =
+    groups.find((item) => item.id === rule.device_group)?.name ??
+    rule.device_group;
+
+  return t('signInRules.gives', {
+    role: t(SIGN_IN_ROLE_KEY[rule.role]),
+    group,
+  });
+};
+
+/** A person a review names, by name where this server knows them. */
+export const reviewedNameOf = (
+  principal: string,
+  people: readonly Account[],
+): string => {
+  const person = people.find((item) => item.subject === `user:${principal}`);
+
+  return person === undefined ? principal : displayNameOf(person);
 };
 
 const isGroupRole = (relation: string): relation is GroupRole =>

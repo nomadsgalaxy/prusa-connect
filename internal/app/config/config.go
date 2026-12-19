@@ -416,6 +416,13 @@ type Auth struct {
 	// host. Each must be registered at the issuer too. A plain-http one gets a
 	// session cookie without Secure on its host only.
 	RedirectURIs []string `yaml:"redirect_uris"`
+	// Scopes are scopes asked for beside openid, profile and email, such as
+	// groups, which many issuers need before they send a groups claim.
+	Scopes []string `yaml:"scopes"`
+	// GroupsClaim names the ID token claim that lists a person's groups at the
+	// issuer, such as groups. Set, every sign-in applies the sign-in group
+	// rules to it. Empty reads no groups.
+	GroupsClaim string `yaml:"groups_claim"`
 	// ProviderName is what the sign-in button calls the issuer, as in "Sign
 	// in with <name>". Empty takes the issuer's host name.
 	ProviderName string `yaml:"provider_name"`

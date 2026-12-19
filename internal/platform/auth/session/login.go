@@ -47,6 +47,7 @@ type Login struct {
 	store    auth.Store
 	subjects auth.OIDCSubjects
 	first    func(ctx context.Context, principal string) error
+	groups   func(ctx context.Context, principal string, groups []string) error
 	now      func() time.Time
 
 	mu      sync.Mutex
@@ -111,6 +112,16 @@ func (l *Login) WithSubjects(subjects auth.OIDCSubjects) *Login {
 // their next sign-in runs it again.
 func (l *Login) WithFirstSignIn(first func(ctx context.Context, principal string) error) *Login {
 	l.first = first
+
+	return l
+}
+
+// WithGroups returns a login runner that hands sync the person's groups at the
+// issuer on every sign-in, when the client reads a groups claim. An error from
+// sync, or groups that cannot be read, refuses the login, so access never
+// outlives a group the issuer took away because a sync failed.
+func (l *Login) WithGroups(sync func(ctx context.Context, principal string, groups []string) error) *Login {
+	l.groups = sync
 
 	return l
 }
@@ -205,6 +216,17 @@ func (l *Login) Complete(ctx context.Context, state, code string) (Result, error
 			LastSeen:    now,
 		})
 		if err != nil {
+			return Result{}, auth.Refuse(err)
+		}
+	}
+
+	if l.groups != nil && l.client.GroupsEnabled() {
+		groups, groupsErr := l.client.Groups(ctx, claims, tokens.AccessToken)
+		if groupsErr != nil {
+			return Result{}, auth.Refuse(groupsErr)
+		}
+
+		if err = l.groups(ctx, principal, groups); err != nil {
 			return Result{}, auth.Refuse(err)
 		}
 	}

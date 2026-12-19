@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
@@ -146,6 +147,27 @@ func newLogin(
 		return login
 	}
 
+	login.WithGroups(func(ctx context.Context, principal string, groups []string) error {
+		synced, err := graph.SyncSignInGroups(ctx, principal, groups)
+		if err != nil {
+			return fmt.Errorf("apply the sign-in group rules: %w", err)
+		}
+
+		for _, grant := range synced.Added {
+			logger.InfoContext(ctx, "a sign-in group rule gave a role", "grant", grant.String())
+		}
+
+		for _, grant := range synced.Removed {
+			logger.InfoContext(ctx, "a sign-in group rule took a role back", "grant", grant.String())
+		}
+
+		for _, rule := range synced.Pending {
+			logger.InfoContext(ctx, "a sign-in group rule waits for an admin", "principal", principal, "rule", rule)
+		}
+
+		return nil
+	})
+
 	return login.WithFirstSignIn(func(ctx context.Context, principal string) error {
 		granted, err := graph.GrantNewPerson(ctx, principal)
 		if err != nil {
@@ -186,7 +208,36 @@ func oidcConfig(auth config.Auth) oidc.Config {
 		ClientSecret: auth.ClientSecret,
 		RedirectURI:  auth.RedirectURI,
 		RedirectURIs: auth.RedirectURIs,
+		Scopes:       scopesOf(auth.Scopes),
+		GroupsClaim:  auth.GroupsClaim,
 	}
+}
+
+// groupsClaim is the claim sign-ins read groups from: none without an issuer.
+func groupsClaim(auth config.Auth) string {
+	if !auth.Enabled() {
+		return ""
+	}
+
+	return auth.GroupsClaim
+}
+
+// scopesOf is the scopes a login asks for: the three every login needs, and
+// the ones the configuration adds. None added keeps the client's default.
+func scopesOf(extra []string) []string {
+	if len(extra) == 0 {
+		return nil
+	}
+
+	scopes := []string{"openid", "profile", "email"}
+
+	for _, scope := range extra {
+		if !slices.Contains(scopes, scope) {
+			scopes = append(scopes, scope)
+		}
+	}
+
+	return scopes
 }
 
 // principalID is the user id core.principal names in the authorization graph.

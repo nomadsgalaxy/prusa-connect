@@ -58,6 +58,13 @@ func issuerURL() string {
 func newIssuerClient(t *testing.T) *oidc.Client {
 	t.Helper()
 
+	return newIssuerClientWith(t, "")
+}
+
+// newIssuerClientWith is newIssuerClient reading groups from this claim.
+func newIssuerClientWith(t *testing.T, groupsClaim string) *oidc.Client {
+	t.Helper()
+
 	issuer := issuerURL()
 
 	client, err := oidc.New(t.Context(), oidc.Config{
@@ -65,6 +72,7 @@ func newIssuerClient(t *testing.T) *oidc.Client {
 		ClientID:    defaultClientID,
 		RedirectURI: defaultRedirectURI,
 		HTTPClient:  noRedirectClient(),
+		GroupsClaim: groupsClaim,
 	})
 	if err != nil {
 		t.Skipf("no OpenID Connect provider at %s (%v).\n"+

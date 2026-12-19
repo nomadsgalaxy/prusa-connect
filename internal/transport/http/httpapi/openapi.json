@@ -6363,6 +6363,44 @@
         ],
         "type": "object"
       },
+      "ListSignInRulesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "groups_claim": {
+            "description": "The claim sign-ins read groups from. Empty means sign-ins read no groups, so no rule applies.",
+            "examples": [
+              "groups"
+            ],
+            "type": "string"
+          },
+          "items": {
+            "description": "The rules, by provider group, the catch-all last.",
+            "items": {
+              "$ref": "#/components/schemas/SignInRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reviews": {
+            "description": "Every person matched by a rule that is not automatic, or was approved before it became automatic.",
+            "items": {
+              "$ref": "#/components/schemas/SignInReview"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "groups_claim",
+          "items",
+          "reviews"
+        ],
+        "type": "object"
+      },
       "ListStateNamespacesOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -11367,6 +11405,19 @@
         ],
         "type": "object"
       },
+      "ReviewSignInMatchInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "description": "true gives the person the role; false rejects them and takes back a role the rule gave.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approve"
+        ],
+        "type": "object"
+      },
       "RoleBody": {
         "additionalProperties": false,
         "properties": {
@@ -11775,6 +11826,19 @@
         },
         "required": [
           "address"
+        ],
+        "type": "object"
+      },
+      "SetSignInRuleInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "auto": {
+            "description": "Give the role at once instead of waiting for an admin.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto"
         ],
         "type": "object"
       },
@@ -12644,6 +12708,133 @@
         },
         "required": [
           "root"
+        ],
+        "type": "object"
+      },
+      "SignInReview": {
+        "additionalProperties": false,
+        "properties": {
+          "principal": {
+            "description": "The person, by user id.",
+            "examples": [
+              "nora"
+            ],
+            "type": "string"
+          },
+          "rule_id": {
+            "description": "The rule they match.",
+            "examples": [
+              "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "pending waits for an admin; approved gives the role; rejected gives nothing while they stay in the group.",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "examples": [
+              "pending"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal",
+          "rule_id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SignInRule": {
+        "additionalProperties": false,
+        "properties": {
+          "auto": {
+            "description": "Whether a match gives the role at the next sign-in. Off, an admin approves each person first.",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "device_group": {
+            "description": "The printer group the role is on, by id. Empty for admin, which is on the org.",
+            "examples": [
+              "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e"
+            ],
+            "maxLength": 63,
+            "type": "string"
+          },
+          "id": {
+            "description": "The rule's identity.",
+            "examples": [
+              "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c"
+            ],
+            "type": "string"
+          },
+          "idp_group": {
+            "description": "The group at the identity provider, compared without case. Empty is the catch-all, for a person no other rule matches.",
+            "examples": [
+              "farm-admins"
+            ],
+            "maxLength": 256,
+            "type": "string"
+          },
+          "role": {
+            "description": "The role the rule gives.",
+            "enum": [
+              "viewer",
+              "operator",
+              "manager",
+              "admin"
+            ],
+            "examples": [
+              "operator"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "idp_group",
+          "device_group",
+          "role",
+          "auto"
+        ],
+        "type": "object"
+      },
+      "SignInRuleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "auto": {
+            "description": "Give the role at once instead of waiting for an admin.",
+            "type": "boolean"
+          },
+          "device_group": {
+            "description": "The printer group, by id. Required unless the role is admin.",
+            "maxLength": 63,
+            "type": "string"
+          },
+          "idp_group": {
+            "description": "The group at the identity provider. Empty is the catch-all.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "role": {
+            "description": "The role the rule gives.",
+            "enum": [
+              "viewer",
+              "operator",
+              "manager",
+              "admin"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "idp_group",
+          "role"
         ],
         "type": "object"
       },
@@ -33276,6 +33467,454 @@
         ]
       }
     },
+    "/api/v1/sign-in-rules": {
+      "get": {
+        "description": "Every rule, and every person a rule that is not automatic matched.\n\nA sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and takes back the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role given by hand is never taken back by a rule. Every operation takes the admin role on the org.",
+        "operationId": "list-sign-in-rules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "groups_claim": "groups",
+                  "items": [
+                    {
+                      "auto": false,
+                      "device_group": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                      "id": "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c",
+                      "idp_group": "farm-operators",
+                      "role": "operator"
+                    },
+                    {
+                      "auto": true,
+                      "device_group": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                      "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+                      "idp_group": "",
+                      "role": "viewer"
+                    }
+                  ],
+                  "reviews": [
+                    {
+                      "principal": "nora",
+                      "rule_id": "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c",
+                      "state": "pending"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListSignInRulesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The sign-in group rules",
+        "tags": [
+          "sign-in-rules"
+        ]
+      },
+      "post": {
+        "description": "Writes a rule and answers it. It applies from each person's next sign-in.\n\nA sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and takes back the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role given by hand is never taken back by a rule. Every operation takes the admin role on the org.",
+        "operationId": "create-sign-in-rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "device_group": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                "idp_group": "farm-operators",
+                "role": "operator"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SignInRuleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "auto": false,
+                  "device_group": "0b9c8d2e-4f1a-4c3b-9e7d-5a6f8b2c1d0e",
+                  "id": "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c",
+                  "idp_group": "farm-operators",
+                  "role": "operator"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRule"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Add a sign-in group rule",
+        "tags": [
+          "sign-in-rules"
+        ]
+      }
+    },
+    "/api/v1/sign-in-rules/{rule_id}": {
+      "delete": {
+        "description": "Removes the rule and takes back every role it gave. A role another rule gives the same way stays until the person next signs in.\n\nA sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and takes back the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role given by hand is never taken back by a rule. Every operation takes the admin role on the org.",
+        "operationId": "delete-sign-in-rule",
+        "parameters": [
+          {
+            "description": "The rule's id, as the listing reports it.",
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "description": "The rule's id, as the listing reports it.",
+              "examples": [
+                "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete a sign-in group rule",
+        "tags": [
+          "sign-in-rules"
+        ],
+        "x-sample-excuse": "204, for the same reason the resource delete is"
+      },
+      "patch": {
+        "description": "Turns giving the role at once on or off. People already approved keep the role either way.\n\nA sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and takes back the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role given by hand is never taken back by a rule. Every operation takes the admin role on the org.",
+        "operationId": "set-sign-in-rule",
+        "parameters": [
+          {
+            "description": "The rule's id, as the listing reports it.",
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "description": "The rule's id, as the listing reports it.",
+              "examples": [
+                "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSignInRuleInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make a sign-in group rule automatic or reviewed",
+        "tags": [
+          "sign-in-rules"
+        ],
+        "x-sample-excuse": "204. The rule listing is where a page reads it back"
+      }
+    },
+    "/api/v1/sign-in-rules/{rule_id}/reviews/{principal}": {
+      "put": {
+        "description": "An approval gives the person the rule's role now. A rejection gives nothing, takes back a role the rule gave, and holds while the person stays in the group.\n\nA sign-in rule gives people in a group at the identity provider a role here: viewer, operator or manager on a printer group, or admin on the org. The groups are read from the claim core.auth.groups_claim names at every sign-in, and each sign-in adds the roles of the rules a person now matches and takes back the ones they no longer match. A rule with no provider group is the catch-all: it matches a person no other rule matches. A rule that is not automatic waits for an admin to approve each person. A role given by hand is never taken back by a rule. Every operation takes the admin role on the org.",
+        "operationId": "review-sign-in-match",
+        "parameters": [
+          {
+            "description": "The rule's id, as the listing reports it.",
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "description": "The rule's id, as the listing reports it.",
+              "examples": [
+                "5f3a1c9e-2b7d-4e8a-9c6f-1d2e3f4a5b6c"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The person, by user id.",
+            "in": "path",
+            "name": "principal",
+            "required": true,
+            "schema": {
+              "description": "The person, by user id.",
+              "examples": [
+                "nora"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewSignInMatchInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Approve or reject a person a sign-in group rule matched",
+        "tags": [
+          "sign-in-rules"
+        ],
+        "x-sample-excuse": "204. The rule listing holds each person's standing, and is where a page reads it back"
+      }
+    },
     "/api/v1/state/namespaces": {
       "get": {
         "description": "Every module record namespace the caller may see, with how many records it holds and how many bytes those records count toward the namespace limit. No stored value is returned by this operation or by any other under this path.\n\nIt takes view_resource on the instance that claims the namespace, which is the same permission as reading that module's own surface: a caller who may see what a module serves may see how much of the disk it is using. A namespace no running instance claims is not listed, because there is no instance to decide the permission against.",
@@ -36197,6 +36836,10 @@
     {
       "description": "Printer groups: a named set of printers a role is granted on once. The grants on a group and a printer's place in one are written through the grants routes, so one rule decides who may write them.",
       "name": "device-groups"
+    },
+    {
+      "description": "Sign-in group rules: a group at the identity provider gives a role on a printer group, or admin on the org. Each sign-in adds and takes back the roles the rules give, and never a role given by hand.",
+      "name": "sign-in-rules"
     },
     {
       "description": "What the caller may do, rather than which grants say so. It answers from the same rows the server enforces on, so a client can render an interface without attempting an action to find out whether it is allowed.",

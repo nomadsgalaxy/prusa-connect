@@ -403,6 +403,9 @@
     get printerGroups() {
       return person.printerGroups;
     },
+    get signInRules() {
+      return person.signInRules;
+    },
     get credentials() {
       return person.credentials;
     },

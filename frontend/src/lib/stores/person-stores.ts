@@ -24,6 +24,7 @@ import {
   PrinterStorages,
   RunningTransfers,
   ServerHealth,
+  SignInRules,
   Storage,
   TimeServerSwitch,
 } from '@prusa/connect-ui/data';
@@ -79,6 +80,8 @@ export interface PersonStores {
   readonly accounts: Accounts;
   /** The printer groups, and the roles given on each. */
   readonly printerGroups: PrinterGroups;
+  /** The sign-in group rules, which only the org admin reads. */
+  readonly signInRules: SignInRules;
   /** One listing of every camera. */
   readonly cameras: Cameras;
   /** The API credentials the signed-in person holds. */
@@ -154,6 +157,7 @@ export const personStores = (
     sends: new Sends(storage, transfers, running),
     accounts: new Accounts(client),
     printerGroups: new PrinterGroups(client),
+    signInRules: new SignInRules(client),
     cameras: new Cameras(client),
     credentials: new Credentials(client),
     appPairing: new AppPairingReview(client),

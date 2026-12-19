@@ -1,4 +1,9 @@
-import type { Account, PrinterGroup, PrinterGroups } from '../../data';
+import type {
+  Account,
+  PrinterGroup,
+  PrinterGroups,
+  SignInRules,
+} from '../../data';
 import type { Device } from '../../domain';
 import type { ListingStore } from '../../primitives';
 
@@ -26,6 +31,24 @@ export type PrinterGroupsSource = Pick<
   | 'writing'
 >;
 
+/**
+ * What the sign-in rules card reads and asks of the rules. The `SignInRules`
+ * store satisfies it.
+ */
+export type SignInRulesSource = Pick<
+  SignInRules,
+  | 'create'
+  | 'error'
+  | 'groupsClaim'
+  | 'items'
+  | 'loaded'
+  | 'remove'
+  | 'review'
+  | 'reviews'
+  | 'setAuto'
+  | 'writing'
+>;
+
 /** A column of the groups listing. A reader puts any but the name away. */
 export type GroupFieldId = 'name' | 'printers' | 'people' | 'actions';
 
@@ -47,6 +70,11 @@ export interface SettingsPrinterGroupsScreenProps {
   people: readonly Account[];
   /** Where one group's page is. */
   groupHref: (id: string) => string;
+  /**
+   * The sign-in group rules. Only the org admin may read them, so the card is
+   * drawn once they were read and left out otherwise.
+   */
+  rules?: SignInRulesSource | undefined;
   store?: ListingStore;
 }
 

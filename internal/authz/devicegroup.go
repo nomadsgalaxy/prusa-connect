@@ -245,6 +245,10 @@ func (s *Store) DeleteDeviceGroup(ctx context.Context, who Subject, id string) e
 			return 0, storeFailure("delete device group tuples", failed)
 		}
 
+		if failed = s.forgetSignInGroup(ctx, tx, group.id); failed != nil {
+			return 0, failed
+		}
+
 		for _, tuple := range fallback {
 			if _, failed = tx.ExecContext(ctx, s.q(insertTupleSQL), tupleArgs(tuple)...); failed != nil {
 				return 0, storeFailure("insert default group membership", failed)

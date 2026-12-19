@@ -1,0 +1,2 @@
+### Added
+- Settings, Printer groups has a Sign-in groups card: a rule gives people in a group at your identity provider a role on a printer group, or admin of the org, and every sign-in adds and takes back those roles, never touching a role given by hand. Set `core.auth.groups_claim` (and `core.auth.scopes` if your issuer needs one, such as `groups`), then manage the rules there or at `/api/v1/sign-in-rules`.

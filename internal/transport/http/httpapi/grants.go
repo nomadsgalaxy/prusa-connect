@@ -103,6 +103,22 @@ type GrantStore interface {
 
 	// ClearDefaultDeviceGroup stops a group being the default.
 	ClearDefaultDeviceGroup(ctx context.Context, who authz.Subject, id string) error
+
+	// SignInRules is every sign-in group rule and every review, for the org
+	// admin.
+	SignInRules(ctx context.Context, who authz.Subject) ([]authz.SignInRule, []authz.SignInReview, error)
+
+	// CreateSignInRule writes a sign-in group rule and answers it with its id.
+	CreateSignInRule(ctx context.Context, who authz.Subject, rule authz.SignInRule) (authz.SignInRule, error)
+
+	// SetSignInRuleAuto turns applying a rule's matches at once on or off.
+	SetSignInRuleAuto(ctx context.Context, who authz.Subject, id string, auto bool) error
+
+	// DeleteSignInRule removes a rule and the roles it gave.
+	DeleteSignInRule(ctx context.Context, who authz.Subject, id string) error
+
+	// ReviewSignInMatch approves or rejects one person's match on a rule.
+	ReviewSignInMatch(ctx context.Context, who authz.Subject, principal, ruleID string, approve bool) error
 }
 
 // Grant is one edge of the graph on the wire: object#relation@subject, in the

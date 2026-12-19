@@ -196,6 +196,13 @@ func (s *Store) WriteGrant(ctx context.Context, who Subject, grant Tuple) (bool,
 
 		moved.moved(grant.object)
 
+		// A role an admin writes is theirs, even where a sign-in rule gave it
+		// first, so no sync takes it back.
+		handed, err := s.forgetSignInGrant(ctx, tx, grant)
+		if err != nil {
+			return 0, err
+		}
+
 		result, err := tx.ExecContext(ctx, s.q(insertTupleSQL), tupleArgs(grant)...)
 		if err != nil {
 			return 0, storeFailure("insert grant", err)
@@ -208,7 +215,8 @@ func (s *Store) WriteGrant(ctx context.Context, who Subject, grant Tuple) (bool,
 
 		wrote = written > 0
 
-		return written, nil
+		// A handover alone changes no tuple, but must still commit.
+		return written + handed, nil
 	})
 	if err != nil {
 		return false, err

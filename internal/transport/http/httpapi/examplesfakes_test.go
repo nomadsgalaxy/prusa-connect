@@ -48,10 +48,16 @@ func exampleDataServer(t *testing.T) *Server {
 		stored: []string{"https://dashboard.workshop.example"},
 		fixed:  workshopOrigins()[1:],
 	}
+	cfg.GroupsClaim = sampled[string](t, "list-sign-in-rules", "groups_claim")
 	cfg.Grants = &exampleGrants{
-		fakeGrantStore: &fakeGrantStore{groups: groupsOf(sampled[[]DeviceGroup](t, "list-device-groups", "items"))},
-		held:           tuplesOf(t, sampled[[]Grant](t, "list-grants", "items")),
-		org:            orgTuplesOf(t, sampled[[]Account](t, "list-accounts", "items")),
+		fakeGrantStore: &fakeGrantStore{
+			groups:        groupsOf(sampled[[]DeviceGroup](t, "list-device-groups", "items")),
+			signInRules:   signInRulesOf(sampled[[]SignInRule](t, "list-sign-in-rules", "items")),
+			signInReviews: signInReviewsOf(sampled[[]SignInReview](t, "list-sign-in-rules", "reviews")),
+			newRuleID:     sampled[SignInRule](t, "create-sign-in-rule", "").ID,
+		},
+		held: tuplesOf(t, sampled[[]Grant](t, "list-grants", "items")),
+		org:  orgTuplesOf(t, sampled[[]Account](t, "list-accounts", "items")),
 	}
 	cfg.Verbs = exampleVerbs{
 		held:     verbGrantsOf(t, sampled[[]VerbGrant](t, "list-device-verb-grants", "items")),
@@ -365,6 +371,29 @@ func groupsOf(groups []DeviceGroup) []authz.DeviceGroup {
 			ID: group.ID, Name: group.Name, Devices: group.Devices, Administer: group.Administer,
 			Default: group.Default, Manage: group.Manage, NewPersonRole: newPersonRoleIn(group.NewPersonRole),
 		})
+	}
+
+	return out
+}
+
+// signInRulesOf is the store's rules for the ones the wire spells.
+func signInRulesOf(rules []SignInRule) []authz.SignInRule {
+	out := make([]authz.SignInRule, 0, len(rules))
+	for _, rule := range rules {
+		out = append(out, authz.SignInRule{
+			ID: rule.ID, IdPGroup: rule.IdPGroup, DeviceGroup: rule.DeviceGroup,
+			Role: authz.Relation(rule.Role), Auto: rule.Auto,
+		})
+	}
+
+	return out
+}
+
+// signInReviewsOf is the store's reviews for the ones the wire spells.
+func signInReviewsOf(reviews []SignInReview) []authz.SignInReview {
+	out := make([]authz.SignInReview, 0, len(reviews))
+	for _, review := range reviews {
+		out = append(out, authz.SignInReview(review))
 	}
 
 	return out

@@ -585,6 +585,23 @@ func operationExamples() map[string]operationExample {
 			}),
 		},
 
+		"list-sign-in-rules": {Response: map[string]any{
+			"groups_claim": "groups",
+			"items": []SignInRule{
+				{ID: exampleRuleID, IdPGroup: "farm-operators", DeviceGroup: exampleGroupID, Role: "operator"},
+				{ID: exampleCatchAllID, DeviceGroup: exampleGroupID, Role: "viewer", Auto: true},
+			},
+			"reviews": []SignInReview{{Principal: "nora", RuleID: exampleRuleID, State: "pending"}},
+		}},
+
+		"create-sign-in-rule": {
+			Status:  createdCode,
+			Request: signInRuleBody{IdPGroup: "farm-operators", DeviceGroup: exampleGroupID, Role: "operator"},
+			Response: SignInRule{
+				ID: exampleRuleID, IdPGroup: "farm-operators", DeviceGroup: exampleGroupID, Role: "operator",
+			},
+		},
+
 		"list-device-verb-grants": {Response: map[string]any{"items": []VerbGrant{
 			{
 				Device:  "device:" + examplePrinterID,

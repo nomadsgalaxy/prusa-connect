@@ -55,6 +55,10 @@ type Claims struct {
 	// Algorithm is the JWS algorithm the token was signed with, read from its
 	// header once the signature held. It is for a log line.
 	Algorithm string `json:"-"`
+	// Groups is the person's groups at the issuer, read from the claim
+	// Config.GroupsClaim names. GroupsSent says whether the token carried it.
+	Groups     []string `json:"-"`
+	GroupsSent bool     `json:"-"`
 }
 
 // audience is `aud`, which RFC 7519 allows to be one string or an array of
@@ -67,7 +71,7 @@ type audience = oidctoken.Audience
 func verifyIDToken(
 	ctx context.Context,
 	policy oidctoken.Policy,
-	raw, issuer, clientID, nonce string,
+	raw, issuer, clientID, nonce, groupsClaim string,
 	now time.Time,
 ) (Claims, error) {
 	payload, err := oidctoken.Verify(ctx, raw, policy)
@@ -81,6 +85,12 @@ func verifyIDToken(
 	}
 
 	claims.Algorithm = algorithmOf(raw)
+
+	if groupsClaim != "" {
+		if claims.Groups, claims.GroupsSent, err = groupsOf(payload, groupsClaim); err != nil {
+			return Claims{}, fmt.Errorf("%w: %w", ErrClaimRejected, err)
+		}
+	}
 
 	return claims, claims.check(issuer, clientID, nonce, now)
 }

@@ -693,6 +693,7 @@ func serveOver(
 		Links:           newLinkStore(store, supervision.host, graph, instanceEmitter(hub, metrics.meters())),
 		Endpoints:       store,
 		Grants:          graph,
+		GroupsClaim:     groupsClaim(core.Auth),
 		Verbs:           graph,
 		Access:          graph,
 		Devices:         fleet,
