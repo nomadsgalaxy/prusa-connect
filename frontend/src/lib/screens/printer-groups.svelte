@@ -19,6 +19,7 @@
 
   $effect(() => {
     void ctx.printerGroups.load();
+    void ctx.signInRules.load();
     void ctx.accounts.load();
   });
 </script>
@@ -28,5 +29,6 @@
     groups={ctx.printerGroups}
     people={ctx.accounts.items}
     groupHref={printerGroupHref}
+    rules={ctx.signInRules}
   />
 </SettingsScreen>

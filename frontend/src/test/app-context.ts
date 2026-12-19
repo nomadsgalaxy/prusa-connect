@@ -30,6 +30,7 @@ import {
   ServerHealth,
   ServerRestart,
   Session,
+  SignInRules,
   startPrint,
   Storage,
 } from '@prusa/connect-ui/data';
@@ -73,6 +74,7 @@ export const appContext = (
     session: new Session(client),
     accounts: new Accounts(client),
     printerGroups: new PrinterGroups(client),
+    signInRules: new SignInRules(client),
     cameras: new Cameras(client),
     nearby: new NearbyPrinters(client),
     discovery: new DiscoveryVisibility(client),

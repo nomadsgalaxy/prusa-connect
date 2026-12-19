@@ -36,6 +36,7 @@
   } from '../../primitives';
   import { browserStore, matches } from '../settings-people/presentation';
   import PrinterGroupsListing from './printer-groups-listing.svelte';
+  import SignInRulesCard from './sign-in-rules-card.svelte';
   import { groupRowsOf, losingCount } from './presentation';
   import type {
     GroupFieldId,
@@ -54,6 +55,7 @@
     groups,
     people,
     groupHref,
+    rules,
     store = browserStore(),
   }: SettingsPrinterGroupsScreenProps = $props();
 
@@ -261,6 +263,10 @@
       {/if}
     </CardContent>
   </Card>
+
+  {#if rules?.loaded}
+    <SignInRulesCard {rules} groups={groups.items} {people} />
+  {/if}
 </div>
 
 {#snippet searchBox()}

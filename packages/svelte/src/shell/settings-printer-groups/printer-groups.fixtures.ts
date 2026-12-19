@@ -1,10 +1,16 @@
 // The sample server this screen's stories and tests read: the People screen's
 // four people, the access fixtures' printers, a showroom with two of them and
 // two people on it, and an empty annex that is the default.
-import type { DataFault, Grant, PrinterGroup } from '../../data';
+import type {
+  DataFault,
+  Grant,
+  PrinterGroup,
+  SignInReview,
+  SignInRule,
+} from '../../data';
 import { GROUP_ROLES, PrinterGroups } from '../../data';
 import { fakePrinters } from '../printer-access/access.fixtures';
-import type { PrinterGroupsSource } from './types';
+import type { PrinterGroupsSource, SignInRulesSource } from './types';
 
 export { people, SUBJECT } from '../settings-people/people.fixtures';
 
@@ -134,3 +140,55 @@ export const groupsStore = (
     withdrawGrant: done,
   });
 };
+
+/**
+ * The farm's sign-in rules: the provider's farm-operators operate the
+ * showroom, its it-admins administer the org, and everyone else views the
+ * annex. Jana matched the reviewed rule and waits for the admin.
+ */
+export const signInRules: SignInRule[] = [
+  {
+    id: 'r-farm',
+    idp_group: 'farm-operators',
+    device_group: 'g-showroom',
+    role: 'operator',
+    auto: false,
+  },
+  {
+    id: 'r-admins',
+    idp_group: 'it-admins',
+    device_group: '',
+    role: 'admin',
+    auto: true,
+  },
+  {
+    id: 'r-rest',
+    idp_group: '',
+    device_group: 'g-annex',
+    role: 'viewer',
+    auto: true,
+  },
+];
+
+export const signInReviews: SignInReview[] = [
+  { principal: 'jana', rule_id: 'r-farm', state: 'pending' },
+  { principal: 'intern', rule_id: 'r-farm', state: 'approved' },
+];
+
+/** A port for the sign-in rules card, as fakeGroupsSource is for the groups. */
+export const fakeRulesSource = (
+  items: readonly SignInRule[] = signInRules,
+  overrides: Partial<SignInRulesSource> = {},
+): SignInRulesSource => ({
+  items,
+  reviews: signInReviews,
+  groupsClaim: 'groups',
+  loaded: true,
+  error: undefined,
+  writing: false,
+  create: () => Promise.resolve(),
+  setAuto: () => Promise.resolve(),
+  remove: () => Promise.resolve(),
+  review: () => Promise.resolve(),
+  ...overrides,
+});

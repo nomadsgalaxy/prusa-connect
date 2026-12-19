@@ -6,11 +6,13 @@ import { expectNoViolations } from '../../test/axe';
 import {
   denied,
   fakeGroupsSource,
+  fakeRulesSource,
   groups,
   managed,
   people,
 } from './printer-groups.fixtures';
 import SettingsPrinterGroupsScreen from './settings-printer-groups-screen.svelte';
+import type { SignInRulesSource } from './types';
 
 const memory = () => {
   const held = new Map<string, string>();
@@ -200,5 +202,211 @@ describe('SettingsPrinterGroupsScreen', () => {
       )
       .toBeVisible();
     expect(page.getByRole('button', { name: 'New group' }).query()).toBe(null);
+  });
+});
+
+describe('SettingsPrinterGroupsScreen sign-in rules', () => {
+  const withRules = (rules: SignInRulesSource) => ({ ...props(), rules });
+
+  it('leaves the card out for a reader who may not read the rules', async () => {
+    await render(SettingsPrinterGroupsScreen, {
+      props: withRules(fakeRulesSource([], { loaded: false, error: denied })),
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Printer groups' }))
+      .toBeVisible();
+    expect(page.getByRole('heading', { name: 'Sign-in groups' }).query()).toBe(
+      null,
+    );
+  });
+
+  it('lists each rule with what it gives, the catch-all last', async () => {
+    const { container } = await render(SettingsPrinterGroupsScreen, {
+      props: withRules(fakeRulesSource()),
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Sign-in groups' }))
+      .toBeVisible();
+    // The table and the stacked rows are both drawn and one is hidden, so the
+    // card's text is read rather than one element.
+    const card = container.querySelector('[data-part="sign-in-rules"]');
+    const text = card?.textContent ?? '';
+    for (const line of [
+      'Operator on Showroom',
+      'Administrator of the organization',
+      'Viewer on Annex',
+    ])
+      expect(text).toContain(line);
+    expect(text.lastIndexOf('Everyone else')).toBeGreaterThan(
+      text.lastIndexOf('it-admins'),
+    );
+    // A claim is set, so nothing warns that the rules do nothing.
+    expect(page.getByText("Sign-ins don't read groups yet").query()).toBe(null);
+
+    await expectNoViolations(container);
+  });
+
+  it('says the rules do nothing while sign-ins read no groups', async () => {
+    await render(SettingsPrinterGroupsScreen, {
+      props: withRules(fakeRulesSource([], { reviews: [], groupsClaim: '' })),
+    });
+
+    await expect
+      .element(page.getByText("Sign-ins don't read groups yet"))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('heading', { name: 'No sign-in rules yet' }))
+      .toBeVisible();
+  });
+
+  it('shows only the pending people and approves or rejects each by name', async () => {
+    const decided: string[] = [];
+    await render(SettingsPrinterGroupsScreen, {
+      props: withRules(
+        fakeRulesSource(undefined, {
+          review: (review, approve) => {
+            decided.push(`${review.principal} ${String(approve)}`);
+
+            return Promise.resolve();
+          },
+        }),
+      ),
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: '1 person waits for you' }))
+      .toBeVisible();
+    await expect.element(page.getByText('Jana Dvořáková')).toBeVisible();
+    // The intern was approved already, so is not asked about again.
+    expect(page.getByRole('button', { name: 'Approve intern' }).query()).toBe(
+      null,
+    );
+
+    await page.getByRole('button', { name: 'Approve Jana Dvořáková' }).click();
+    await page.getByRole('button', { name: 'Reject Jana Dvořáková' }).click();
+
+    expect(decided).toEqual(['jana true', 'jana false']);
+  });
+
+  it('revokes a person an admin approved, and approves one rejected', async () => {
+    const decided: string[] = [];
+    await render(SettingsPrinterGroupsScreen, {
+      props: withRules(
+        fakeRulesSource(undefined, {
+          reviews: [
+            { principal: 'intern', rule_id: 'r-farm', state: 'approved' },
+            { principal: 'jana', rule_id: 'r-farm', state: 'rejected' },
+          ],
+          review: (review, approve) => {
+            decided.push(`${review.principal} ${String(approve)}`);
+
+            return Promise.resolve();
+          },
+        }),
+      ),
+    });
+
+    await page.getByRole('button', { name: '2 people decided' }).click();
+    await page
+      .getByRole('button', { name: 'Revoke intern@printfarm.example' })
+      .click();
+    await page.getByRole('button', { name: 'Approve Jana Dvořáková' }).click();
+
+    expect(decided).toEqual(['intern false', 'jana true']);
+  });
+
+  it('turns a rule automatic from its switch', async () => {
+    const turned: string[] = [];
+    await render(SettingsPrinterGroupsScreen, {
+      props: withRules(
+        fakeRulesSource(undefined, {
+          setAuto: (id, auto) => {
+            turned.push(`${id} ${String(auto)}`);
+
+            return Promise.resolve();
+          },
+        }),
+      ),
+    });
+
+    await page
+      .getByRole('switch', {
+        name: 'Give the role for farm-operators without review',
+      })
+      .click();
+
+    expect(turned).toEqual(['r-farm true']);
+  });
+
+  it('writes a new rule from the dialog, reviewed unless asked', async () => {
+    const drafts: unknown[] = [];
+    await render(SettingsPrinterGroupsScreen, {
+      props: withRules(
+        fakeRulesSource(undefined, {
+          create: (draft) => {
+            drafts.push(draft);
+
+            return Promise.resolve();
+          },
+        }),
+      ),
+    });
+
+    await page.getByRole('button', { name: 'New rule' }).click();
+    const add = page.getByRole('button', { name: 'Add rule' });
+    await userEvent.fill(
+      page.getByRole('textbox', { name: 'Group at the identity provider' }),
+      'lab',
+    );
+    const box = page.getByRole('textbox', {
+      name: 'Group at the identity provider',
+    });
+    await expect.element(box).toHaveValue('lab');
+    // A role on a group needs the group.
+    await expect.element(add).toBeDisabled();
+    await page.getByRole('combobox', { name: 'Printer group' }).click();
+    await page.getByRole('option', { name: 'Showroom' }).click();
+    await expect.element(box).toHaveValue('lab');
+    await add.click();
+
+    expect(drafts).toEqual([
+      {
+        idpGroup: 'lab',
+        role: 'viewer',
+        deviceGroup: 'g-showroom',
+        auto: false,
+      },
+    ]);
+  });
+
+  it('asks before deleting a rule', async () => {
+    const removed: string[] = [];
+    await render(SettingsPrinterGroupsScreen, {
+      props: withRules(
+        fakeRulesSource(undefined, {
+          remove: (id) => {
+            removed.push(id);
+
+            return Promise.resolve();
+          },
+        }),
+      ),
+    });
+
+    await page
+      .getByRole('button', { name: 'Delete the rule for Everyone else' })
+      .click();
+    await expect
+      .element(
+        page.getByText('Everyone who got a role from this rule loses it.', {
+          exact: false,
+        }),
+      )
+      .toBeVisible();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+
+    expect(removed).toEqual(['r-rest']);
   });
 });

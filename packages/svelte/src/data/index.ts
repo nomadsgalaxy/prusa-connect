@@ -4,6 +4,15 @@ export { AccessGrants, accessKey } from './access-grants.svelte';
 export { AppPairingReview, type AppPairingOutcome } from './app-pairing.svelte';
 export { AppSettings, UI_DEFAULTS } from './app-settings.svelte';
 export {
+  SIGN_IN_ROLES,
+  type SignInReview,
+  type SignInRole,
+  type SignInRule,
+  type SignInRuleDraft,
+  SignInRules,
+  type SignInRulesClient,
+} from './sign-in-rules.svelte';
+export {
   type GroupHolding,
   type GroupReach,
   PrinterGroups,

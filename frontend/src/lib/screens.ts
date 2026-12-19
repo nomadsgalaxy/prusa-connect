@@ -28,6 +28,7 @@ import type {
   ServerHealth,
   ServerRestart,
   Session,
+  SignInRules,
   Storage,
   Transfers,
 } from '@prusa/connect-ui/data';
@@ -114,6 +115,8 @@ export interface AppContext {
   accounts: Accounts;
   /** The printer groups, and the roles given on each. */
   printerGroups: PrinterGroups;
+  /** The sign-in group rules, which only the org admin reads. */
+  signInRules: SignInRules;
   /** The API credentials the signed-in person holds. */
   credentials: Credentials;
   /** The pairing an app asked for, which the signed-in person decides. */

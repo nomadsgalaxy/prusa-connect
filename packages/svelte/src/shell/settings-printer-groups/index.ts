@@ -3,5 +3,6 @@ export { default as SettingsPrinterGroupsScreen } from './settings-printer-group
 export type {
   PrinterGroupScreenProps,
   PrinterGroupsSource,
+  SignInRulesSource,
   SettingsPrinterGroupsScreenProps,
 } from './types';
