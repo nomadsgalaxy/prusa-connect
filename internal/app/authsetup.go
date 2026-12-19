@@ -63,7 +63,8 @@ type firstRun struct {
 	logger    *slog.Logger
 	// version is the build the first-run page names.
 	version string
-	// issuer says an OIDC issuer is configured, so the page offers no password.
+	// issuer says an OIDC issuer or an LDAP login is configured, so the page
+	// offers no password.
 	issuer bool
 	// local says the operator's own file already turned the password login on.
 	local bool
@@ -116,7 +117,7 @@ func newFirstRun(
 		accounts:        accounts,
 		logger:          logger,
 		version:         version,
-		issuer:          core.Auth.Enabled(),
+		issuer:          core.Auth.Enabled() || core.Auth.LDAPLogin(),
 		local:           core.Auth.Local,
 		principal:       subjectOf(principalID(core)),
 		chosenPrincipal: core.Principal != config.DefaultPrincipal,
@@ -526,7 +527,7 @@ func (f *firstRun) settle(ctx context.Context) error {
 // one at all.
 func (f *firstRun) inferred(ctx context.Context) (mode, reason string, decided bool, err error) {
 	if f.issuer {
-		return resource.SetupRequired, "core.auth.issuer is configured", true, nil
+		return resource.SetupRequired, "an identity provider is configured", true, nil
 	}
 
 	info, err := f.accounts.Info(ctx)

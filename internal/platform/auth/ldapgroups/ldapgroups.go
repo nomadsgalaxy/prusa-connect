@@ -1,10 +1,11 @@
-// Package ldapgroups reads a person's groups from an LDAP directory after the
-// identity provider has signed them in. It never checks a password: the
-// provider still answers who the person is, and the directory answers which
-// groups they are in.
+// Package ldapgroups reads a person's groups from an LDAP directory. Groups
+// does it for a person an identity provider signed in, and Authenticate checks
+// a username and password against the directory first, for a server whose
+// login is the directory itself.
 package ldapgroups
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -20,6 +21,10 @@ import (
 // ErrLookup wraps every failure to read groups: the directory is unreachable,
 // the bind is refused, a search fails or the filter finds more than one entry.
 var ErrLookup = errors.New("read the groups from the LDAP directory")
+
+// ErrInvalidCredentials refuses a login: an unknown username, a wrong
+// password or an empty one, with nothing to tell them apart.
+var ErrInvalidCredentials = errors.New("the directory refused the username and password")
 
 // ErrNoName reports a sign-in that lacks the username or the address the user
 // filter needs, so there is nothing to look the person up by.
@@ -48,6 +53,10 @@ type Config struct {
 	GroupFilter string
 	// GroupNameAttribute is the attribute a found group is named by.
 	GroupNameAttribute string
+	// IDAttribute, when set, is an attribute that never changes for a
+	// person, such as entryUUID or objectGUID. A login answers its value as
+	// Entry.ID, so a renamed entry stays the same person.
+	IDAttribute string
 	// Timeout bounds the whole lookup: connect, bind and both searches.
 	Timeout time.Duration
 }
@@ -76,18 +85,22 @@ func (s *Source) Groups(ctx context.Context, person Person) ([]string, error) {
 		return nil, ErrNoName
 	}
 
-	deadline := time.Now().Add(s.config.Timeout)
-	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
-		deadline = ctxDeadline
-	}
-
-	conn, err := s.dial(deadline)
+	conn, err := s.dial(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrLookup, err)
 	}
 	defer conn.Close()
 
-	groups, err := s.lookup(conn, person)
+	entry, err := s.find(conn, person)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrLookup, err)
+	}
+
+	if entry == nil {
+		return []string{}, nil
+	}
+
+	groups, err := s.groupsOf(conn, entry, person)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrLookup, err)
 	}
@@ -95,7 +108,92 @@ func (s *Source) Groups(ctx context.Context, person Person) ([]string, error) {
 	return groups, nil
 }
 
-func (s *Source) dial(deadline time.Time) (*ldap.Conn, error) {
+// Entry is a person the directory signed in.
+type Entry struct {
+	// DN is their entry.
+	DN string
+	// ID is the value of Config.IDAttribute, and empty when none is set.
+	ID string
+	// Name and Email are read from displayName, else cn, and from mail.
+	Name   string
+	Email  string
+	Groups []string
+}
+
+// Authenticate checks a username and password against the directory: a bind
+// as the service account, a search for the one person the user filter names,
+// a bind as that person with the password, and then their groups. An unknown
+// username, a wrong password and an empty one are all ErrInvalidCredentials,
+// so a caller cannot tell them apart. Every other failure is ErrLookup.
+//
+// The empty password is refused before anything is sent, because many
+// directories take a bind with a DN and no password as an anonymous bind that
+// succeeds (RFC 4513 section 5.1.2).
+func (s *Source) Authenticate(ctx context.Context, username, password string) (Entry, error) {
+	if username == "" || password == "" {
+		return Entry{}, ErrInvalidCredentials
+	}
+
+	conn, err := s.dial(ctx)
+	if err != nil {
+		return Entry{}, fmt.Errorf("%w: %w", ErrLookup, err)
+	}
+	defer conn.Close()
+
+	// The name a person types is their username or their address, as the
+	// user filter decides.
+	person := Person{Username: username, Email: username}
+
+	entry, err := s.find(conn, person)
+	if err != nil {
+		return Entry{}, fmt.Errorf("%w: %w", ErrLookup, err)
+	}
+
+	if entry == nil {
+		return Entry{}, ErrInvalidCredentials
+	}
+
+	if err = conn.Bind(entry.DN, password); err != nil {
+		if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			return Entry{}, ErrInvalidCredentials
+		}
+
+		return Entry{}, fmt.Errorf("%w: bind as the person: %w", ErrLookup, err)
+	}
+
+	// The groups are read as the service account, as Groups reads them, so a
+	// directory that hides memberOf from its own users still answers.
+	if err = s.bindService(conn); err != nil {
+		return Entry{}, fmt.Errorf("%w: %w", ErrLookup, err)
+	}
+
+	groups, err := s.groupsOf(conn, entry, person)
+	if err != nil {
+		return Entry{}, fmt.Errorf("%w: %w", ErrLookup, err)
+	}
+
+	id, err := s.idOf(entry)
+	if err != nil {
+		return Entry{}, fmt.Errorf("%w: %w", ErrLookup, err)
+	}
+
+	return Entry{
+		DN:     entry.DN,
+		ID:     id,
+		Name:   cmp.Or(entry.GetAttributeValue("displayName"), entry.GetAttributeValue("cn")),
+		Email:  entry.GetAttributeValue("mail"),
+		Groups: groups,
+	}, nil
+}
+
+// dial connects within the timeout, or the caller's deadline when it is
+// sooner, and binds as the service account.
+func (s *Source) dial(ctx context.Context) (*ldap.Conn, error) {
+	deadline := time.Now().Add(s.config.Timeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+
 	dialer := &net.Dialer{Deadline: deadline}
 
 	conn, err := ldap.DialURL(s.config.URL, ldap.DialWithDialer(dialer), ldap.DialWithTLSConfig(s.tlsConfig()))
@@ -114,13 +212,27 @@ func (s *Source) dial(deadline time.Time) (*ldap.Conn, error) {
 		}
 	}
 
-	if err = conn.Bind(s.config.BindDN, s.config.BindPassword); err != nil {
+	if err = s.bindService(conn); err != nil {
 		_ = conn.Close()
 
-		return nil, fmt.Errorf("bind as %s: %w", s.config.BindDN, err)
+		return nil, err
 	}
 
 	return conn, nil
+}
+
+// bindService binds as the service account. With no bind DN the connection
+// stays anonymous.
+func (s *Source) bindService(conn *ldap.Conn) error {
+	if s.config.BindDN == "" {
+		return nil
+	}
+
+	if err := conn.Bind(s.config.BindDN, s.config.BindPassword); err != nil {
+		return fmt.Errorf("bind as %s: %w", s.config.BindDN, err)
+	}
+
+	return nil
 }
 
 func (s *Source) tlsConfig() *tls.Config {
@@ -140,12 +252,15 @@ func (s *Source) tlsConfig() *tls.Config {
 // know the filter does not name one person.
 const ambiguous = 2
 
-func (s *Source) lookup(conn *ldap.Conn, person Person) ([]string, error) {
-	memberOf := s.config.GroupFilter == ""
+// find is the one entry the user filter names, or nil when it names none.
+func (s *Source) find(conn *ldap.Conn, person Person) (*ldap.Entry, error) {
+	attributes := []string{"cn", "displayName", "mail"}
+	if s.config.GroupFilter == "" {
+		attributes = append(attributes, "memberOf")
+	}
 
-	attributes := []string{"dn"}
-	if memberOf {
-		attributes = []string{"memberOf"}
+	if s.config.IDAttribute != "" {
+		attributes = append(attributes, s.config.IDAttribute)
 	}
 
 	found, err := conn.Search(ldap.NewSearchRequest(
@@ -157,14 +272,49 @@ func (s *Source) lookup(conn *ldap.Conn, person Person) ([]string, error) {
 
 	switch len(found.Entries) {
 	case 0:
-		return []string{}, nil
+		return nil, nil //nolint:nilnil // no entry is an answer, not an error
 	case 1:
+		return found.Entries[0], nil
 	default:
 		return nil, fmt.Errorf("the user filter finds %d entries, expected one", len(found.Entries))
 	}
+}
 
-	entry := found.Entries[0]
-	if memberOf {
+// idOf is the entry's value of the id attribute. An entry without one is an
+// error rather than a fall back to the DN, because that would make the same
+// person two people. objectGUID is binary, so it is written the way Active
+// Directory writes a GUID.
+func (s *Source) idOf(entry *ldap.Entry) (string, error) {
+	if s.config.IDAttribute == "" {
+		return "", nil
+	}
+
+	raw := entry.GetRawAttributeValue(s.config.IDAttribute)
+	if len(raw) == 0 {
+		return "", fmt.Errorf("%s has no %s", entry.DN, s.config.IDAttribute)
+	}
+
+	if strings.EqualFold(s.config.IDAttribute, "objectGUID") && len(raw) == guidBytes {
+		return formatGUID(raw), nil
+	}
+
+	return string(raw), nil
+}
+
+// guidBytes is the length of an Active Directory objectGUID.
+const guidBytes = 16
+
+// formatGUID writes a 16-byte GUID as Active Directory shows it: the first
+// three fields are little-endian.
+func formatGUID(b []byte) string {
+	return fmt.Sprintf("%02x%02x%02x%02x-%02x%02x-%02x%02x-%x-%x",
+		b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], b[8:10], b[10:16])
+}
+
+// groupsOf is the groups of an entry find returned: its memberOf, or what the
+// group filter finds.
+func (s *Source) groupsOf(conn *ldap.Conn, entry *ldap.Entry, person Person) ([]string, error) {
+	if s.config.GroupFilter == "" {
 		return groupNames(entry.GetAttributeValues("memberOf")), nil
 	}
 

@@ -254,9 +254,9 @@ func administratorOf(core config.Core, decision httpapi.SetupDecision) (*pending
 		return nil, nil //nolint:nilnil // an open deployment names no administrator, which is not an error.
 	}
 
-	if core.Auth.Enabled() {
-		return nil, httpfault.RequestInvalid("body.account",
-			"nothing", "core.auth.issuer is set, so people sign in at the issuer and this server keeps no password")
+	if core.Auth.Enabled() || core.Auth.LDAPLogin() {
+		return nil, httpfault.RequestInvalid("body.account", "nothing",
+			"an identity provider is configured, so people sign in there and this server keeps no password")
 	}
 
 	username := local.FoldUsername(decision.Account.Username)

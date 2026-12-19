@@ -62,12 +62,13 @@ func ldapSource(dir config.LDAP) (*ldapgroups.Source, error) {
 		GroupBaseDN:        cmp.Or(dir.GroupBaseDN, dir.BaseDN),
 		GroupFilter:        dir.GroupFilter,
 		GroupNameAttribute: dir.GroupNameAttribute,
+		IDAttribute:        dir.IDAttribute,
 		Timeout:            dir.Timeout,
 	}), nil
 }
 
 // groupsFromLDAP says whether sign-ins also read groups from a directory:
-// never without an issuer.
+// behind an issuer, or when the directory is the login.
 func groupsFromLDAP(auth config.Auth) bool {
-	return auth.Enabled() && auth.LDAP.Enabled()
+	return auth.LDAP.Enabled() && (auth.Enabled() || auth.LDAPLogin())
 }

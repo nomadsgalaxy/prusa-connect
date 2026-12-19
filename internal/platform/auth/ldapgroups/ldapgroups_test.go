@@ -242,3 +242,127 @@ func TestGroupNamesSkipWhatIsNotADN(t *testing.T) {
 	require.Equal(t, []string{"farm-operators", "a,b"},
 		groupNames([]string{"cn=farm-operators,ou=groups,dc=x", "not a dn", `cn=a\,b,dc=x`}))
 }
+
+// personPassword is what alice and bob bind with in the fixture.
+const personPassword = "person-password"
+
+func TestAGoodPasswordSignsInWithTheEntryAndItsGroups(t *testing.T) {
+	t.Parallel()
+
+	entry, err := New(memberOf(plainURL(t))).Authenticate(t.Context(), "alice", personPassword)
+	require.NoError(t, err)
+	require.Equal(t, "cn=alice,cn=farm-operators,ou=users,dc=fixture,dc=test", entry.DN)
+	require.Equal(t, "alice@fixture.test", entry.Email)
+	require.Equal(t, "alice", entry.Name)
+	require.ElementsMatch(t, []string{"farm-operators", "lab"}, entry.Groups)
+}
+
+func TestAGroupSearchAlsoRunsForALogin(t *testing.T) {
+	t.Parallel()
+
+	config := memberOf(plainURL(t))
+	config.GroupBaseDN = baseDN
+	config.GroupFilter = "(memberUid={username})"
+	config.GroupNameAttribute = "cn"
+
+	entry, err := New(config).Authenticate(t.Context(), "alice", personPassword)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"farm-operators", "lab"}, entry.Groups)
+}
+
+// TestEveryRefusedLoginReadsTheSame holds the three refusals a caller must not
+// tell apart: a wrong password, an unknown name and an empty password.
+func TestEveryRefusedLoginReadsTheSame(t *testing.T) {
+	t.Parallel()
+
+	source := New(memberOf(plainURL(t)))
+
+	for name, pair := range map[string][2]string{
+		"wrong password": {"alice", "not-the-password"},
+		"unknown user":   {"nobody", personPassword},
+		"empty password": {"alice", ""},
+		"empty username": {"", personPassword},
+	} {
+		_, err := source.Authenticate(t.Context(), pair[0], pair[1])
+		require.ErrorIs(t, err, ErrInvalidCredentials, name)
+		require.Equal(t, ErrInvalidCredentials.Error(), err.Error(), "%s gave a refusal of its own", name)
+	}
+}
+
+// TestAnEmptyPasswordNeverReachesTheDirectory: a bind with a DN and no password
+// is an anonymous bind many directories accept, so it is refused before a
+// connection is opened. The URL here has nothing listening.
+func TestAnEmptyPasswordNeverReachesTheDirectory(t *testing.T) {
+	t.Parallel()
+
+	_, err := New(memberOf("ldap://127.0.0.1:1")).Authenticate(t.Context(), "alice", "")
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	require.NotErrorIs(t, err, ErrLookup)
+}
+
+// TestADirectoryThatCannotBeReachedIsNotABadPassword keeps an outage out of the
+// failure record: it is a lookup error, which the caller logs as one.
+func TestADirectoryThatCannotBeReachedIsNotABadPassword(t *testing.T) {
+	t.Parallel()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	closed := listener.Addr().String()
+	require.NoError(t, listener.Close())
+
+	_, err = New(memberOf("ldap://"+closed)).Authenticate(t.Context(), "alice", personPassword)
+	require.ErrorIs(t, err, ErrLookup)
+	require.NotErrorIs(t, err, ErrInvalidCredentials)
+}
+
+func TestALoginOverLDAPSAndStartTLS(t *testing.T) {
+	t.Parallel()
+
+	ldaps := memberOf("ldaps://" + tlsAddr(t))
+	ldaps.TLS = fixtureRoots(t)
+
+	starttls := memberOf(plainURL(t))
+	starttls.StartTLS = true
+	starttls.TLS = fixtureRoots(t)
+
+	for name, config := range map[string]Config{"ldaps": ldaps, "starttls": starttls} {
+		entry, err := New(config).Authenticate(t.Context(), "alice", personPassword)
+		require.NoError(t, err, name)
+		require.ElementsMatch(t, []string{"farm-operators", "lab"}, entry.Groups, name)
+
+		_, err = New(config).Authenticate(t.Context(), "alice", "not-the-password")
+		require.ErrorIs(t, err, ErrInvalidCredentials, name)
+
+		config.TLS = nil
+		_, err = New(config).Authenticate(t.Context(), "alice", personPassword)
+		require.ErrorIs(t, err, ErrLookup, "%s went on against a certificate nobody trusts", name)
+	}
+}
+
+// TestALoginAnswersTheIDAttribute holds the id a renamed entry keeps: the
+// value of the configured attribute, read with the entry.
+func TestALoginAnswersTheIDAttribute(t *testing.T) {
+	t.Parallel()
+
+	config := memberOf(plainURL(t))
+	config.IDAttribute = "uidNumber"
+
+	entry, err := New(config).Authenticate(t.Context(), "alice", personPassword)
+	require.NoError(t, err)
+	require.Equal(t, "5002", entry.ID)
+
+	config.IDAttribute = "noSuchAttribute"
+	_, err = New(config).Authenticate(t.Context(), "alice", personPassword)
+	require.ErrorIs(t, err, ErrLookup, "an entry without the id attribute must refuse the login")
+}
+
+func TestAnObjectGUIDIsWrittenTheWayActiveDirectoryWritesIt(t *testing.T) {
+	t.Parallel()
+
+	raw := []byte{
+		0x33, 0x22, 0x11, 0x00, 0x55, 0x44, 0x77, 0x66,
+		0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
+	}
+	require.Equal(t, "00112233-4455-6677-8899-aabbccddeeff", formatGUID(raw))
+}

@@ -80,6 +80,10 @@ func buildIdentity(
 	ctx context.Context, core config.Core, host hostStore,
 	plane instanceReader, mode *setupMode, logger *slog.Logger,
 ) (identity, error) {
+	if core.Auth.LDAPLogin() {
+		return buildLDAPIdentity(ctx, core, host, plane, logger)
+	}
+
 	if !core.Auth.Enabled() {
 		if err := recordLocalLogin(ctx, host); err != nil {
 			return identity{}, err
@@ -164,7 +168,25 @@ func newLogin(
 		return login
 	}
 
-	login.WithGroups(func(ctx context.Context, principal string, groups []string) error {
+	login.WithGroups(syncSignInGroups(graph, logger))
+
+	if directory != nil {
+		login.WithMoreGroups(func(ctx context.Context, profile oidc.Profile) ([]string, error) {
+			return directory.Groups(ctx, ldapgroups.Person{
+				Username: cmp.Or(profile.PreferredUsername, profile.Username), Email: profile.Email,
+			})
+		})
+	}
+
+	return login
+}
+
+// syncSignInGroups applies the sign-in group rules to a person's groups at
+// every sign-in, and logs what changed.
+func syncSignInGroups(
+	graph *authz.Store, logger *slog.Logger,
+) func(ctx context.Context, principal string, groups []string) error {
+	return func(ctx context.Context, principal string, groups []string) error {
 		synced, err := graph.SyncSignInGroups(ctx, principal, groups)
 		if err != nil {
 			return fmt.Errorf("apply the sign-in group rules: %w", err)
@@ -183,17 +205,7 @@ func newLogin(
 		}
 
 		return nil
-	})
-
-	if directory != nil {
-		login.WithMoreGroups(func(ctx context.Context, profile oidc.Profile) ([]string, error) {
-			return directory.Groups(ctx, ldapgroups.Person{
-				Username: cmp.Or(profile.PreferredUsername, profile.Username), Email: profile.Email,
-			})
-		})
 	}
-
-	return login
 }
 
 // The login a start records, so the next start with an issuer knows whether it
@@ -422,6 +434,10 @@ func scopesOf(extra []string) []string {
 // way a login maps it, so the first grant is written for the id the
 // administrator signs in as. Without one it is the id itself.
 func principalID(core config.Core) string {
+	if core.Auth.LDAPLogin() {
+		return ldapPrincipalID(core.Auth.LDAP.URL, core.Principal)
+	}
+
 	if core.Auth.Enabled() {
 		return oidc.PrincipalID(core.Auth.Issuer, core.Principal)
 	}
@@ -827,7 +843,7 @@ func openPairings(
 // takes any subject the specification allows and is mapped to an id. Without
 // one it is the id itself.
 func checkPrincipal(core config.Core) error {
-	if core.Auth.Enabled() {
+	if core.Auth.Enabled() || core.Auth.LDAPLogin() {
 		if err := oidc.CheckSubject(core.Principal); err != nil {
 			return httpfault.RequestInvalid("body.configuration.core.principal",
 				"the administrator's subject at the provider, at most 255 characters with no spaces", err.Error())

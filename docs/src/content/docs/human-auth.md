@@ -19,13 +19,14 @@ relation tuples over three enforcement surfaces, which is [the authorization gra
 
 ## How a person logs in to the core
 
-One deployment serves one identity provider. `core.auth.local` and
-`core.auth.issuer` cannot both be set, and a configuration naming two is refused
-at startup rather than resolved at runtime.
+One deployment serves one identity provider. Only one of `core.auth.local`,
+`core.auth.issuer` and `core.auth.ldap.login` may be set, and a configuration
+naming two is refused at startup rather than resolved at runtime.
 
 | You have | Set | Then |
 |---|---|---|
 | a company login | `core.auth.issuer`, `client_id`, `redirect_uri`, and `client_secret` for a confidential client | people log in through your OIDC provider, OAuth 2.1 authorization code with PKCE |
+| an LDAP directory, and no OIDC provider | `core.auth.ldap` with `login: true` | people log in here with their directory username and password. See [Signing in with an LDAP directory](#signing-in-with-an-ldap-directory) |
 | no identity provider | `core.auth.local: true` | this server holds the accounts. See [Local accounts](./local-accounts.md) |
 | neither, on a trusted network | `core.principal` | every request is served as that subject, and nobody logs in |
 
@@ -179,8 +180,9 @@ administrator in the wizard first, make it with
 
 ### Moving from local accounts to a provider
 
-A server that ran local accounts and then starts with `core.auth.issuer` ends
-what a local account could still use to call it:
+A server that ran local accounts and then starts with `core.auth.issuer`, or
+with `core.auth.ldap.login`, ends what a local account could still use to call
+it:
 
 - every session and API token a local account holds
 - every API token a local account minted for another person
@@ -215,8 +217,66 @@ account stays, because it belongs to the service account. A person at the
 provider can have the same user id as a local account. That person loses their
 sessions, their API tokens and the pairings onto their id, and signs in again.
 
-For a provider that does not speak OpenID Connect, such as LDAP or SAML, write
-an identity provider of your own; see the next section.
+### Signing in with an LDAP directory {#signing-in-with-an-ldap-directory}
+
+With `core.auth.ldap.login: true` the sign-in page takes a username and a
+password and checks them against your directory. No OIDC provider is involved.
+It is for a site that keeps its people in a directory and runs no OIDC
+provider. A site that has one should keep it and read the groups from it.
+
+```yaml
+core:
+  principal: alice                     # the administrator, see below
+  auth:
+    provider_name: Example             # the form says "Use your Example username and password."
+    ldap:
+      login: true
+      url: ldaps://ldap.example.com:636  # or ldap://...:389 with start_tls: true
+      ca_file: /etc/prusa-connect/ldap-ca.pem
+      bind_dn: cn=prusa-connect,ou=services,dc=example,dc=com
+      bind_password_file: /run/secrets/ldap-bind
+      base_dn: ou=people,dc=example,dc=com
+      user_filter: (|(uid={username})(mail={email}))
+```
+
+A sign-in takes four steps:
+
+1. Bind as `bind_dn`, the service account.
+2. Search `base_dn` with `user_filter`. `{username}` and `{email}` are both
+   what the person typed, escaped, so this filter takes a username or an
+   address.
+3. Bind as the entry it found, with the password. This is the password check.
+4. Bind as the service account again, read the person's groups, and apply the
+   [sign-in group rules](./reference/api/sign-in-rules.md#groups-from-ldap).
+
+The keys for TLS, the groups and the timeout are the same keys a group lookup
+behind an issuer reads. That page lists them.
+
+A person who signs in for the first time is added to **Settings > People**,
+as at an OIDC provider. Their id here is the first part of their DN in
+lowercase, so `uid=Alice,ou=people,dc=example,dc=com` is `alice`. Name the
+administrator that way in `core.principal`. A directory can rename an entry,
+and a renamed person would then be a new person here. Set `id_attribute` to an
+attribute that never changes, such as `entryUUID` on OpenLDAP or `objectGUID`
+on Active Directory, and the id is its value instead. `core.principal` then
+names the administrator by that value.
+
+Adding people, removing them and changing passwords happen in the directory,
+so **Settings > Account** offers no password change.
+
+Every refusal reads the same: a wrong password, a name the directory does not
+know and a directory that cannot be reached all answer `LOGIN_REFUSED`. The
+server log says which, and never logs the password. An empty password is
+refused before anything is sent, because many directories take a bind with
+no password as an anonymous bind that succeeds. Password guessing meets the
+same limit as local accounts. After three tries, each attempt on an account
+waits longer than the one before. An address with too many attempts waiting
+is answered 429 with `Retry-After` before the directory is asked. The right
+password is still let in once its turn comes, so a guesser cannot lock the
+owner out. Your directory's own lockout policy applies as well.
+
+For a provider that speaks neither OpenID Connect nor LDAP, such as SAML,
+write an identity provider of your own; see the next section.
 
 | Method | Path | Purpose |
 |---|---|---|
