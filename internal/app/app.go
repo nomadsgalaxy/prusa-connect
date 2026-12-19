@@ -1001,6 +1001,13 @@ func bootstrapGraph(
 	// An issuer added to config.yaml by hand, without the wizard, leaves the
 	// default here. Nobody at the issuer has that subject, so nobody who signs
 	// in administers the server, and only the server can say so.
+	if core.Auth.LDAPLogin() && core.Principal == config.DefaultPrincipal {
+		logger.WarnContext(ctx, "core.principal is still the default, so nobody who signs in with a directory "+
+			"password administers this server; set it to the administrator's directory name, the first part "+
+			"of their DN such as alice for uid=alice,ou=people,dc=example,dc=com, and restart",
+			"principal", core.Principal, "url", core.Auth.LDAP.URL)
+	}
+
 	if core.Auth.Enabled() && core.Principal == config.DefaultPrincipal {
 		logger.WarnContext(ctx, "core.principal is still the default, so nobody who signs in at the identity "+
 			"provider administers this server, and the local username and password login is refused while an "+

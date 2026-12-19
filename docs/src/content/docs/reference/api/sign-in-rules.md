@@ -53,9 +53,10 @@ Every operation here takes the admin role on the org.
 
 ## Groups from LDAP {#groups-from-ldap}
 
-The issuer still signs the person in. When `core.auth.ldap.url` is set, every
-sign-in then binds to the directory with a service account, finds the person
-and reads their groups. Those groups are added to the claim's, if
+The issuer still signs the person in, unless the directory is the login itself
+(see [Signing in with an LDAP directory](../../human-auth.md#signing-in-with-an-ldap-directory)).
+When `core.auth.ldap.url` is set, every sign-in then binds to the directory with
+a service account, finds the person and reads their groups. Those groups are added to the claim's, if
 `groups_claim` is set too, and the same rules apply to all of them.
 
 ```yaml

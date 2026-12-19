@@ -46,7 +46,7 @@ type SignInReview struct {
 type listSignInRulesOutput struct {
 	Body struct {
 		//nolint:lll // the huma tag is one field's whole contract and does not wrap.
-		GroupsClaim string         `json:"groups_claim" doc:"The claim sign-ins read groups from. Empty means sign-ins read no groups, so no rule applies." example:"groups"`
+		GroupsClaim string         `json:"groups_claim" doc:"The claim sign-ins read groups from, or ldap when an LDAP directory supplies them. Empty means sign-ins read no groups, so no rule applies." example:"groups"`
 		Items       []SignInRule   `json:"items"        doc:"The rules, by provider group, the catch-all last."`
 		Reviews     []SignInReview `json:"reviews"      doc:"Every person matched by a rule that is not automatic, or was approved before it became automatic."`
 	}

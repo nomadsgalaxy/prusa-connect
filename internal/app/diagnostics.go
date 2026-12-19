@@ -43,7 +43,7 @@ const diagnosticsSaltBytes = 32
 // core.diagnostics.enabled: true. The choice is read per call, because the
 // first run records it while this process runs.
 func (d diagnosticsBundles) Served() bool {
-	if d.core.Auth.Enabled() || d.core.Auth.Local || d.mode.get() != resource.SetupOpen {
+	if !d.core.Auth.Anonymous() || d.mode.get() != resource.SetupOpen {
 		return true
 	}
 

@@ -291,9 +291,9 @@ var Keys = map[string]Key{
 		See: "human-auth/",
 	},
 	"core.auth.provider_name": {
-		Doc:       "What the sign-in button calls the issuer, as in Sign in with <name>. Empty takes the issuer's host name.",
-		DependsOn: "core.auth.issuer",
-		See:       "human-auth/",
+		Doc: "What the sign-in page calls the issuer, as in Sign in with <name>, or the directory with " +
+			"core.auth.ldap.login. Empty takes the issuer's host name, or LDAP.",
+		See: "human-auth/",
 	},
 	"core.auth.client_id": {
 		Doc:       "The client id this server is registered under at that issuer.",
@@ -334,9 +334,14 @@ var Keys = map[string]Key{
 		See:       "human-auth/",
 	},
 	"core.auth.ldap.url": {
-		Doc: "An LDAP directory, ldap:// or ldaps://, that every sign-in also reads the person's groups from. " +
-			"The issuer still signs them in. A failed lookup refuses the sign-in.",
-		DependsOn: "core.auth.issuer",
+		Doc: "An LDAP directory, ldap:// or ldaps://, that every sign-in reads the person's groups from. " +
+			"An issuer or the directory itself signs them in. A failed lookup refuses the sign-in.",
+		See: "human-auth/",
+	},
+	"core.auth.ldap.login": {
+		Doc: "Make the directory the login: people sign in here with their directory username and password. " +
+			"It cannot be set together with an issuer or core.auth.local.",
+		DependsOn: "core.auth.ldap.url",
 		See:       "human-auth/",
 	},
 	"core.auth.ldap.start_tls": {

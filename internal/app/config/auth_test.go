@@ -204,7 +204,7 @@ func TestTheLDAPLookupIsCheckedBeforeStart(t *testing.T) {
 		auth    string
 		refused string
 	}{
-		"no issuer":      {auth: "    ldap: {url: ldap://dir:389, base_dn: dc=x}\n", refused: "core.auth.issuer is empty"},
+		"no issuer":      {auth: "    ldap: {url: ldap://dir:389, base_dn: dc=x}\n", refused: "neither core.auth.issuer nor core.auth.ldap.login"},
 		"not ldap":       {auth: issuer + "    ldap: {url: https://dir, base_dn: dc=x}\n", refused: "expected ldap://"},
 		"no base":        {auth: issuer + "    ldap: {url: ldap://dir:389}\n", refused: "base_dn is empty"},
 		"starttls ldaps": {auth: issuer + "    ldap: {url: ldaps://dir:636, start_tls: true, base_dn: dc=x}\n", refused: "TLS already"},
@@ -229,6 +229,49 @@ func TestTheLDAPLookupIsCheckedBeforeStart(t *testing.T) {
 
 			require.ErrorIs(t, err, config.ErrInvalid)
 			require.Contains(t, err.Error(), tc.refused)
+		})
+	}
+}
+
+// TestADirectoryLoginIsTheOnlyProvider refuses an LDAP login beside an issuer
+// or the local accounts, as two providers are refused everywhere else, and
+// takes one on its own.
+func TestADirectoryLoginIsTheOnlyProvider(t *testing.T) {
+	t.Parallel()
+
+	const login = "    ldap: {login: true, url: ldaps://dir:636, base_dn: dc=x}\n"
+
+	for name, tc := range map[string]struct {
+		auth    string
+		refused string
+	}{
+		"with an issuer": {
+			auth: "    issuer: https://issuer.example\n    client_id: prusa-connect\n" +
+				"    redirect_uri: https://host.example/api/v1/auth/callback\n" + login,
+			refused: "one deployment serves one identity provider",
+		},
+		"with local":  {auth: "    local: true\n" + login, refused: "one deployment serves one identity provider"},
+		"with no url": {auth: "    ldap: {login: true, base_dn: dc=x}\n", refused: "core.auth.ldap.url is empty"},
+		"on its own":  {auth: login},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			core, err := config.Load(writeConfig(t, "core:\n  auth:\n"+tc.auth))
+			require.NoError(t, err)
+
+			err = core.Validate()
+			if tc.refused != "" {
+				require.ErrorIs(t, err, config.ErrInvalid)
+				require.Contains(t, err.Error(), tc.refused)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.True(t, core.Auth.LDAPLogin())
+			require.False(t, core.Auth.Anonymous(), "a directory login reads as a server that authenticates nobody")
+			require.False(t, core.Auth.Enabled(), "a directory login reads as an issuer")
 		})
 	}
 }

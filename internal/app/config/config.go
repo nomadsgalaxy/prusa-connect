@@ -468,6 +468,9 @@ type Auth struct {
 type LDAP struct {
 	// URL is ldap://host:389 or ldaps://host:636. Empty turns the lookup off.
 	URL string `yaml:"url"`
+	// Login makes the directory the login: a person signs in here with their
+	// directory username and password, and no issuer is involved.
+	Login bool `yaml:"login"`
 	// StartTLS upgrades an ldap:// connection to TLS before the bind.
 	StartTLS bool `yaml:"start_tls"`
 	// CAFile is a PEM file of the authorities the directory's certificate is
@@ -504,9 +507,9 @@ func (l LDAP) validate(issuer bool) error {
 		return nil
 	}
 
-	if !issuer {
-		return fmt.Errorf("%w: core.auth.ldap.url is set and core.auth.issuer is empty, and the "+
-			"directory is read only for a person the issuer signed in", ErrInvalid)
+	if !issuer && !l.Login {
+		return fmt.Errorf("%w: core.auth.ldap.url is set and neither core.auth.issuer nor "+
+			"core.auth.ldap.login is, so nobody signs in for the directory to be read for", ErrInvalid)
 	}
 
 	parsed, err := url.Parse(l.URL)
@@ -753,7 +756,11 @@ func (a Auth) Enabled() bool { return a.Issuer != "" }
 
 // Anonymous reports whether this deployment authenticates nobody, which is the
 // wiring that serves every request as core.principal.
-func (a Auth) Anonymous() bool { return !a.Enabled() && !a.Local }
+func (a Auth) Anonymous() bool { return !a.Enabled() && !a.Local && !a.LDAPLogin() }
+
+// LDAPLogin reports whether people sign in with their directory username and
+// password.
+func (a Auth) LDAPLogin() bool { return a.LDAP.Enabled() && a.LDAP.Login }
 
 // Secure reports whether the browser reaches this server over https, read from
 // the redirect URI the issuer is told to send it back to.
@@ -1182,7 +1189,7 @@ func (a Auth) validate() error {
 			"reads it", ErrInvalid, a.Accounts)
 	}
 
-	if err := a.LDAP.validate(a.Enabled()); err != nil {
+	if err := a.validateLDAP(); err != nil {
 		return err
 	}
 
@@ -1215,6 +1222,21 @@ func (a Auth) validate() error {
 	}
 
 	return a.validateRedirectURIs()
+}
+
+// validateLDAP refuses an LDAP login beside another provider, and checks the
+// directory keys.
+func (a Auth) validateLDAP() error {
+	if a.LDAP.Login && (a.Enabled() || a.Local) {
+		return fmt.Errorf("%w: core.auth.ldap.login is set together with core.auth.issuer or "+
+			"core.auth.local, and one deployment serves one identity provider", ErrInvalid)
+	}
+
+	if a.LDAP.Login && !a.LDAP.Enabled() {
+		return fmt.Errorf("%w: core.auth.ldap.login is set and core.auth.ldap.url is empty", ErrInvalid)
+	}
+
+	return a.LDAP.validate(a.Enabled())
 }
 
 // validateRedirectURIs holds every extra callback to an absolute http or https

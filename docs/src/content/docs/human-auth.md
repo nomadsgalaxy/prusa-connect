@@ -19,13 +19,14 @@ relation tuples over three enforcement surfaces, which is [the authorization gra
 
 ## How a person logs in to the core
 
-One deployment serves one identity provider. `core.auth.local` and
-`core.auth.issuer` cannot both be set, and a configuration naming two is refused
-at startup rather than resolved at runtime.
+One deployment serves one identity provider. Only one of `core.auth.local`,
+`core.auth.issuer` and `core.auth.ldap.login` may be set, and a configuration
+naming two is refused at startup rather than resolved at runtime.
 
 | You have | Set | Then |
 |---|---|---|
 | a company login | `core.auth.issuer`, `client_id`, `redirect_uri`, and `client_secret` for a confidential client | people log in through your OIDC provider, OAuth 2.1 authorization code with PKCE |
+| an LDAP directory, and no OIDC provider | `core.auth.ldap` with `login: true` | people log in here with their directory username and password. See [Signing in with an LDAP directory](#signing-in-with-an-ldap-directory) |
 | no identity provider | `core.auth.local: true` | this server holds the accounts. See [Local accounts](./local-accounts.md) |
 | neither, on a trusted network | `core.principal` | every request is served as that subject, and nobody logs in |
 
@@ -156,8 +157,60 @@ Authelia makes a person's subject at their first sign-in. To name the
 administrator in the wizard first, make it with
 `authelia storage user identifiers add <username>`, which prints the subject.
 
-For a provider that does not speak OpenID Connect, such as LDAP or SAML, write
-an identity provider of your own; see the next section.
+### Signing in with an LDAP directory {#signing-in-with-an-ldap-directory}
+
+With `core.auth.ldap.login: true` the sign-in page takes a username and a
+password and checks them against your directory. No OIDC provider is involved.
+
+```yaml
+core:
+  principal: alice                     # the administrator, see below
+  auth:
+    provider_name: Hive                # the form says "Use your Hive username and password."
+    ldap:
+      login: true
+      url: ldaps://ldap.example.com:636  # or ldap://...:389 with start_tls: true
+      ca_file: /etc/prusa-connect/ldap-ca.pem
+      bind_dn: cn=prusa-connect,ou=services,dc=example,dc=com
+      bind_password_file: /run/secrets/ldap-bind
+      base_dn: ou=people,dc=example,dc=com
+      user_filter: (|(uid={username})(mail={email}))
+```
+
+A sign-in takes four steps:
+
+1. Bind as `bind_dn`, the service account.
+2. Search `base_dn` with `user_filter`. `{username}` and `{email}` are both
+   what the person typed, escaped, so this filter takes a username or an
+   address.
+3. Bind as the entry it found, with the password. This is the password check.
+4. Bind as the service account again, read the person's groups, and apply the
+   [sign-in group rules](./reference/api/sign-in-rules.md#groups-from-ldap).
+
+The keys for TLS, the groups and the timeout are the same keys a group lookup
+behind an issuer reads. That page lists them.
+
+A person who signs in for the first time is added to **Settings > People**,
+and gets the role the default printer groups give new people, as at an OIDC
+provider. Their id here is the first part of their DN in lowercase, so
+`uid=Alice,ou=people,dc=example,dc=com` is `alice`. Name the administrator
+that way in `core.principal`. Adding people, removing them and changing
+passwords happen in the directory, so **Settings > Account** offers no
+password change.
+
+Every refusal reads the same: a wrong password, a name the directory does not
+know and a directory that cannot be reached all answer `LOGIN_REFUSED`. The
+server log says which, and never logs the password. An empty password is
+refused before anything is sent, because many directories take a bind with
+no password as an anonymous bind that succeeds. Password guessing meets the
+same limit as local accounts. After three tries, each attempt on an account
+waits longer than the one before. An address with too many attempts waiting
+is answered 429 with `Retry-After` before the directory is asked. The right
+password is still let in once its turn comes, so a guesser cannot lock the
+owner out. Your directory's own lockout policy applies as well.
+
+For a provider that speaks neither OpenID Connect nor LDAP, such as SAML,
+write an identity provider of your own; see the next section.
 
 | Method | Path | Purpose |
 |---|---|---|

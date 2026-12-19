@@ -83,6 +83,10 @@ func buildIdentity(
 	ctx context.Context, core config.Core, host hostStore,
 	plane instanceReader, mode *setupMode, logger *slog.Logger,
 ) (identity, error) {
+	if core.Auth.LDAPLogin() {
+		return buildLDAPIdentity(ctx, core, host, plane, logger)
+	}
+
 	if !core.Auth.Enabled() {
 		return buildLocalOrOpenIdentity(ctx, core, host, plane, mode, logger)
 	}
@@ -159,7 +163,25 @@ func newLogin(
 		return login
 	}
 
-	login.WithGroups(func(ctx context.Context, principal string, groups []string) error {
+	login.WithGroups(syncSignInGroups(graph, logger))
+
+	if directory != nil {
+		login.WithMoreGroups(func(ctx context.Context, profile oidc.Profile) ([]string, error) {
+			return directory.Groups(ctx, ldapgroups.Person{
+				Username: cmp.Or(profile.PreferredUsername, profile.Username), Email: profile.Email,
+			})
+		})
+	}
+
+	return login.WithFirstSignIn(welcomeNewPerson(graph, logger))
+}
+
+// syncSignInGroups applies the sign-in group rules to a person's groups at
+// every sign-in, and logs what changed.
+func syncSignInGroups(
+	graph *authz.Store, logger *slog.Logger,
+) func(ctx context.Context, principal string, groups []string) error {
+	return func(ctx context.Context, principal string, groups []string) error {
 		synced, err := graph.SyncSignInGroups(ctx, principal, groups)
 		if err != nil {
 			return fmt.Errorf("apply the sign-in group rules: %w", err)
@@ -178,17 +200,13 @@ func newLogin(
 		}
 
 		return nil
-	})
-
-	if directory != nil {
-		login.WithMoreGroups(func(ctx context.Context, profile oidc.Profile) ([]string, error) {
-			return directory.Groups(ctx, ldapgroups.Person{
-				Username: cmp.Or(profile.PreferredUsername, profile.Username), Email: profile.Email,
-			})
-		})
 	}
+}
 
-	return login.WithFirstSignIn(func(ctx context.Context, principal string) error {
+// welcomeNewPerson gives a person signing in for the first time the role the
+// default printer groups are set to give new people.
+func welcomeNewPerson(graph *authz.Store, logger *slog.Logger) func(ctx context.Context, principal string) error {
+	return func(ctx context.Context, principal string) error {
 		granted, err := graph.GrantNewPerson(ctx, principal)
 		if err != nil {
 			return fmt.Errorf("give a new person the default group role: %w", err)
@@ -204,7 +222,7 @@ func newLogin(
 		}
 
 		return nil
-	})
+	}
 }
 
 // bearerPrincipals is the resolver every deployment with a login runs: this
@@ -286,13 +304,18 @@ func ldapSource(dir config.LDAP) (*ldapgroups.Source, error) {
 	}), nil
 }
 
-// groupsClaim is the claim sign-ins read groups from: none without an issuer.
+// groupsClaim is where sign-ins read groups from: the issuer's claim, else
+// ldap when a directory supplies them, else none.
 func groupsClaim(auth config.Auth) string {
-	if !auth.Enabled() {
-		return ""
+	if auth.Enabled() && auth.GroupsClaim != "" {
+		return auth.GroupsClaim
 	}
 
-	return auth.GroupsClaim
+	if auth.LDAP.Enabled() && (auth.Enabled() || auth.LDAPLogin()) {
+		return ldapProvider
+	}
+
+	return ""
 }
 
 // scopesOf is the scopes a login asks for: the three every login needs, and
@@ -320,6 +343,10 @@ func scopesOf(extra []string) []string {
 func principalID(core config.Core) string {
 	if core.Auth.Enabled() {
 		return oidc.PrincipalID(core.Auth.Issuer, core.Principal)
+	}
+
+	if core.Auth.LDAPLogin() {
+		return ldapPrincipalID(core.Auth.LDAP.URL, core.Principal)
 	}
 
 	return core.Principal
@@ -723,7 +750,7 @@ func openPairings(
 // takes any subject the specification allows and is mapped to an id. Without
 // one it is the id itself.
 func checkPrincipal(core config.Core) error {
-	if core.Auth.Enabled() {
+	if core.Auth.Enabled() || core.Auth.LDAPLogin() {
 		if err := oidc.CheckSubject(core.Principal); err != nil {
 			return httpfault.RequestInvalid("body.configuration.core.principal",
 				"the administrator's subject at the provider, at most 255 characters with no spaces", err.Error())
