@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
@@ -334,7 +335,27 @@ func oidcConfig(auth config.Auth) oidc.Config {
 		ClientID:     auth.ClientID,
 		ClientSecret: auth.ClientSecret,
 		RedirectURI:  auth.RedirectURI,
+		Scopes:       scopesOf(auth.Scopes),
+		GroupsClaim:  auth.GroupsClaim,
 	}
+}
+
+// scopesOf is the scopes a login asks for: the three every login needs, and
+// the ones the configuration adds. None added keeps the client's default.
+func scopesOf(extra []string) []string {
+	if len(extra) == 0 {
+		return nil
+	}
+
+	scopes := []string{"openid", "profile", "email"}
+
+	for _, scope := range extra {
+		if !slices.Contains(scopes, scope) {
+			scopes = append(scopes, scope)
+		}
+	}
+
+	return scopes
 }
 
 // principalID is the user id core.principal names in the authorization graph.

@@ -46,6 +46,7 @@ type Login struct {
 	client   *oidc.Client
 	store    auth.Store
 	subjects auth.OIDCSubjects
+	groups   func(ctx context.Context, principal string, groups []string) error
 	now      func() time.Time
 
 	mu      sync.Mutex
@@ -96,6 +97,16 @@ func NewLogin(client *oidc.Client, store auth.Store, now func() time.Time) *Logi
 // so an id derived from a subject can be read back as that subject and a name.
 func (l *Login) WithSubjects(subjects auth.OIDCSubjects) *Login {
 	l.subjects = subjects
+
+	return l
+}
+
+// WithGroups returns a login runner that hands sync the person's groups at the
+// issuer on every sign-in, when the client reads a groups claim. An error from
+// sync, or groups that cannot be read, refuses the login, so access never
+// outlives a group the issuer took away because a sync failed.
+func (l *Login) WithGroups(sync func(ctx context.Context, principal string, groups []string) error) *Login {
+	l.groups = sync
 
 	return l
 }
@@ -177,6 +188,17 @@ func (l *Login) Complete(ctx context.Context, state, code string) (Result, error
 			LastSeen:    now,
 		})
 		if err != nil {
+			return Result{}, auth.Refuse(err)
+		}
+	}
+
+	if l.groups != nil && l.client.GroupsEnabled() {
+		groups, groupsErr := l.client.Groups(ctx, claims, tokens.AccessToken)
+		if groupsErr != nil {
+			return Result{}, auth.Refuse(groupsErr)
+		}
+
+		if err = l.groups(ctx, principal, groups); err != nil {
 			return Result{}, auth.Refuse(err)
 		}
 	}

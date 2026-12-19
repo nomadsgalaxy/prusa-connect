@@ -315,6 +315,18 @@ var Keys = map[string]Key{
 		DependsOn: "core.auth.issuer",
 		See:       "human-auth/",
 	},
+	"core.auth.scopes": {
+		Doc: "Scopes asked for beside openid, profile and email, such as groups, which many issuers need " +
+			"before they send a groups claim.",
+		DependsOn: "core.auth.issuer",
+		See:       "human-auth/",
+	},
+	"core.auth.groups_claim": {
+		Doc: "The ID token claim listing a person's groups at the issuer, such as groups. Set, every " +
+			"sign-in applies the sign-in group rules. Empty reads no groups.",
+		DependsOn: "core.auth.issuer",
+		See:       "human-auth/",
+	},
 	"core.auth.local": {
 		Doc: "Serve a password login against this server's own account store. It cannot be set together with " +
 			"an issuer.",

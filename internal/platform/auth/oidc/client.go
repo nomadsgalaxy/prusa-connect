@@ -48,6 +48,9 @@ type Config struct {
 	RedirectURI string
 	// Scopes defaults to openid, profile, email.
 	Scopes []string
+	// GroupsClaim names the claim a person's groups at the issuer are read
+	// from, such as groups. Empty reads none.
+	GroupsClaim string
 	// HTTPClient defaults to one with a bounded timeout.
 	HTTPClient *http.Client
 }
@@ -244,7 +247,7 @@ func (c *Client) postToken(ctx context.Context, form url.Values) (*http.Response
 // VerifyIDToken checks an ID token's signature and every claim that binds it to
 // this login, and returns what it says about the user.
 func (c *Client) VerifyIDToken(ctx context.Context, raw, nonce string) (Claims, error) {
-	return verifyIDToken(ctx, c.policy, raw, c.meta.Issuer, c.config.ClientID, nonce, c.nowFn())
+	return verifyIDToken(ctx, c.policy, raw, c.meta.Issuer, c.config.ClientID, nonce, c.config.GroupsClaim, c.nowFn())
 }
 
 // summarise keeps an issuer's error body short enough for a log line. It is

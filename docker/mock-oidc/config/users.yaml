@@ -3,11 +3,13 @@
 # this project's rather than the fixture's.
 #
 # `sub` is what reaches internal/authz as the principal. The claims under
-# idClaims land in the ID token and nowhere else.
+# idClaims land in the ID token and nowhere else. groups is what a login that
+# sets core.auth.groups_claim reads.
 - sub: operator
   idClaims:
     name: Operator
     email: operator@example.invalid
+    groups: [farm-operators, " lab "]
 - sub: viewer
   idClaims:
     name: Viewer

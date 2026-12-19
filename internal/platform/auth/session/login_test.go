@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -416,4 +417,71 @@ func (r *recordedSubjects) List(_ context.Context, issuer string) ([]auth.OIDCSu
 	})
 
 	return out, nil
+}
+
+// signIn runs one whole login against the test issuer.
+func signIn(t *testing.T, login *Login) (Result, error) {
+	t.Helper()
+
+	redirect, err := login.Begin(t.Context())
+	require.NoError(t, err)
+
+	code, state := authorize(t, redirect.URL)
+
+	return login.Complete(t.Context(), state, code)
+}
+
+// TestEveryLoginHandsTheIssuersGroupsToTheSync holds the groups claim end to
+// end: the issuer puts the person's groups in the ID token, and every sign-in,
+// not only the first, hands them to the sync, trimmed. A sync that fails
+// refuses the login, so access never outlives a group the issuer took away.
+func TestEveryLoginHandsTheIssuersGroupsToTheSync(t *testing.T) {
+	t.Parallel()
+
+	client := newIssuerClientWith(t, "groups")
+
+	var (
+		seen [][]string
+		fail error
+	)
+
+	store := auth.NewMemoryStore()
+	login := NewLogin(client, store, nil).
+		WithGroups(func(_ context.Context, principal string, groups []string) error {
+			require.Equal(t, testSubject, principal)
+			seen = append(seen, groups)
+
+			return fail
+		})
+
+	_, err := signIn(t, login)
+	require.NoError(t, err)
+
+	_, err = signIn(t, login)
+	require.NoError(t, err)
+
+	require.Equal(t, [][]string{{"farm-operators", "lab"}, {"farm-operators", "lab"}}, seen,
+		"the groups did not reach the sync on every sign-in")
+
+	fail = errors.New("the graph is down")
+	rows := len(store.Rows())
+	_, err = signIn(t, login)
+	require.Error(t, err, "a failed sync must refuse the login")
+	require.Len(t, store.Rows(), rows, "a session was issued although the groups could not be applied")
+}
+
+// TestALoginWithNoGroupsClaimSetSkipsTheSync keeps the sync off a server that
+// reads no groups, so a rule never takes a role away for want of a claim.
+func TestALoginWithNoGroupsClaimSetSkipsTheSync(t *testing.T) {
+	t.Parallel()
+
+	login := NewLogin(newIssuerClient(t), auth.NewMemoryStore(), nil).
+		WithGroups(func(context.Context, string, []string) error {
+			t.Error("the sync ran although no groups claim is configured")
+
+			return nil
+		})
+
+	_, err := signIn(t, login)
+	require.NoError(t, err)
 }

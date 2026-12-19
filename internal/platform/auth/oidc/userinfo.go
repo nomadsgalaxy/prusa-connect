@@ -98,9 +98,25 @@ func (c *Client) Profile(ctx context.Context, claims Claims, accessToken string)
 }
 
 func (c *Client) userInfo(ctx context.Context, subject, accessToken string) (Profile, error) {
+	body, err := c.userInfoBody(ctx, subject, accessToken)
+	if err != nil {
+		return Profile{}, err
+	}
+
+	var profile Profile
+	if err = json.Unmarshal(body, &profile); err != nil {
+		return Profile{}, fmt.Errorf("%w: decode the answer: %w", ErrUserInfo, err)
+	}
+
+	return profile, nil
+}
+
+// userInfoBody is the userinfo answer for this subject, once its `sub` is
+// checked.
+func (c *Client) userInfoBody(ctx context.Context, subject, accessToken string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.meta.UserinfoEndpoint, nil)
 	if err != nil {
-		return Profile{}, fmt.Errorf("%w: build the request: %w", ErrUserInfo, err)
+		return nil, fmt.Errorf("%w: build the request: %w", ErrUserInfo, err)
 	}
 
 	request.Header.Set("Authorization", "Bearer "+accessToken)
@@ -108,30 +124,33 @@ func (c *Client) userInfo(ctx context.Context, subject, accessToken string) (Pro
 
 	response, err := c.http.Do(request)
 	if err != nil {
-		return Profile{}, fmt.Errorf("%w: %w", ErrUserInfo, err)
+		return nil, fmt.Errorf("%w: %w", ErrUserInfo, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode != http.StatusOK {
-		return Profile{}, fmt.Errorf("%w: %s answered status %d", ErrUserInfo, c.meta.UserinfoEndpoint,
+		return nil, fmt.Errorf("%w: %s answered status %d", ErrUserInfo, c.meta.UserinfoEndpoint,
 			response.StatusCode)
 	}
 
-	var answer struct {
-		Profile
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxUserInfoBytes))
+	if err != nil {
+		return nil, fmt.Errorf("%w: read the answer: %w", ErrUserInfo, err)
+	}
 
+	var answer struct {
 		Subject string `json:"sub"`
 	}
 
 	// A signed or encrypted answer is application/jwt, which this decode
 	// refuses, and the ID token's fields are kept.
-	if err = json.NewDecoder(io.LimitReader(response.Body, maxUserInfoBytes)).Decode(&answer); err != nil {
-		return Profile{}, fmt.Errorf("%w: decode the answer: %w", ErrUserInfo, err)
+	if err = json.Unmarshal(body, &answer); err != nil {
+		return nil, fmt.Errorf("%w: decode the answer: %w", ErrUserInfo, err)
 	}
 
 	if answer.Subject != subject {
-		return Profile{}, fmt.Errorf("%w: the answer names another subject", ErrUserInfo)
+		return nil, fmt.Errorf("%w: the answer names another subject", ErrUserInfo)
 	}
 
-	return answer.Profile, nil
+	return body, nil
 }
