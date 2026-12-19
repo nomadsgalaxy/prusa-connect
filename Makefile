@@ -579,12 +579,12 @@ test-adapters: ## (go, docker) the adapter suites, and the core's MQTT tool topi
 		exit $$RC
 
 # Starts every test container at once, for a session of manual work.
-fixtures-up: ## (docker) start every test fixture: the brokers, Postgres, the OIDC server and the npm registry
-	@docker compose -f $(PGFIXTURE_COMPOSE) up -d --wait --no-deps $(FIXTURES) postgres-fixture mock-oidc npm-registry-fixture
+fixtures-up: ## (docker) start every test fixture: the brokers, Postgres, LDAP, the OIDC server and the npm registry
+	@docker compose -f $(PGFIXTURE_COMPOSE) up -d --wait --no-deps $(FIXTURES) ldap-fixture postgres-fixture mock-oidc npm-registry-fixture
 	@docker compose -f $(PGFIXTURE_COMPOSE) ps --format "  {{.Name}}	{{.Status}}"
 
 fixtures-down: ## (docker) stop and remove every test fixture
-	@docker compose -f $(PGFIXTURE_COMPOSE) rm -sfv $(FIXTURES) postgres-fixture mock-oidc npm-registry-fixture
+	@docker compose -f $(PGFIXTURE_COMPOSE) rm -sfv $(FIXTURES) ldap-fixture postgres-fixture mock-oidc npm-registry-fixture
 
 # The developer Postgres: a database for the core and one for a module, each
 # with a login of its own (ADR-20261021-bqc). It keeps its data in a volume, and only
@@ -1911,7 +1911,7 @@ docker-check: ## (docker) the runtime image runs as a non-root user and the hard
 	@echo "Building the runtime image..."
 	@docker build -f docker/server/Dockerfile --build-arg BUILD_VERSION="$(BUILD_VERSION)" --build-arg UPGRADE_PUBLIC_KEYS="$(UPGRADE_PUBLIC_KEYS)" -t prusa-connect:check .
 	@echo "Building the test images..."
-	@docker compose -f docker-compose.local.yml build mosquitto-fixture mock-oidc npm-registry-fixture keycloak-fixture authentik-fixture authelia-fixture race
+	@docker compose -f docker-compose.local.yml build mosquitto-fixture ldap-fixture mock-oidc npm-registry-fixture keycloak-fixture authentik-fixture authelia-fixture race
 	@docker compose -f docker-compose.fractal.yml --profile '*' build
 	@echo "Checking that the image runs as a non-root user and can write its mounts..."
 	@bash scripts/check-container-nonroot.sh prusa-connect:check

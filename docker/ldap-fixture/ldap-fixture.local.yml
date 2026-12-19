@@ -1,0 +1,8 @@
+# Host ports for the fixture, so the test suite on the host can reach it. Reads
+# from the root .env with a default, so two developers on different ports never
+# edit tracked yaml.
+services:
+  ldap-fixture:
+    ports:
+      - "${LDAP_FIXTURE_PORT:-50389}:3389"
+      - "${LDAPS_FIXTURE_PORT:-50636}:3636"
