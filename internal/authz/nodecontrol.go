@@ -10,11 +10,18 @@ import (
 )
 
 // heldOperatorGrantSQL finds any device a node principal holds operator on
-// through a grant written for it, across the whole graph and not only what
-// the caller administers.
-const heldOperatorGrantSQL = `SELECT 1 FROM authz_tuple
-	WHERE object_type = 'device' AND relation = 'operator'
-	  AND subject_type = ? AND subject_id = ? AND subject_relation = ''
+// through a grant written for it, on the device or on a device group a device
+// is in, across the whole graph and not only what the caller administers.
+//
+// shortcut: it reads no group above the device's own, extend it when a surface
+// writes device_group#parent.
+const heldOperatorGrantSQL = `SELECT 1 FROM authz_tuple held
+	WHERE held.subject_type = ? AND held.subject_id = ? AND held.subject_relation = ''
+	  AND ((held.object_type = 'device' AND held.relation = 'operator')
+	    OR (held.object_type = 'device_group' AND held.relation IN ('operator', 'manager')
+	      AND EXISTS (SELECT 1 FROM authz_tuple placed
+	        WHERE placed.object_type = 'device' AND placed.relation = 'group'
+	          AND placed.subject_type = 'device_group' AND placed.subject_id = held.object_id)))
 	LIMIT 1`
 
 // SetNodeControl lets the server above, named by a node principal, control one
@@ -136,8 +143,8 @@ func (s *Store) execTuples(ctx context.Context, tx *sql.Tx, query string, tuples
 	return changed, nil
 }
 
-// holdsOperatorGrant reports whether a grant gives the node operator on any
-// printer.
+// holdsOperatorGrant reports whether a grant, on a printer or on its group,
+// gives the node operator on any printer.
 func (s *Store) holdsOperatorGrant(ctx context.Context, tx *sql.Tx, node Subject) (bool, error) {
 	var one int
 

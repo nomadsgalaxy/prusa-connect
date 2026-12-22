@@ -121,3 +121,44 @@ func TestNodeControlKeepsAStorageGrantItsCallerMayNotWithdraw(t *testing.T) {
 			"the switch withdrew a grant its caller could not")
 	})
 }
+
+// A role on a printer group lets the node print on every printer in it, so off
+// on the last printer granted directly keeps the storage viewer while such a
+// role gives operator on some printer, and withdraws it otherwise.
+func TestNodeControlKeepsTheStorageGrantWhileAGroupGivesOperator(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		grant string
+		want  []string
+	}{
+		{name: "operator on a group", grant: "device_group:floor-two#operator@node:hq", want: []string{storageViewer}},
+		{name: "manager on a group", grant: "device_group:floor-two#manager@node:hq", want: []string{storageViewer}},
+		{name: "viewer on a group", grant: "device_group:floor-two#viewer@node:hq"},
+		{name: "operator on a group with no printer", grant: "device_group:bare#operator@node:hq"},
+		{name: "another node holds the group", grant: "device_group:floor-two#operator@node:site-b"},
+		{name: "no group grant"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			forEachEngine(t, func(t *testing.T, e engine) {
+				store := seedFixture(t, e)
+				root, node := subjectOf(t, "user:root"), subjectOf(t, "node:hq")
+
+				require.NoError(t, store.Write(t.Context(), mustTuple(t, "device_group:bare#org@org:acme")))
+
+				if tc.grant != "" {
+					_, err := store.WriteGrant(t.Context(), root, mustTuple(t, tc.grant))
+					require.NoError(t, err)
+				}
+
+				require.NoError(t, store.SetNodeControl(t.Context(), root, "p-alpha", node, true))
+				require.NoError(t, store.SetNodeControl(t.Context(), root, "p-alpha", node, false))
+				require.Equal(t, tc.want, heldTexts(t, store))
+				requireCan(t, store, "node:hq", ActionOperate, "p-gamma", tc.want != nil)
+			})
+		})
+	}
+}
