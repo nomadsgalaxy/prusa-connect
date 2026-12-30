@@ -1,0 +1,10 @@
+# A server with the r2 storage type in it:
+#   make compose-build BUILD_FILE=examples/adapters/storage-r2/build.yaml
+core:
+  path: ../../..
+adapters:
+  - module: github.com/nomadsgalaxy/prusa-connect-storage-r2
+    path: .
+config: ../../../config/config.yaml
+variant: full
+output: ../../../bin/server-storage-r2
