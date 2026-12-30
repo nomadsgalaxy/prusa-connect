@@ -550,3 +550,26 @@ func TestTheBackgroundCopyRunsByItself(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestADamagedObjectIsAnErrorAndNotTheFile(t *testing.T) {
+	p, _ := store(t)
+	data := content(300 << 10)
+
+	save(t, p, "a.gcode", data)
+	out(t, p)
+
+	info, err := p.Stat(t.Context(), "a.gcode")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data[1000]++
+
+	if err = p.bucket.put(t.Context(), p.prefix+info.SHA256, bytes.NewReader(data), int64(len(data))); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := read(p, "a.gcode", 0, -1); !errors.Is(err, errBroken) || len(got) > 0 {
+		t.Fatalf("%d bytes and %v", len(got), err)
+	}
+}

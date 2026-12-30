@@ -355,6 +355,8 @@ func (p *Provider) moveOut(ctx context.Context, file entry) error {
 	return err
 }
 
+var errBroken = errors.New("r2: the object is not the file that was stored")
+
 // fetch is one file on its way back. done is closed when it is over.
 type fetch struct {
 	done chan struct{}
@@ -388,6 +390,12 @@ func (p *Provider) openRemote(ctx context.Context, at *pointer, offset, length i
 			if file := fromCache(name, offset); file != nil {
 				return cut(file, length), nil
 			}
+
+			// It was tried three times already, and a caller waits 5 seconds or
+			// so. Bytes that failed their checksum must not be read either.
+			if running.err != nil {
+				return nil, p.refused(running.err)
+			}
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(fetchWait):
@@ -399,21 +407,30 @@ func (p *Provider) openRemote(ctx context.Context, at *pointer, offset, length i
 	defer cancel()
 
 	body, err := p.bucket.get(opening, at.Key, offset, length)
-	if errors.Is(err, errGone) {
-		return nil, fmt.Errorf("the bucket lost the file: %w", os.ErrNotExist)
-	}
-
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 
-		p.downUntil.Store(time.Now().Add(askAgain).UnixNano())
-
-		return nil, unreachable(onlyThere, err)
+		return nil, p.refused(err)
 	}
 
 	return body, nil
+}
+
+// refused is the error of an open that failed. A bucket that did not answer is
+// left alone for a while. The other two are about this one file.
+func (p *Provider) refused(err error) error {
+	switch {
+	case errors.Is(err, errGone):
+		return fmt.Errorf("the bucket lost the file: %w", os.ErrNotExist)
+	case errors.Is(err, errBroken):
+		return err
+	}
+
+	p.downUntil.Store(time.Now().Add(askAgain).UnixNano())
+
+	return unreachable(onlyThere, err)
 }
 
 func fromCache(name string, offset int64) io.ReadCloser {
@@ -484,7 +501,7 @@ func (p *Provider) bringBack(at *pointer, name string) error {
 	}
 
 	if storageapi.Sum(digest) != at.SHA256 {
-		return errors.New("r2: the object is not the file that was stored")
+		return errBroken
 	}
 
 	return os.Rename(part.Name(), name)

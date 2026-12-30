@@ -24,5 +24,6 @@ jobs:
         run: |
           for pkg in typescript svelte; do (cd packages/$pkg && pnpm install --frozen-lockfile && pnpm run build); done
           make embed-app
-          CGO_ENABLED=0 make compose-build BUILD_FILE=examples/adapters/storage-r2/build.yaml
+          V=$(sh scripts/build-version.sh)
+          CGO_ENABLED=0 GOFLAGS="-ldflags=-X=github.com/prusa3d/prusa-connect/internal/kernel/version.stamped=$V" make compose-build BUILD_FILE=examples/adapters/storage-r2/build.yaml
           ls -l bin/server-storage-r2 && bin/server-storage-r2 -version && sha256sum bin/server-storage-r2
